@@ -90,10 +90,23 @@ for (const mobile of [false, true]) {
       await expect(page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true })).toBeVisible();
       await expect.poll(async () => (await readWorkspace(page)).cardSets.length).toBe(2);
       const after = await readWorkspace(page);
-      expect(after.cardSets.find((set) => set.id === 'scale-set-100')).toEqual({ ...before.cardSets[0], templateIds: ['scale-template'] });
-      expect(after.storedCards.filter((card) => card.setId === 'scale-set-100')).toEqual(before.storedCards);
-      expect(after.userTemplates.find((template) => template.id === 'scale-template')).toEqual(before.userTemplates[0]);
-      expect(after.cardSets.find((set) => set.id !== 'scale-set-100')!.plan?.context).toBe(context);
+      const original = before.cardSets.find((set) => set.id === 'scale-set-100')!;
+      expect(original.templateIds).toHaveLength(1);
+      expect(after.cardSets.find((set) => set.id === original.id)).toEqual(original);
+      expect(after.storedCards.filter((card) => card.setId === original.id)).toEqual(before.storedCards);
+      for (const template of before.userTemplates) {
+        expect(after.userTemplates.find((candidate) => candidate.id === template.id)).toEqual(template);
+      }
+      expect(before.userTemplates.some((template) => template.id === original.templateIds![0])).toBe(true);
+      const copy = after.cardSets.find((set) => set.id !== original.id)!;
+      expect(copy.plan?.context).toBe(context);
+      expect(copy.templateIds).toHaveLength(2);
+      expect(copy.templateIds!.every((id) => !original.templateIds!.includes(id))).toBe(true);
+      const copiedCards = after.storedCards.filter((card) => card.setId === copy.id);
+      expect(copiedCards).toHaveLength(2);
+      expect(copiedCards.every((card) => !before.storedCards.some((existing) => existing.uniqueId === card.uniqueId)
+        && copy.templateIds!.includes(card.templateId) && copy.templateIds!.includes(card.backingTemplateId!))).toBe(true);
+      expect(copy.templateIds!.every((id) => after.userTemplates.some((template) => template.id === id))).toBe(true);
     });
   });
 }
