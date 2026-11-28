@@ -81,7 +81,7 @@
     "motion": "^13.2.0",
     "nanoid": "^5.0.7",
     "next": "16.4.6",
-    "papaparse": "5.7.0",
+    "papaparse": "5.7.1",
     "pdf-lib": "1.17.1",
     "posthog-js": "^1.430.3",
     "puppeteer-core": "^25.13.0",
