@@ -21,6 +21,9 @@ type PersonDraft = {
   accountNote: string;
   profileStatus: NonNullable<OwnerPerson['profileStatus']>;
   canDraftCampaigns: boolean;
+  canSubmitAssets: boolean;
+  canSubmitTemplates: boolean;
+  canReviewAssets: boolean;
   canEditRoadmap: boolean;
   monthlySubmissionLimitOverride: string;
   monthlyPublishedRequirementOverride: string;
@@ -36,6 +39,9 @@ const createDraft = (person: OwnerPerson): PersonDraft => ({
   accountNote: person.accountNote,
   profileStatus: person.profileStatus ?? 'active',
   canDraftCampaigns: person.canDraftCampaigns,
+  canSubmitAssets: person.canSubmitAssets === true,
+  canSubmitTemplates: person.canSubmitTemplates === true,
+  canReviewAssets: person.canReviewAssets === true,
   canEditRoadmap: person.canEditRoadmap,
   monthlySubmissionLimitOverride: person.monthlySubmissionLimitOverride === null ? '' : String(person.monthlySubmissionLimitOverride),
   monthlyPublishedRequirementOverride: person.monthlyPublishedRequirementOverride === null ? '' : String(person.monthlyPublishedRequirementOverride),
@@ -143,6 +149,8 @@ export function OwnerPeoplePanel({ currentOwnerId }: { currentOwnerId: string | 
       contributor: {
         status: draft.profileStatus,
         canDraftCampaigns: draft.canDraftCampaigns,
+        coreGrants: { submitAssets: draft.canSubmitAssets, submitTemplates: draft.canSubmitTemplates, review: draft.canReviewAssets },
+        expectedCoreGrants: { submitAssets: selected.canSubmitAssets === true, submitTemplates: selected.canSubmitTemplates === true, review: selected.canReviewAssets === true },
         canEditRoadmap: draft.canEditRoadmap,
         expectedCanEditRoadmap: selected.canEditRoadmap,
         expectedProfileStatus: selected.profileStatus ?? 'active',
@@ -201,8 +209,11 @@ export function OwnerPeoplePanel({ currentOwnerId }: { currentOwnerId: string | 
 
             {(selected.profileStatus !== null || draft.contributorAuthority || draft.owner || selected.identityState === 'history_only') ? <div className="mt-4 grid gap-3 border-t border-[var(--cf-border-subtle)] pt-4">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--cf-text-subtle)]">Contributor controls</p>
+              <label className="flex min-h-11 items-center justify-between gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface-inset)] p-3 text-sm text-[var(--cf-accent-text)]">Submit media and resources<input type="checkbox" checked={draft.canSubmitAssets} onChange={(event) => setDraft((current) => current ? { ...current, canSubmitAssets: event.target.checked } : current)} /></label>
+              <label className="flex min-h-11 items-center justify-between gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface-inset)] p-3 text-sm text-[var(--cf-accent-text)]">Submit Templates and revisions<input type="checkbox" checked={draft.canSubmitTemplates} onChange={(event) => setDraft((current) => current ? { ...current, canSubmitTemplates: event.target.checked } : current)} /></label>
+              <label className="flex min-h-11 items-center justify-between gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface-inset)] p-3 text-sm text-[var(--cf-accent-text)]">Review and vote<input type="checkbox" checked={draft.canReviewAssets} onChange={(event) => setDraft((current) => current ? { ...current, canReviewAssets: event.target.checked } : current)} /></label>
               <label className="grid gap-1 text-xs text-[var(--cf-text-muted)]">Profile status<select className={inputClassName} value={draft.profileStatus} onChange={(event) => setDraft((current) => current ? { ...current, profileStatus: event.target.value as PersonDraft['profileStatus'] } : current)}><option value="active">Active</option><option value="invited">Invited</option><option value="suspended">Suspended</option><option value="inactive">Inactive</option></select></label>
-              <label className="flex min-h-11 items-center justify-between gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface-inset)] p-3 text-sm text-[var(--cf-accent-text)]">Draft campaign packages<input type="checkbox" checked={draft.canDraftCampaigns} onChange={(event) => setDraft((current) => current ? { ...current, canDraftCampaigns: event.target.checked } : current)} /></label>
+              <label className="flex min-h-11 items-center justify-between gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface-inset)] p-3 text-sm text-[var(--cf-accent-text)]">Marketing: draft campaign packages<input type="checkbox" checked={draft.canDraftCampaigns} onChange={(event) => setDraft((current) => current ? { ...current, canDraftCampaigns: event.target.checked } : current)} /></label>
               <label className="flex min-h-11 items-center justify-between gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface-inset)] p-3 text-sm text-[var(--cf-accent-text)]">Edit Roadmap item details, including costs<input type="checkbox" checked={draft.canEditRoadmap} onChange={(event) => setDraft((current) => current ? { ...current, canEditRoadmap: event.target.checked } : current)} /></label>
               <div className="grid gap-2 sm:grid-cols-2"><label className="grid gap-1 text-xs text-[var(--cf-text-muted)]">Monthly submission override<input className={inputClassName} inputMode="numeric" placeholder="Use program default" value={draft.monthlySubmissionLimitOverride} onChange={(event) => setDraft((current) => current ? { ...current, monthlySubmissionLimitOverride: event.target.value } : current)} /></label><label className="grid gap-1 text-xs text-[var(--cf-text-muted)]">Published requirement override<input className={inputClassName} inputMode="numeric" placeholder="Use program default" value={draft.monthlyPublishedRequirementOverride} onChange={(event) => setDraft((current) => current ? { ...current, monthlyPublishedRequirementOverride: event.target.value } : current)} /></label></div>
               <label className="grid gap-1 text-xs text-[var(--cf-text-muted)]">Contributor note<textarea className="min-h-20 border border-[var(--cf-border)] bg-[var(--cf-canvas)] p-3 text-[var(--cf-accent-text)]" value={draft.contributorNote} onChange={(event) => setDraft((current) => current ? { ...current, contributorNote: event.target.value } : current)} /></label>

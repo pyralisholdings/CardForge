@@ -7,6 +7,7 @@ export type AccountExperiencePlan = 'free' | 'creator' | 'designer';
 export interface AccountContributionExperience {
   active: boolean;
   canSubmit: boolean;
+  canSubmitMedia?: boolean;
   canReview: boolean;
   canPublish: boolean;
   canDraftCampaigns: boolean;
@@ -23,6 +24,7 @@ export interface AccountExperienceProjection {
 const EMPTY_CONTRIBUTION: AccountContributionExperience = {
   active: false,
   canSubmit: false,
+  canSubmitMedia: false,
   canReview: false,
   canPublish: false,
   canDraftCampaigns: false,

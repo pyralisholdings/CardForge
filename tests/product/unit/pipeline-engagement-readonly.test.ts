@@ -12,7 +12,7 @@ beforeEach(() => {
   const row = { id: submissionId, lineage_id: lineageId, contributor_id: 'author', name: 'Original', revision_number: 1, status: 'published', trashed_at: null, purge_state: null, positive_votes: 1, negative_votes: 0 };
   f.database.mockReturnValue({ from: (table: string) => {
     f.calls.push(table);
-    const rows = table === 'cardforge_contributor_profiles' ? [{ status: f.profile, can_draft_campaigns: false }]
+    const rows = table === 'cardforge_contributor_profiles' ? [{ status: f.profile, can_draft_campaigns: false, can_submit_assets: true, can_submit_templates: true, can_review_assets: true }]
       : table === 'cardforge_contributor_program_settings' ? [{ allow_contributor_self_voting: true }]
         : (table === 'cardforge_contributor_asset_submissions' || table === 'cardforge_pipeline_submission_recovery_projection') ? [row]
           : table === 'cardforge_pipeline_asset_lineages' ? [{ id: lineageId, registry_asset_id: 'raw-asset' }]

@@ -97,6 +97,26 @@ beforeEach(() => {
 });
 
 describe('owner grants share the Stripe projection lock', () => {
+  it('requires explicit jobs for a new Contributor and saves them before granting authority', async () => {
+    state.metadata = { cardforgeAccess: 'free' };
+    const account = { commercialPlan: 'free', contributor: true, owner: false, note: '' };
+    await expect(updateOwnerPerson({ userId: 'user_one', account, contributor: { status: 'active' } })).rejects.toMatchObject({ status: 400 });
+    expect(state.updates).not.toHaveBeenCalled();
+    const coreGrants = { submitAssets: false, submitTemplates: true, review: false };
+    await updateOwnerPerson({ userId: 'user_one', account, contributor: { status: 'active', coreGrants, expectedCoreGrants: { submitAssets: false, submitTemplates: false, review: false } } });
+    expect(state.updateProfile).toHaveBeenCalledWith(expect.objectContaining({ coreGrants }));
+    expect(state.updateProfile.mock.invocationCallOrder[0]).toBeLessThan(state.updates.mock.invocationCallOrder[0]);
+  });
+
+  it('does not grant account authority when saving the new jobs fails', async () => {
+    state.metadata = { cardforgeAccess: 'free' };
+    state.updateProfile.mockRejectedValueOnce(new Error('profile offline'));
+    await expect(updateOwnerPerson({ userId: 'user_one', account: { commercialPlan: 'free', contributor: true, owner: false, note: '' }, contributor: {
+      status: 'active', coreGrants: { submitAssets: false, submitTemplates: false, review: true },
+      expectedCoreGrants: { submitAssets: false, submitTemplates: false, review: false },
+    } })).rejects.toMatchObject({ status: 409 });
+    expect(state.updates).not.toHaveBeenCalled();
+  });
   it('refuses to claim revocation of an environment grant with no profile to deactivate', async () => {
     state.emails = [{ emailAddress: 'person@example.test' }];
     process.env.CARDFORGE_CONTRIBUTOR_ACCOUNT_EMAILS = 'person@example.test';

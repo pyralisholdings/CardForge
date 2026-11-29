@@ -68,6 +68,9 @@ export interface OwnerPerson {
   accountNote: string;
   profileStatus: 'invited' | 'active' | 'inactive' | 'suspended' | null;
   canDraftCampaigns: boolean;
+  canSubmitAssets: boolean;
+  canSubmitTemplates: boolean;
+  canReviewAssets: boolean;
   canEditRoadmap: boolean;
   monthlySubmissionLimitOverride: number | null;
   monthlyPublishedRequirementOverride: number | null;

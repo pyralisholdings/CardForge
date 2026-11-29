@@ -124,7 +124,7 @@ interface UnifiedAccountLibraryProps {
 
 export function UnifiedAccountLibrary({ persistenceScope, experience, businessIdentity, initialReturnContextKey = null, initialTool = null, initialCampaignNotice, storageConnections }: UnifiedAccountLibraryProps) {
   const isSignedIn = experience.signedIn;
-  const pipelineAccess = experience.contributor.canSubmit || experience.contributor.canReview || experience.contributor.canPublish;
+  const pipelineAccess = experience.contributor.canSubmit || experience.contributor.canSubmitMedia || experience.contributor.canReview || experience.contributor.canPublish;
   const projection = useAccountLibraryProjection({ persistenceScope, isSignedIn, manageLibraryView: true });
   const { toast } = useToast();
   const workspaceUpdates = useWorkspaceUpdates();
@@ -305,9 +305,9 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     if (reviewSubmission && reviewLineage && uuid.test(reviewSubmission) && uuid.test(reviewLineage) && experience.contributor.canReview) {
       setScope('pipeline'); setRevisionMode(false); setRequestedReviewNotice({ submissionId: reviewSubmission, lineageId: reviewLineage });
     }
-    if ((tool === 'edit-contribution' || tool === 'contribute') && params.get('submission') && experience.contributor.canSubmit) {
+    if ((tool === 'edit-contribution' || tool === 'contribute') && params.get('submission') && (experience.contributor.canSubmit || experience.contributor.canSubmitMedia)) {
       setRequestedSubmissionId(params.get('submission'));
-    } else if (tool === 'contribute' && experience.contributor.canSubmit) {
+    } else if (tool === 'contribute' && experience.contributor.canSubmitMedia) {
       const setId = params.get('submitSet');
       setToolStack(openEnvironmentToolSession([], createLibraryToolSession('contribute', setId ? [setId] : [])));
       setContributionTargetSetId(setId);
@@ -321,7 +321,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     if (status === 'google-drive-connected') setStorageCallback({ title: 'Google Drive connected', message: 'Choose an existing project folder or create a new one before saving projects to Drive.' });
     else if (status === 'google-drive-error') setStorageCallback({ title: 'Google Drive could not be connected', message: params.get('message') || 'Review Locations & connections and try again. Existing work remains unchanged.' });
     else setStorageCallback(null);
-  }, [experience.contributor.canSubmit, experience.contributor.canReview, openTemplateDesign]);
+  }, [experience.contributor.canSubmit, experience.contributor.canSubmitMedia, experience.contributor.canReview, openTemplateDesign]);
   useEffect(() => {
     if (!requestedSubmissionId || !shared.program) return;
     const submission = shared.program.submissions.find((candidate) => candidate.id === requestedSubmissionId);
@@ -800,8 +800,8 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
       voteMetrics={voteMetrics}
       isOwner={experience.owner}
       currentContributorIds={shared.program?.currentContributorIds ?? []}
-      onEditRevision={isSignedIn && experience.contributor.canSubmit ? revision => {
-        if (!isSignedIn || !experience.contributor.canSubmit || currentItem.pipeline.ownership !== 'mine'
+      onEditRevision={isSignedIn && (experience.contributor.canSubmit || experience.contributor.canSubmitMedia) ? revision => {
+        if (!isSignedIn || !(experience.contributor.canSubmit || experience.contributor.canSubmitMedia) || currentItem.pipeline.ownership !== 'mine'
           || currentItem.pipeline.editableSubmission?.id !== revision.id) return;
         setEditingSubmission(revision); openTool('edit-contribution', [revision.id]);
       } : undefined}
@@ -932,7 +932,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
           && !shared.program.settings.allowContributorSelfVoting
           && shared.program.currentContributorIds.includes(contributorId)
         )}
-        canSubmit={experience.contributor.canSubmit}
+        canSubmit={experience.contributor.canSubmitMedia === true}
         cardsFor={cardsFor}
         density={density}
         heartMetrics={heartMetrics}

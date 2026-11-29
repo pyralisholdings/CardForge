@@ -45,12 +45,14 @@ describe('Contributor access', () => {
       isOwner: false,
       profileStatus: 'active',
       canDraftCampaigns: false,
+      coreGrants: { submitAssets: true, submitTemplates: true, review: true },
     })).toEqual(['assets.submit', 'assets.review', 'library.submit']);
 
     expect(resolveContributorScopes({
       isOwner: false,
       profileStatus: 'active',
       canDraftCampaigns: true,
+      coreGrants: { submitAssets: true, submitTemplates: true, review: true },
     })).toEqual([
       'assets.submit',
       'assets.review',

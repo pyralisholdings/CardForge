@@ -59,6 +59,7 @@ export const readContributorCapabilities = async (
       profileStatus: capabilities.status,
       canDraftCampaigns: capabilities.canDraftCampaigns && extendedContributionsEnabled,
       canEditRoadmap: capabilities.canEditRoadmap,
+      coreGrants: capabilities.coreGrants,
     }),
   };
 };

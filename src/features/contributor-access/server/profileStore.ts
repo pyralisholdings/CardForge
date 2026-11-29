@@ -16,6 +16,9 @@ export interface ContributorProfileRow {
   owner_note?: string | null;
   can_draft_campaigns?: boolean | null;
   can_edit_roadmap?: boolean | null;
+  can_submit_assets?: boolean | null;
+  can_submit_templates?: boolean | null;
+  can_review_assets?: boolean | null;
 }
 
 export interface ContributorProfileIdentity {
@@ -33,6 +36,7 @@ export interface ContributorProfileCapabilities {
   status: ContributorProfileStatus;
   canDraftCampaigns: boolean;
   canEditRoadmap: boolean;
+  coreGrants: { submitAssets: boolean; submitTemplates: boolean; review: boolean };
 }
 
 export class ContributorAccessStoreError extends Error {
@@ -42,7 +46,7 @@ export class ContributorAccessStoreError extends Error {
 }
 
 const PROFILE_COLUMNS =
-  'clerk_user_id,email,status,first_name,last_name,monthly_submission_limit_override,monthly_published_requirement_override,owner_note,can_draft_campaigns,can_edit_roadmap';
+  'clerk_user_id,email,status,first_name,last_name,monthly_submission_limit_override,monthly_published_requirement_override,owner_note,can_draft_campaigns,can_edit_roadmap,can_submit_assets,can_submit_templates,can_review_assets';
 const normalizeShortText = (value: unknown, maxLength: number): string =>
   typeof value === 'string' ? value.trim().replace(/[ \t]+/g, ' ').slice(0, maxLength) : '';
 
@@ -168,6 +172,7 @@ export const getContributorProfileCapabilities = async (
     status: 'inactive',
     canDraftCampaigns: false,
     canEditRoadmap: false,
+    coreGrants: { submitAssets: false, submitTemplates: false, review: false },
   };
   if (!contributorId) return failClosed;
   if (!supabase) {
@@ -176,7 +181,7 @@ export const getContributorProfileCapabilities = async (
 
   const { data, error } = await supabase
     .from('cardforge_contributor_profiles')
-    .select('status,can_draft_campaigns,can_edit_roadmap')
+    .select('status,can_draft_campaigns,can_edit_roadmap,can_submit_assets,can_submit_templates,can_review_assets')
     .eq('clerk_user_id', contributorId)
     .limit(1);
   if (error) {
@@ -188,6 +193,7 @@ export const getContributorProfileCapabilities = async (
     status: normalizeStatus(row?.status),
     canDraftCampaigns: Boolean(row?.can_draft_campaigns),
     canEditRoadmap: Boolean(row?.can_edit_roadmap),
+    coreGrants: { submitAssets: row?.can_submit_assets === true, submitTemplates: row?.can_submit_templates === true, review: row?.can_review_assets === true },
   };
 };
 
@@ -269,6 +275,8 @@ export const updateContributorProfileControl = async ({
   status,
   canDraftCampaigns,
   canEditRoadmap,
+  coreGrants,
+  expectedCoreGrants,
   expectedCanEditRoadmap,
   expectedProfileStatus,
   monthlySubmissionLimitOverride,
@@ -279,6 +287,8 @@ export const updateContributorProfileControl = async ({
   status: ContributorProfileStatus;
   canDraftCampaigns: boolean;
   canEditRoadmap?: boolean;
+  coreGrants?: { submitAssets: boolean; submitTemplates: boolean; review: boolean };
+  expectedCoreGrants?: { submitAssets: boolean; submitTemplates: boolean; review: boolean };
   expectedCanEditRoadmap?: boolean;
   expectedProfileStatus?: ContributorProfileStatus;
   monthlySubmissionLimitOverride: number | null;
@@ -293,11 +303,13 @@ export const updateContributorProfileControl = async ({
     value === null ? null : Math.min(maximum, Math.max(minimum, Math.trunc(value)))
   );
   if (status === 'active' && canEditRoadmap === true && (typeof expectedCanEditRoadmap !== 'boolean' || !expectedProfileStatus)) throw new ContributorAccessStoreError('Reload this Contributor before granting Roadmap editing.', 409);
+  if (coreGrants && (!expectedCoreGrants || !expectedProfileStatus)) throw new ContributorAccessStoreError('Reload this Contributor before changing contribution jobs.', 409);
   let query = supabase
     .from('cardforge_contributor_profiles')
     .update({
       status,
       can_draft_campaigns: status === 'active' && canDraftCampaigns,
+      ...(coreGrants ? { can_submit_assets: coreGrants.submitAssets, can_submit_templates: coreGrants.submitTemplates, can_review_assets: coreGrants.review } : {}),
       ...(status !== 'active' ? { can_edit_roadmap: false } : canEditRoadmap === undefined ? {} : { can_edit_roadmap: canEditRoadmap }),
       monthly_submission_limit_override: normalizeOverride(monthlySubmissionLimitOverride, 1, 250),
       monthly_published_requirement_override: normalizeOverride(monthlyPublishedRequirementOverride, 0, 100),
@@ -305,6 +317,7 @@ export const updateContributorProfileControl = async ({
     })
     .eq('clerk_user_id', normalizedId);
   if (status === 'active' && canEditRoadmap === true) query = query.eq('can_edit_roadmap', expectedCanEditRoadmap).eq('status', expectedProfileStatus);
+  if (coreGrants && expectedCoreGrants) query = query.eq('status', expectedProfileStatus).eq('can_submit_assets', expectedCoreGrants.submitAssets).eq('can_submit_templates', expectedCoreGrants.submitTemplates).eq('can_review_assets', expectedCoreGrants.review);
   const { data, error } = await query.select('clerk_user_id').limit(1);
   if (error) {
     console.error('Failed to update consolidated Contributor control:', error);

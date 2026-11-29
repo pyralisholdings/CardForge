@@ -32,7 +32,7 @@ describe('Contributor access endpoint', () => {
   });
 
   it('reads an active profile without enrolling or updating it', async () => {
-    f.profile.mockResolvedValue({ status: 'active', canDraftCampaigns: false });
+    f.profile.mockResolvedValue({ status: 'active', canDraftCampaigns: false, coreGrants: { submitAssets: true, submitTemplates: true, review: true } });
     const response = await GET(request(true));
     expect(await response.json()).toMatchObject({ active: true, scopes: expect.arrayContaining(['assets.review']) });
     expect(f.upsert).not.toHaveBeenCalled();

@@ -120,13 +120,10 @@ export const resolveContributorScopes = ({
   if (isOwner) return [...CONTRIBUTOR_SCOPES];
   if (profileStatus !== 'active') return [];
 
-  // Missing grants retain the pre-split behavior during the transition. The
-  // profile owner must distinguish legacy identities from newly granted ones
-  // before passing explicit values; this fallback is not a new-grant policy.
   return [
-    ...((coreGrants?.submitAssets ?? true) ? ['assets.submit' as const] : []),
-    ...((coreGrants?.review ?? true) ? ['assets.review' as const] : []),
-    ...((coreGrants?.submitTemplates ?? true) ? ['library.submit' as const] : []),
+    ...(coreGrants?.submitAssets ? ['assets.submit' as const] : []),
+    ...(coreGrants?.review ? ['assets.review' as const] : []),
+    ...(coreGrants?.submitTemplates ? ['library.submit' as const] : []),
     ...(canDraftCampaigns ? ['campaigns.draft' as const] : []),
     ...(canEditRoadmap ? ['roadmap.edit' as const] : []),
   ];

@@ -102,6 +102,14 @@ const normalizeAction = (value: unknown): OwnerPersonAction => (
   value === 'revoke' || value === 'deactivate_history' ? value : 'update'
 );
 
+const parseCoreGrants = (value: unknown): { submitAssets: boolean; submitTemplates: boolean; review: boolean } | undefined => {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new OwnerPeopleOperationError('Choose the Contributor jobs explicitly.', 400, 'owner_person_invalid');
+  const grants = value as Record<string, unknown>;
+  if (typeof grants.submitAssets !== 'boolean' || typeof grants.submitTemplates !== 'boolean' || typeof grants.review !== 'boolean') throw new OwnerPeopleOperationError('Choose the Contributor jobs explicitly.', 400, 'owner_person_invalid');
+  return { submitAssets: grants.submitAssets, submitTemplates: grants.submitTemplates, review: grants.review };
+};
+
 const requireUserId = (value: unknown): string => {
   const userId = typeof value === 'string' ? value.trim() : '';
   if (!userId) {
@@ -212,6 +220,12 @@ export const updateOwnerPerson = async (
         );
       }
       const accountValue = normalizedAccount.value;
+      const coreGrants = parseCoreGrants(input.contributor?.coreGrants);
+      const expectedCoreGrants = parseCoreGrants(input.contributor?.expectedCoreGrants);
+      if (action === 'update' && accountValue.contributor && !effectiveContributor
+        && (!coreGrants || !expectedCoreGrants || !(coreGrants.submitAssets || coreGrants.submitTemplates || coreGrants.review || input.contributor?.canDraftCampaigns === true))) {
+        throw new OwnerPeopleOperationError('Choose at least one Contributor job before granting access.', 400, 'owner_person_invalid');
+      }
       if (targetOwnerAccess.source === 'environment' && !accountValue.owner) {
         throw new OwnerPeopleOperationError(
           'This owner is controlled by the Vercel owner-email allowlist. Change that provider setting before removing owner authority.',
@@ -239,12 +253,7 @@ export const updateOwnerPerson = async (
           'owner_people_unavailable',
         );
       }
-      if (!accountUnchanged) {
-        await client.users.updateUserMetadata(userId, { privateMetadata });
-        account = mapOwnerAccountSummary(await client.users.getUser(userId));
-      } else {
-        account = currentAccount;
-      }
+      account = currentAccount;
 
       if (profile || (action !== 'revoke' && (accountValue.contributor || accountValue.owner))) {
         const requestedStatus = input.contributor?.status;
@@ -267,6 +276,8 @@ export const updateOwnerPerson = async (
             status,
             canDraftCampaigns: action !== 'revoke' && input.contributor?.canDraftCampaigns === true,
             canEditRoadmap: action === 'revoke' ? false : typeof input.contributor?.canEditRoadmap === 'boolean' ? input.contributor.canEditRoadmap : undefined,
+            coreGrants: action === 'revoke' ? undefined : coreGrants,
+            expectedCoreGrants: action === 'revoke' ? undefined : expectedCoreGrants,
             expectedCanEditRoadmap: typeof input.contributor?.expectedCanEditRoadmap === 'boolean' ? input.contributor.expectedCanEditRoadmap : undefined,
             expectedProfileStatus: typeof input.contributor?.expectedProfileStatus === 'string' && CONTRIBUTOR_PROFILE_STATUSES.includes(input.contributor.expectedProfileStatus as ContributorProfileStatus) ? input.contributor.expectedProfileStatus as ContributorProfileStatus : undefined,
             monthlySubmissionLimitOverride: normalizeNullableOverride(
@@ -284,9 +295,14 @@ export const updateOwnerPerson = async (
               : profile?.owner_note ?? '',
           });
         } catch (error) {
+          if (accountValue.contributor && !effectiveContributor) throw new OwnerPeopleOperationError('Contributor jobs could not be saved; account authority was not granted.', 409, 'owner_operations_conflict');
           warnings.push('Account changes may have committed, but the retained contributor profile did not update. Reload this person before reconciling.');
           console.error('Owner people update partially completed:', error);
         }
+      }
+      if (!accountUnchanged) {
+        await client.users.updateUserMetadata(userId, { privateMetadata });
+        account = mapOwnerAccountSummary(await client.users.getUser(userId));
       }
       if (action === 'revoke' && environmentContributor) {
         warnings.push('The deployment-managed Contributor grant remains. Check the profile status before relying on disabled access; remove the grant at its provider owner if it should no longer exist.');

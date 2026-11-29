@@ -148,6 +148,7 @@ export default async function AccountPage({
     contribution: {
       active: contributorAccess.projection.active,
       canSubmit: hasContributionScope(contributionScopes, 'library.submit'),
+      canSubmitMedia: hasContributionScope(contributionScopes, 'assets.submit'),
       canReview: hasContributionScope(contributionScopes, 'assets.review'),
       canPublish: hasContributionScope(contributionScopes, 'library.publish'),
       canDraftCampaigns: hasContributionScope(contributionScopes, 'campaigns.draft'),

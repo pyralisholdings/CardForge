@@ -135,6 +135,7 @@ function AccountProfileContent({
     contribution: {
       active: contributorAccess.active,
       canSubmit: hasContributionScope(contributorAccess.scopes, 'library.submit'),
+      canSubmitMedia: hasContributionScope(contributorAccess.scopes, 'assets.submit'),
       canReview: hasContributionScope(contributorAccess.scopes, 'assets.review'),
       canPublish: hasContributionScope(contributorAccess.scopes, 'library.publish'),
       canDraftCampaigns: hasContributionScope(contributorAccess.scopes, 'campaigns.draft'),
