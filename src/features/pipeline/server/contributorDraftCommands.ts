@@ -5,9 +5,54 @@ import { updatePipelineSubmissionDetails, finalizeContributorTemplatePipelineDra
 import { PipelineStoreError } from '../lib/pipelineStoreError';
 import { resolvePipelineAgentViewer } from './pipelineAgentActions';
 import { revalidateCardForgeCatalog } from './catalogCache';
+import { z } from 'zod/v4';
+import { getPipelineContributorSummary } from '../lib/pipelineStore';
+import { runPipelineUploadCommand, isPipelineUploadToken } from '../lib/pipelineUploadCommitments';
+import { uploadIdentity, validatePipelineUploadDescriptor } from '../lib/pipelineUploadSubmission';
+import { PIPELINE_CORRECTION_STORAGE_BUCKET } from '../lib/pipelineUploadPolicy';
 
 type Viewer = Awaited<ReturnType<typeof resolvePipelineAgentViewer>>;
 const invalid = () => new PipelineStoreError('Provide one exact supported Contributor draft request.', 400);
+
+const mediaCorrectionUploadInput = z.object({
+  parentSubmissionId: z.uuid(), attemptId: z.uuid(), reviewedAt: z.iso.datetime({ offset: true }),
+  parentContentVersion: z.string().regex(/^[a-f0-9]{32}$/u),
+  fileName: z.string(), fileSizeBytes: z.number(), mimeType: z.string(),
+}).strict();
+
+/** Reserve one exact private correction source using the existing upload authority.
+ * An observed object is never overwritten; the caller must reconcile its bytes. */
+export async function prepareContributorMediaCorrectionUpload(actorUserId: string, input: unknown) {
+  const parsed = mediaCorrectionUploadInput.safeParse(input); if (!parsed.success) throw invalid();
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
+  const db = getSupabaseServerClient(); if (!db) throw new PipelineStoreError('Pipeline storage is unavailable.', 503);
+  const { data: parent, error } = await db.from('cardforge_contributor_asset_submissions')
+    .select('id,contributor_id,asset_type,requested_studio_destination').eq('id', parsed.data.parentSubmissionId).maybeSingle();
+  if (error) throw new PipelineStoreError('The exact reviewed revision is unavailable.', 503);
+  if (!parent || parent.contributor_id !== viewer.userId) throw new PipelineStoreError('This exact authorized revision was not found.', 404);
+  const summary = await getPipelineContributorSummary(viewer.userId);
+  const descriptor = validatePipelineUploadDescriptor({ assetType: parent.asset_type,
+    studioDestination: parent.requested_studio_destination, fileName: parsed.data.fileName,
+    fileSizeBytes: parsed.data.fileSizeBytes, mimeType: parsed.data.mimeType,
+    maxFileSizeMb: summary.maxSubmissionFileSizeMb });
+  const reserved = await runPipelineUploadCommand('cardforge_reserve_pipeline_media_correction_upload', {
+    p_actor: viewer.userId, p_attempt_id: parsed.data.attemptId, p_parent_id: parent.id,
+    p_reviewed_at: parsed.data.reviewedAt, p_parent_version: parsed.data.parentContentVersion,
+    p_descriptor: uploadIdentity(descriptor),
+  }) as { storagePath?: unknown; lineageId?: unknown; objectExists?: unknown };
+  const extension = descriptor.extension === 'svg' ? 'cfsvg' : descriptor.extension;
+  const expectedPath = `pipeline-revision-v1/${parsed.data.attemptId}/source.${extension}`;
+  if (reserved.storagePath !== expectedPath || !isPipelineUploadToken(reserved.lineageId)
+    || typeof reserved.objectExists !== 'boolean') {
+    throw new PipelineStoreError('The exact correction upload receipt could not be verified.', 503);
+  }
+  if (reserved.objectExists) return { storagePath: expectedPath, lineageId: reserved.lineageId,
+    objectExists: true as const, signedUrl: null };
+  const { data, error: uploadError } = await db.storage.from(PIPELINE_CORRECTION_STORAGE_BUCKET)
+    .createSignedUploadUrl(expectedPath, { upsert: false });
+  if (uploadError || !data?.signedUrl) throw new PipelineStoreError('The private upload could not be prepared. Keep the exact attempt for retry.', 503);
+  return { storagePath: expectedPath, lineageId: reserved.lineageId, objectExists: false as const, signedUrl: data.signedUrl };
+}
 export async function getContributorReviewFeedback(actorUserId: string, input: unknown) {
   const parsed = contributorDraftExactInput.safeParse(input); if (!parsed.success) throw invalid();
   const viewer = await resolvePipelineAgentViewer(actorUserId);

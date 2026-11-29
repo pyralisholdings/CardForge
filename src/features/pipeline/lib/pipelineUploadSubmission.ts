@@ -241,7 +241,7 @@ export const preparePipelineUpload = async ({
   };
 };
 
-const uploadIdentity = (descriptor: ValidatedUploadDescriptor) => ({
+export const uploadIdentity = (descriptor: ValidatedUploadDescriptor) => ({
   assetType: descriptor.assetType, fileName: descriptor.fileName, fileSizeBytes: descriptor.fileSizeBytes,
   mimeType: descriptor.mimeType, transportExtension: descriptor.extension === 'svg' ? 'cfsvg' : descriptor.extension,
 });

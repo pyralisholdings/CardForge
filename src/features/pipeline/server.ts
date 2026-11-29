@@ -50,7 +50,7 @@ export { CONTENT_QUALITY_AI, CONTENT_QUALITY_BY_ROLE, CONTENT_QUALITY_FINISH, CO
 export { listAgentPipelineSubmissions, inspectAgentPipelineRevision, readAgentPipelineHealth, readAgentPipelineEngagement, voteAgentPipelineRevision, heartAgentPipelineLineage } from './server/pipelineAgentActions';
 export { pipelineAgentListInput, pipelineAgentExactInput, pipelineAgentVoteInput, pipelineAgentHeartInput, pipelineAgentPage, pipelineAgentRevision, pipelineAgentHealth, pipelineAgentEngagement, pipelineAgentMutationReceipt } from './lib/pipelineAgentContract';
 
-export { getContributorPipelineDraft, getContributorReviewFeedback, saveContributorPipelineMetadata, finalizeContributorTemplateSubmission } from './server/contributorDraftCommands';
+export { getContributorPipelineDraft, getContributorReviewFeedback, saveContributorPipelineMetadata, finalizeContributorTemplateSubmission, prepareContributorMediaCorrectionUpload } from './server/contributorDraftCommands';
 export { contributorDraftExactInput, contributorDraftWriteInput, contributorDraftSnapshot, contributorDraftMutationResult, contributorReviewFeedback, contributorTemplateRevisionBase } from './lib/contributorDraftContract';
 export { publishedClassificationReadInput, publishedClassificationInput, publishedClassificationSnapshot, publishedClassificationReceipt, publishedClassificationResult } from './lib/publishedClassificationContract';
 
