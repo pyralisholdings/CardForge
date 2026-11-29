@@ -1,5 +1,6 @@
-import { createApiErrorResponse, createNoStoreJsonResponse } from '@/infrastructure/http/apiResponses';
+import { createApiErrorResponse, createNoStoreJsonResponse, createRateLimitErrorResponse } from '@/infrastructure/http/apiResponses';
 import { parseJsonBodyWithLimit } from '@/infrastructure/http/apiValidation';
+import { consumeRateLimit, RateLimitUnavailableError } from '@/infrastructure/security/abuseProtection';
 import { PipelineStoreError, getCurrentPipelineRequestAccess, requirePipelineRequestScope,
   prepareContributorMediaCorrectionUpload, createContributorMediaCorrectionDraft, readContributorMediaCorrectionAttempt, discardContributorMediaCorrectionUpload } from '@/features/pipeline/server';
 
@@ -21,6 +22,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
       return createNoStoreJsonResponse(await discardContributorMediaCorrectionUpload(access.user.id, { attemptId: body.attemptId, parentSubmissionId: submissionId }));
     }
     if (body.action === 'prepare') {
+      const limit = await consumeRateLimit({ action: 'contributor-upload-plan', identity: access.user.id, limit: 60, windowSeconds: 3600 });
+      if (!limit.allowed) return createRateLimitErrorResponse('Too many Forge Review upload attempts.', {
+        retryAfterSeconds: limit.retryAfterSeconds, nextAction: 'Wait for the upload window to reset, then retry the saved correction.',
+        resource: 'contributor_upload_attempts', maximum: 60, unit: 'attempts_per_hour',
+      });
       const { action: _action, ...value } = body;
       return createNoStoreJsonResponse({ upload: await prepareContributorMediaCorrectionUpload(access.user.id, { ...value, parentSubmissionId: submissionId }) });
     }
@@ -31,6 +37,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
     }
     return createApiErrorResponse(400, 'pipeline_request_invalid', 'Provide an exact correction request.');
   } catch (error) {
+    if (error instanceof RateLimitUnavailableError) return createApiErrorResponse(503, 'pipeline_unavailable', error.message, {
+      nextAction: 'Wait for Forge Review services to recover, then retry the saved correction.',
+    });
     const status = error instanceof PipelineStoreError ? error.status : 503;
     return createApiErrorResponse(status, status === 403 ? 'contributor_access_required' : status >= 500 ? 'pipeline_unavailable' : 'pipeline_request_invalid',
       error instanceof PipelineStoreError ? error.message : 'The exact correction outcome is unavailable. Keep the attempt for reconciliation.');
