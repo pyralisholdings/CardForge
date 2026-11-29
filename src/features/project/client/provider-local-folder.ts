@@ -5,6 +5,7 @@ export {
   getLocalProjectFolderStatus,
   isLocalProjectFolderSupported,
   openProjectFromFolder,
+  openSelectedProjectFromFolder,
   openRememberedLocalProject,
   getLocalProjectWorkBinding,
   listLocalProjectWorkBindings,

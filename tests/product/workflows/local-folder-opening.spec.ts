@@ -1,11 +1,106 @@
 import { expect, test } from '@playwright/test';
 import { createProjectScaleFixture } from '../../fixtures/projectScale';
 import { buildCardForgeProjectSnapshot, createCardForgeProjectPackageBlob, decodeCardForgeProjectPackage, hydrateCardForgeProjectSnapshot } from '@/features/project/lib/projectPackageCodec';
-import { seedGuestScaleWorkspace } from './helpers/projectScaleBrowser';
+import { openScaleSet, seedGuestScaleWorkspace } from './helpers/projectScaleBrowser';
 import { mapProjectDocumentIdentity } from '@/features/project/model/projectDocumentIdentity';
 
 // Exercise persisted native handles in Chrome Stable, not the bundled Chromium build.
 test.use({ channel: 'chrome', trace: 'retain-on-failure' });
+
+test('@golden two Sets share a folder and reopen by the selected file', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () =>
+      await (await navigator.storage.getDirectory()).getDirectoryHandle('two-set-folder', { create: true }) });
+    // Model a browser permission expiry on the real OPFS handle; this does
+    // not claim to exercise an OS picker or native permission prompt.
+    Object.defineProperty(FileSystemDirectoryHandle.prototype, 'queryPermission', { configurable: true, value: async () => sessionStorage.getItem('folder-proof-permission') ?? 'granted' });
+    Object.defineProperty(FileSystemDirectoryHandle.prototype, 'requestPermission', { configurable: true, value: async () => { sessionStorage.setItem('folder-proof-permission', 'granted'); return 'granted'; } });
+  });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, additionalSets: 1 });
+  // A pre-existing workspace backup must remain byte-identical.
+  const backupDocument = createProjectScaleFixture(100);
+  backupDocument.storedCards = backupDocument.storedCards.slice(0, 2);
+  backupDocument.cardSets.push({ id: 'backup-second-set', name: 'Backup second Set' });
+  const backupBytes = Array.from(new Uint8Array(await (await createCardForgeProjectPackageBlob(await buildCardForgeProjectSnapshot({ document: backupDocument, name: 'Backup' }))).arrayBuffer()));
+  await page.evaluate(async (bytes) => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('two-set-folder', { create: true });
+    const writable = await (await directory.getFileHandle('project.cardforge', { create: true })).createWritable();
+    await writable.write(new Uint8Array(bytes)); await writable.close();
+  }, backupBytes);
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await openScaleSet(page, 100);
+  const saveFocusedSet = async () => {
+    await page.getByRole('button', { name: 'Save & move', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: /^Save & move / });
+    const folder = dialog.getByText('Local project folder', { exact: true }).locator('../..');
+    await folder.getByRole('button', { name: 'Move here', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await saveFocusedSet();
+  await expect(page.locator('[data-desk="overview"]')).toBeVisible();
+  const other = page.getByRole('button', { name: /^(Select|Selected) Touch Companion Set 1/ });
+  await other.click(); await other.press('Enter');
+  await expect(page.getByRole('region', { name: 'Touch Companion Set 1', exact: true })).toBeVisible();
+  await saveFocusedSet();
+  const listFiles = () => page.evaluate(async () => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('two-set-folder');
+    const files: Record<string, number[]> = {};
+    for await (const entry of (directory as FileSystemDirectoryHandle & { values: () => AsyncIterable<FileSystemHandle> }).values()) if (entry.kind === 'file') {
+      files[entry.name] = Array.from(new Uint8Array(await (await (entry as FileSystemFileHandle).getFile()).arrayBuffer()));
+    }
+    return files;
+  });
+  const saved = await listFiles();
+  const remainingSets = await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('cardforge-browser-storage');
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    const records = await Promise.all(['guest', 'local'].map((scope) => new Promise<{ revision: number; value: string }>((resolve, reject) => {
+      const request = database.transaction('key-value').objectStore('key-value').get(`project-workspace:${scope}:workspace`);
+      request.onsuccess = () => resolve(JSON.parse(request.result as string)); request.onerror = () => reject(request.error);
+    })));
+    database.close();
+    return (JSON.parse(records.sort((a, b) => b.revision - a.revision)[0]!.value).state.cardSets as Array<{ id: string }>).map((set) => set.id);
+  });
+  expect(remainingSets).not.toContain('scale-set-100');
+  expect(remainingSets).not.toContain('touch-companion-1');
+  expect(saved['project.cardforge']).toEqual(backupBytes);
+  const names = Object.keys(saved).filter((name) => name !== 'project.cardforge');
+  expect(names).toHaveLength(2);
+  const firstName = names.find((name) => name.startsWith('100 Card Scale Set-'))!;
+  const secondName = names.find((name) => name.startsWith('Touch Companion Set 1-'))!;
+  expect(firstName).toBeTruthy(); expect(secondName).toBeTruthy();
+  const firstPackage = await decodeCardForgeProjectPackage(new Uint8Array(saved[firstName]!));
+  const secondPackage = await decodeCardForgeProjectPackage(new Uint8Array(saved[secondName]!));
+  expect(hydrateCardForgeProjectSnapshot(firstPackage).cardSets[0]!.id).not.toBe(hydrateCardForgeProjectSnapshot(secondPackage).cardSets[0]!.id);
+  await page.evaluate(() => sessionStorage.setItem('folder-proof-permission', 'prompt'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTitle('Open Locations & connections').click();
+  const locations = page.getByRole('region', { name: 'Locations & connections', exact: true });
+  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await expect(locations.getByText('Reconnect this folder to see its contents.')).toBeVisible();
+  await locations.getByRole('button', { name: 'Reconnect folder', exact: true }).click();
+  await expect(locations.getByRole('button', { name: `Open ${firstName}` })).toBeVisible();
+  await locations.getByRole('button', { name: `Open ${firstName}` }).click();
+  await expect(page.locator('[data-desk-artifact-stage]')).toBeVisible();
+  await page.getByTitle('Open Locations & connections').click();
+  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: `Open ${secondName}` }).click();
+  await expect(page.getByRole('region', { name: 'Touch Companion Set 1', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Set name', exact: true }).fill('Updated folder Set');
+  await page.getByRole('textbox', { name: 'Set name', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Save to folder two-set-folder', exact: true }).click();
+  await expect(page.getByText('Saved to two-set-folder.', { exact: true })).toBeVisible();
+  const after = await listFiles();
+  expect(after[firstName]).toEqual(saved[firstName]);
+  expect(hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(new Uint8Array(after[secondName]!))).cardSets[0]!.name).toBe('Updated folder Set');
+  expect(after['project.cardforge']).toEqual(backupBytes);
+});
 
 for (const surface of ['desk', 'library', 'library-edit'] as const) {
   test(`@golden ${surface} restores remembered folder work and shows conflicts inside the compact inspector`, async ({ page }) => {

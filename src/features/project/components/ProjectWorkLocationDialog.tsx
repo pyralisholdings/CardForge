@@ -20,7 +20,7 @@ import {
   GoogleDriveSaveLinkageError,
   saveCardSetToGoogleDrive,
 } from '../client/googleDriveProjectTransfer';
-import { getLocalProjectWorkBinding, LocalFolderRevisionConflict, LocalFolderSavedSourceRetainedError, saveCardSetToAttachedFolder, type LocalProjectFolderBinding } from '../client/localProjectFolder';
+import { getLocalProjectWorkBinding, LocalFolderRevisionConflict, LocalFolderSavedSourceRetainedError, saveCardSetToAttachedFolder, saveCardSetToNewFolder, type LocalProjectFolderBinding } from '../client/localProjectFolder';
 import { readProjectPreference, writeProjectPreference } from '../persistence/preferences';
 import { useProjectStore } from '../store/workspaceStore';
 import { getProjectPersistenceScope } from '../persistence/projectPersistenceScope';
@@ -195,13 +195,19 @@ export function ProjectWorkLocationDialog({
         } else if (destination === 'local-folder') {
           const shownBinding = strictMoveDestination ? expectedFolderBinding : presentedFolder?.setId === target.localSetId && presentedFolder.scope === scope ? presentedFolder.binding : null;
           if ((strictMoveDestination || target.locations.includes('local-folder')) && !shownBinding) throw new Error('The selected folder is unavailable. The device Set remains unchanged.');
-          folderReceipt = await saveCardSetToAttachedFolder(target.localSetId, shownBinding ?? undefined, {
-            asNew, requireSelected: strictMoveDestination,
-            ...(move ? { afterVerified: async () => {
-              await removeDeviceWorkAfterVerifiedCopy({ setId: target.localSetId!, expectedState, scope });
-              sourceRemoved = true;
-            } } : {}),
-          });
+          const afterVerified = move ? async () => {
+            await removeDeviceWorkAfterVerifiedCopy({ setId: target.localSetId!, expectedState, scope });
+            sourceRemoved = true;
+          } : undefined;
+          if (strictMoveDestination && shownBinding && !target.locations.includes('local-folder')) {
+            folderReceipt = await saveCardSetToNewFolder({ setId: target.localSetId }, { selectedFolder: shownBinding, requireUnlinked: true, afterVerified });
+          } else {
+            const targetBinding = strictMoveDestination ? await getLocalProjectWorkBinding(target.localSetId) : shownBinding;
+            if (strictMoveDestination && (!targetBinding || !shownBinding || !await targetBinding.handle.isSameEntry(shownBinding.handle))) throw new Error('This Set is linked to a different folder. The device Set remains unchanged.');
+            folderReceipt = await saveCardSetToAttachedFolder(target.localSetId, targetBinding ?? undefined, {
+              asNew, requireSelected: strictMoveDestination, ...(afterVerified ? { afterVerified } : {}),
+            });
+          }
         } else {
           throw new Error('This Set already lives on this device.');
         }

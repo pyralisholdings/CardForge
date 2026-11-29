@@ -63,6 +63,8 @@ export interface LocalProjectFolderBinding {
   identities?: ProjectDocumentIdentityMap;
   /** Legacy folder links always refer to project.cardforge. */
   fileName?: string;
+  /** Selected directory whose individual packages have not yet been opened. */
+  folderOnly?: boolean;
 }
 
 const folderFileName = (binding?: LocalProjectFolderBinding | null): string => binding?.fileName ?? LOCAL_PROJECT_FILE_NAME;
@@ -353,25 +355,42 @@ export const saveCurrentProjectToNewFolder = async (): Promise<LocalProjectFolde
 export const saveCardSetToNewFolder = async ({ setId }: { setId: string }, options: {
   requireUnlinked?: boolean;
   afterVerified?: (binding: LocalProjectFolderBinding) => Promise<void>;
+  selectedFolder?: LocalProjectFolderBinding;
 } = {}): Promise<LocalProjectFolderBinding> => {
   if (options.afterVerified && (typeof navigator === 'undefined' || !navigator.locks?.request)) {
     throw new ProjectPackageError('This browser cannot safely coordinate a folder move between tabs. Save a folder copy and keep the device Set.');
   }
   const namespace = getScopedProjectStorageNamespace('project-assets');
-  const directory = await chooseDirectory();
+  const directory = options.selectedFolder?.handle ?? await chooseDirectory();
   return await serializeFolderSave(namespace, async () => {
   assertFolderScope(namespace);
+  const assertSelected = async () => {
+    if (!options.selectedFolder) return;
+    const selected = await readAttachedBinding(namespace);
+    assertFolderScope(namespace);
+    if (!selected || !await selected.handle.isSameEntry(options.selectedFolder.handle)) throw new ProjectPackageError('The selected folder changed. The device Set remains unchanged.');
+    if (await getPermission(selected.handle, false) !== 'granted') throw new ProjectPackageError('Reconnect this folder to allow saving. The device Set remains unchanged.');
+    assertFolderScope(namespace);
+  };
+  await assertSelected();
   if (options.requireUnlinked && await getLocalProjectWorkBinding(setId, namespace)) {
     throw new ProjectPackageError('This Set was linked to a folder while choosing a destination. Review its location; no folder file was changed.');
   }
   await requireWritePermission(directory);
   assertFolderScope(namespace);
-  if (await fileExists(directory, LOCAL_PROJECT_FILE_NAME)) {
-    throw new ProjectPackageError(`“${directory.name}” already contains a CardForge project. Choose an empty folder so existing authored work is not overwritten.`);
-  }
-  const saved = await writeSnapshotToDirectory(directory, null, setId, namespace);
+  // A folder can hold many Sets and workspace backups. Every new Set gets a
+  // distinct filename; never open an existing entry with create:true for it.
+  const setName = useProjectStore.getState().cardSets.find((set) => set.id === setId)?.name ?? 'Set';
+  const safeName = setName.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').trim().slice(0, 80) || 'Set';
+  const fileName = `${safeName}-${globalThis.crypto.randomUUID()}${CARDFORGE_PROJECT_FILE_EXTENSION}`;
+  const saved = await writeSnapshotToDirectory(directory, null, setId, namespace, { fileName, asNew: true, assertCurrent: assertSelected });
   if (options.afterVerified) {
-    try { await options.afterVerified(saved); }
+    try {
+      await assertSelected();
+      await assertLocalProjectFolderRevisionCurrent(directory, saved);
+      assertFolderScope(namespace);
+      await options.afterVerified(saved);
+    }
     catch (error) { throw new LocalFolderSavedSourceRetainedError(saved, error); }
   }
   return saved;
@@ -441,7 +460,7 @@ export const saveCardSetToAttachedFolder = async (setId: string, expectedBinding
       assertFolderScope(namespace);
       if (!current || current.sourceRevision !== binding.sourceRevision || current.workId !== binding.workId || current.packageScope !== binding.packageScope || current.verifiedSetScope !== binding.verifiedSetScope || current.portableWorkId !== binding.portableWorkId || folderFileName(current) !== folderFileName(binding)
         || !await current.handle.isSameEntry(binding.handle)
-        || (options.requireSelected && (!attached || attached.workId !== setId || !await attached.handle.isSameEntry(binding.handle)))) {
+        || (options.requireSelected && (!attached || !await attached.handle.isSameEntry(binding.handle)))) {
         throw new ProjectPackageError('The selected folder link changed. The device Set remains available; check the folder before retrying.');
       }
       assertFolderScope(namespace);
@@ -481,7 +500,7 @@ export const saveCardSetToAttachedFolder = async (setId: string, expectedBinding
         assertFolderScope(namespace);
         if (!current || current.sourceRevision !== saved.sourceRevision || folderFileName(current) !== folderFileName(saved)
           || !await current.handle.isSameEntry(saved.handle)
-          || (options.requireSelected && (!attached || attached.workId !== setId || !await attached.handle.isSameEntry(saved.handle)))) {
+          || (options.requireSelected && (!attached || !await attached.handle.isSameEntry(saved.handle)))) {
           throw new ProjectPackageError('The folder link changed after saving. Review the saved copy before removing device work.');
         }
         await assertLocalProjectFolderRevisionCurrent(saved.handle, saved);
@@ -501,14 +520,15 @@ const openProjectDirectory = async (
   remembered?: LocalProjectFolderBinding & { workId: string },
   preserveActiveSet = false,
   assertCurrent?: () => void,
+  selectedFileName?: string,
 ): Promise<LocalProjectFolderBinding> => {
   assertFolderScope(namespace);
   let fileHandle: FileSystemFileHandle;
   try {
-    fileHandle = await directory.getFileHandle(folderFileName(remembered));
+    fileHandle = await directory.getFileHandle(selectedFileName ?? folderFileName(remembered));
   } catch (error) {
     if (error instanceof DOMException && error.name === 'NotFoundError') {
-      throw new ProjectPackageError(`“${directory.name}” does not contain ${LOCAL_PROJECT_FILE_NAME}. Choose the saved project folder; use “Save workspace backup to folder” to create a new backup.`);
+      throw new ProjectPackageError(`“${directory.name}” does not contain ${selectedFileName ?? folderFileName(remembered)}. Choose the saved file again; existing work was left unchanged.`);
     }
     throw error;
   }
@@ -571,6 +591,7 @@ const openProjectDirectory = async (
     packageScope: decoded.document.cardSets.length === 1 ? 'set' : 'workspace',
     ...(decoded.document.cardSets.length === 1 ? { workName: decoded.document.cardSets[0]!.name } : {}),
     ...(decoded.document.cardSets.length === 1 ? { portableWorkId: decoded.document.cardSets[0]!.id } : {}),
+    ...(selectedFileName && selectedFileName !== LOCAL_PROJECT_FILE_NAME ? { fileName: selectedFileName } : {}),
   };
   if (binding.workId && decoded.document.cardSets.length === 1) {
     await writeStructuredBrowserValue(getWorkBindingStorageKey(binding.workId, namespace), binding);
@@ -597,6 +618,40 @@ export const openRememberedLocalProject = async (workId: string, options: { pres
   });
 };
 
+const openNamedProjectInDirectory = async (
+  directory: FileSystemDirectoryHandle,
+  fileName: string,
+  namespace: string,
+  expectedState: ReturnType<typeof useProjectStore.getState>,
+): Promise<LocalProjectFolderBinding> => {
+  const matches: Array<LocalProjectFolderBinding & { workId: string }> = [];
+  for (const workId of await readWorkBindingIndex(namespace)) {
+    const binding = await getLocalProjectWorkBinding(workId, namespace);
+    if (binding && folderFileName(binding) === fileName && await directory.isSameEntry(binding.handle)) matches.push({ ...binding, workId });
+    assertFolderScope(namespace);
+  }
+  if (matches.length > 1) throw new ProjectPackageError('More than one browser Set is linked to this file. Open the intended Set from Desk or Library; no work was changed.');
+  const opened = await openProjectDirectory(directory, namespace, expectedState, matches[0], false, undefined, fileName);
+  if (matches[0]) await persistBinding(opened, namespace);
+  assertFolderScope(namespace);
+  return opened;
+};
+
+/** Open only the file selected from the currently presented folder. */
+export const openSelectedProjectFromFolder = async (presented: LocalProjectFolderBinding, fileName: string): Promise<LocalProjectFolderBinding> => {
+  if (!fileName.toLowerCase().endsWith(CARDFORGE_PROJECT_FILE_EXTENSION) || /[\\/]/.test(fileName)) throw new ProjectPackageError('Choose a CardForge file from this folder.');
+  const namespace = getScopedProjectStorageNamespace('project-assets');
+  const expectedState = useProjectStore.getState();
+  return await serializeFolderSave(namespace, async () => {
+    const attached = await readAttachedBinding(namespace);
+    assertFolderScope(namespace);
+    if (!attached || !await attached.handle.isSameEntry(presented.handle)) throw new ProjectPackageError('The selected folder changed. Refresh its contents before opening a file.');
+    if (await getPermission(attached.handle, false, 'read') !== 'granted') throw new ProjectPackageError('Reconnect this folder to open its files.');
+    assertFolderScope(namespace);
+    return await openNamedProjectInDirectory(attached.handle, fileName, namespace, expectedState);
+  });
+};
+
 export const openProjectFromFolder = async (): Promise<LocalProjectFolderBinding> => {
   const expectedState = useProjectStore.getState();
   const namespace = getScopedProjectStorageNamespace('project-assets');
@@ -608,21 +663,23 @@ export const openProjectFromFolder = async (): Promise<LocalProjectFolderBinding
     throw new ProjectPackageError('The selected folder did not grant read access. Choose it again to open the saved Set.');
   }
   assertFolderScope(namespace);
-  const matches: Array<LocalProjectFolderBinding & { workId: string }> = [];
-  for (const workId of await readWorkBindingIndex(namespace)) {
-    const binding = await getLocalProjectWorkBinding(workId, namespace);
-    if (binding && await directory.isSameEntry(binding.handle)) matches.push({ ...binding, workId });
-    assertFolderScope(namespace);
+  const directoryEntries = directory as FileSystemDirectoryHandle & { values?: () => AsyncIterable<FileSystemHandle> };
+  const files: string[] = [];
+  if (directoryEntries.values) {
+    for await (const entry of directoryEntries.values()) {
+      if (entry.kind === 'file' && entry.name.toLowerCase().endsWith(CARDFORGE_PROJECT_FILE_EXTENSION)) files.push(entry.name);
+    }
+  } else if (await fileExists(directory, LOCAL_PROJECT_FILE_NAME)) {
+    files.push(LOCAL_PROJECT_FILE_NAME);
   }
-  if (matches.length > 1) {
-    throw new ProjectPackageError('More than one browser Set is linked to this folder. Open the intended Set from Desk or Library; no work was changed.');
+  assertFolderScope(namespace);
+  if (files.length !== 1) {
+    const folder: LocalProjectFolderBinding = { handle: directory, folderName: directory.name, sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    await persistBinding(folder, namespace);
+    return folder;
   }
-  const opened = await openProjectDirectory(directory, namespace, expectedState, matches[0]);
-  if (matches[0]) {
-    await persistBinding(opened, namespace);
-    assertFolderScope(namespace);
-  }
-  return opened;
+  return await openNamedProjectInDirectory(directory, files[0]!, namespace, expectedState);
+
   });
 };
 

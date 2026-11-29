@@ -7,7 +7,7 @@ import { createDeskReturnHref } from '@/features/app-shell/client/navigation';
 
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
-import { disconnectLocalProjectFolder, getLocalProjectFileName, getLocalProjectFolderStatus, listLocalProjectFolderContents, openProjectFromFolder, reconnectAttachedProjectFolder, saveCurrentProjectToNewFolder, saveProjectToAttachedFolder, type LocalProjectFolderStatus } from '@/features/project/client/provider-local-folder';
+import { disconnectLocalProjectFolder, getLocalProjectFolderStatus, listLocalProjectFolderContents, openProjectFromFolder, openSelectedProjectFromFolder, reconnectAttachedProjectFolder, saveCurrentProjectToNewFolder, saveProjectToAttachedFolder, type LocalProjectFolderStatus } from '@/features/project/client/provider-local-folder';
 import { hydrateProjectWorkspaceForScope } from '@/features/project/client/workspace';
 import { type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 
@@ -124,7 +124,7 @@ export function LocalProjectFolderPanel({
   }
 
   const binding = status?.binding ?? null;
-  const scopeUnverified = Boolean(binding && !binding.workId && binding.packageScope !== 'workspace');
+  const scopeUnverified = Boolean(binding && !binding.folderOnly && !binding.workId && binding.packageScope !== 'workspace');
   const permission = status?.permission ?? 'prompt';
   const readPermission = status?.readPermission ?? 'prompt';
 
@@ -137,7 +137,7 @@ export function LocalProjectFolderPanel({
               <FolderOpen className="h-4 w-4 text-[var(--cf-accent-strong)]" /> Local project folder
             </p>
             <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--cf-text-muted)]">
-              Store a real {getLocalProjectFileName()} inside a folder you choose. The browser workspace remains a recovery copy; CardForge never receives the folder path or gains access without browser permission.
+              Store individual .cardforge Sets and workspace backups in a folder you choose. The browser workspace remains a recovery copy; CardForge never receives the folder path or gains access without browser permission.
             </p>
           </div>
         ) : <span className="text-xs text-[var(--cf-text-muted)]">Browser-authorized folder access</span>}
@@ -149,14 +149,18 @@ export function LocalProjectFolderPanel({
       {binding ? (
         <div className="mt-3 rounded border border-[var(--cf-border)] bg-[var(--cf-surface-inset)] p-3 text-xs text-[var(--cf-text-muted)]">
           <p><span className="font-semibold text-[var(--cf-text-strong)]">{binding.folderName}</span> · {permission === 'granted' ? 'read/write permission active' : readPermission === 'granted' ? 'read access active · allow saving to write' : 'permission required to reopen or save'}</p>
-          <p className="mt-1">Last project revision: {binding.sourceRevision ? binding.sourceRevision.slice(0, 12) : 'unknown'}{binding.lastSavedAt ? ` · saved ${new Date(binding.lastSavedAt).toLocaleString()}` : ''}</p>
+          {!binding.folderOnly ? <p className="mt-1">Last project revision: {binding.sourceRevision ? binding.sourceRevision.slice(0, 12) : 'unknown'}{binding.lastSavedAt ? ` · saved ${new Date(binding.lastSavedAt).toLocaleString()}` : ''}</p> : null}
         </div>
       ) : null}
 
       {binding ? <section className="mt-4 space-y-2" aria-label="Local project folder contents">
         <h3 className="font-semibold">In “{binding.folderName}”</h3>
         <p className="text-xs">The browser provides the folder name, not its full filesystem path. Manage folder files in your file manager.</p>
-        {readPermission !== 'granted' ? <p role="status">Reconnect this folder to see its contents.</p> : contentsError ? <p role="alert">{contentsError}</p> : contents === null ? <p role="status">Loading folder contents…</p> : contents.length ? contents.map((entry) => <p key={`${entry.kind}:${entry.name}`} className="break-words border border-[var(--cf-border-subtle)] p-2 text-sm">{entry.name} · {entry.kind === 'directory' ? 'Folder' : 'File'}</p>) : <p>The selected folder is empty.</p>}
+        {readPermission !== 'granted' ? <p role="status">Reconnect this folder to see its contents.</p> : contentsError ? <p role="alert">{contentsError}</p> : contents === null ? <p role="status">Loading folder contents…</p> : contents.length ? contents.map((entry) => <div key={`${entry.kind}:${entry.name}`} className="flex flex-wrap items-center justify-between gap-2 border border-[var(--cf-border-subtle)] p-2 text-sm"><span className="break-words">{entry.name} · {entry.kind === 'directory' ? 'Folder' : 'File'}</span>{entry.kind === 'file' && entry.name.toLowerCase().endsWith('.cardforge') ? <Button type="button" size="sm" variant="outline" aria-label={`Open ${entry.name}`} disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run(`open:${entry.name}`, async () => {
+          const opened = await openSelectedProjectFromFolder(binding, entry.name);
+          toast({ title: 'Folder file opened', description: `Opened “${entry.name}”.` });
+          router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
+        })}>Open</Button> : null}</div>) : <p>The selected folder is empty.</p>}
       </section> : null}
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -182,8 +186,8 @@ export function LocalProjectFolderPanel({
               disabled={Boolean(busyAction) || !canUseProjectFiles}
               onClick={() => void run('open', async () => {
                 const next = await openProjectFromFolder();
-                toast({ title: 'Project folder opened', description: `Loaded “${next.folderName}” into the local CardForge workspace.` });
-                router.push(next.workId ? createDeskReturnHref(`set:${next.workId}`) : '/account');
+                toast({ title: next.folderOnly ? 'Folder connected' : 'Project folder opened', description: next.folderOnly ? 'Choose a CardForge file in this folder to open.' : `Loaded “${next.folderName}” into the local CardForge workspace.` });
+                if (!next.folderOnly) router.push(next.workId ? createDeskReturnHref(`set:${next.workId}`) : '/account');
               })}
             >
               {busyAction === 'open' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FolderInput className="mr-2 h-4 w-4" />}
@@ -199,7 +203,7 @@ export function LocalProjectFolderPanel({
                 router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
               })}>Reopen project folder</Button>
             </div> : null}
-            {!binding.workId ? <Button
+            {binding.folderOnly ? <p className="text-sm">Choose a CardForge file above to open it.</p> : !binding.workId ? <Button
               type="button"
               size="sm"
               disabled={Boolean(busyAction) || !canUseProjectFiles || permission !== 'granted' || scopeUnverified}

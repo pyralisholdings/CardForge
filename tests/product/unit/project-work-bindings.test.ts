@@ -125,6 +125,63 @@ describe('one authoritative Set location across save entry points', () => {
     await expect(loadDirectGoogleDriveProjectLibrary()).rejects.toThrow('connection changed');
   });
 
+  it('saves two Sets to one selected folder without replacing its backup', async () => {
+    const handle = folder('Shared');
+    const existing = { getFile: async () => new Blob(['backup']), createWritable: vi.fn() };
+    const savedFile = { getFile: async () => new Blob(['package']), createWritable: async () => ({ abort: async () => {} }) };
+    const created = new Set<string>();
+    handle.getFileHandle.mockImplementation(async (name, options) => {
+      if (name === 'project.cardforge') return existing;
+      if (!options?.create && !created.has(name)) throw new DOMException('Missing', 'NotFoundError');
+      if (options?.create) created.add(name);
+      return savedFile;
+    });
+    const selected = { handle, folderName: 'Shared', sourceRevision: 'b'.repeat(64), packageScope: 'workspace' as const, lastSavedAt: null };
+    mock.values.set('test:local-project-folder-binding', selected);
+    const first = await localFolder.saveCardSetToNewFolder({ setId: 'set-a' }, { selectedFolder: selected as never, requireUnlinked: true });
+    const second = await localFolder.saveCardSetToNewFolder({ setId: 'set-b' }, { selectedFolder: first, requireUnlinked: true });
+    expect(first.fileName).toMatch(/^Set-.*\.cardforge$/);
+    expect(second.fileName).not.toBe(first.fileName);
+    expect(mock.values.get('test:local-work-folder-binding:set-a')).toEqual(first);
+    expect(mock.values.get('test:local-work-folder-binding:set-b')).toEqual(second);
+    expect(existing.createWritable).not.toHaveBeenCalled();
+    expect(handle.getFileHandle).not.toHaveBeenCalledWith('project.cardforge', { create: true });
+  });
+
+  it('connects a multi-package folder and opens the exact remembered file', async () => {
+    const handle = { ...folder('Shared'), values: async function* () {
+      yield { name: 'first.cardforge', kind: 'file' as const };
+      yield { name: 'second.cardforge', kind: 'file' as const };
+    } };
+    handle.getFileHandle.mockImplementation(async (name) => ({ getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) }));
+    const picker = (window as unknown as { showDirectoryPicker: ReturnType<typeof vi.fn> }).showDirectoryPicker;
+    picker.mockResolvedValue(handle);
+    const first = { handle, folderName: 'Shared', workId: 'set-a', fileName: 'first.cardforge', sourceRevision: 'a'.repeat(64), portableWorkId: 'portable-a', packageScope: 'set', lastSavedAt: null };
+    const second = { handle, folderName: 'Shared', workId: 'set-b', fileName: 'second.cardforge', sourceRevision: 'b'.repeat(64), portableWorkId: 'portable-b', packageScope: 'set', lastSavedAt: null };
+    mock.values.set('test:local-work-folder-binding-index', ['set-a', 'set-b']);
+    mock.values.set('test:local-work-folder-binding:set-a', first);
+    mock.values.set('test:local-work-folder-binding:set-b', second);
+    mock.localSets = [{ id: 'set-a' }, { id: 'set-b' }];
+    mock.decode.mockImplementation(async (file: File) => file.name === 'first.cardforge'
+      ? { format: 'cardforge-package', sourceRevision: 'a'.repeat(64), document: { cardSets: [{ id: 'portable-a' }] } }
+      : { format: 'cardforge-package', sourceRevision: 'b'.repeat(64), document: { cardSets: [{ id: 'portable-b' }] } });
+    const attached = await localFolder.openProjectFromFolder();
+    expect(attached.folderOnly).toBe(true);
+    expect(mock.apply).not.toHaveBeenCalled();
+    await expect(localFolder.openSelectedProjectFromFolder(attached, 'first.cardforge')).resolves.toMatchObject({ workId: 'set-a', fileName: 'first.cardforge' });
+    await expect(localFolder.openSelectedProjectFromFolder(attached, 'second.cardforge')).resolves.toMatchObject({ workId: 'set-b', fileName: 'second.cardforge' });
+    expect(mock.apply).not.toHaveBeenCalled();
+    await expect(localFolder.openSelectedProjectFromFolder(attached, '../first.cardforge')).rejects.toThrow('Choose a CardForge file');
+  });
+
+  it('does not fall back to a picker when the selected destination changed', async () => {
+    const selected = { handle: folder('Old'), folderName: 'Old', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    mock.values.set('test:local-project-folder-binding', { ...selected, handle: folder('New') });
+    await expect(localFolder.saveCardSetToNewFolder({ setId: 'set-a' }, { selectedFolder: selected as never })).rejects.toThrow('selected folder changed');
+    expect((window as unknown as { showDirectoryPicker: () => unknown }).showDirectoryPicker).not.toHaveBeenCalled();
+    expect(selected.handle.getFileHandle).not.toHaveBeenCalled();
+  });
+
   it('lists the remembered folder only with existing read permission and never writes', async () => {
     const handle = { ...folder('Saved folder'), values: async function* () { yield { name: 'notes.txt', kind: 'file' as const }; yield { name: 'project.cardforge', kind: 'file' as const }; } };
     const binding = { handle, folderName: 'Saved folder', sourceRevision: 'b'.repeat(64), packageScope: 'workspace' };
