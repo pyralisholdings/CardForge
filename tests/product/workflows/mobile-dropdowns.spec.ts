@@ -14,6 +14,85 @@ const expectTouchTarget = async (control: Locator) => {
 test.describe('mobile Desk controls', () => {
   test.describe.configure({ timeout: 120_000 });
 
+  test('uses the same keyboard and focus reach for both shell rails', async ({ page }) => {
+    const setName = `A long illustrated Set title ${'for a compact creative workspace '.repeat(8)}`.trim();
+    await seedGuestScaleWorkspace(page, 100, { cardLimit: 4, setName });
+    await page.goto('/account', { waitUntil: 'domcontentloaded' });
+    const set = page.getByRole('button', { name: /^(Select|Selected) A long illustrated Set title/ });
+    await set.tap(); await set.press('Enter');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+    const swipeLeft = async (rail: Locator) => {
+      const bounds = await rail.boundingBox();
+      if (!bounds) throw new Error('Control rail has no viewport');
+      const client = await page.context().newCDPSession(page);
+      const y = bounds.y + bounds.height / 2;
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bounds.x + bounds.width - 20, y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: bounds.x + 20, y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await client.detach();
+    };
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const top = page.locator('[data-environment-rail="top"]');
+      const bottom = page.locator('[data-environment-rail="bottom"]');
+      await expect.poll(() => top.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+      await top.focus();
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => top.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      await top.evaluate((node) => { node.scrollTop = 0; });
+      for (const rail of [top, bottom]) {
+        await expect(rail).toBeVisible();
+        await expect.poll(() => rail.evaluate((node) => getComputedStyle(node).overflowX)).toBe('auto');
+        const overflow = await rail.evaluate((node) => { node.scrollLeft = 0; return node.scrollWidth - node.clientWidth; });
+        await rail.focus();
+        await page.keyboard.press('ArrowRight');
+        await expect(rail).toBeFocused();
+        if (overflow > 1) await expect.poll(() => rail.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+        if (await rail.getAttribute('data-environment-rail') === 'bottom') {
+          expect(overflow).toBeGreaterThan(0);
+          await rail.evaluate((node) => { node.scrollLeft = 0; });
+          await swipeLeft(rail);
+          await expect.poll(() => rail.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+        }
+      }
+      const search = page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true });
+      const heading = page.locator('[data-desk-context-rail] strong').last();
+      await expect(heading).toBeVisible();
+      await expect.poll(() => heading.evaluate((node) => node.scrollHeight <= node.clientHeight + 2)).toBe(true);
+      const workspace = page.locator('#desk-world-viewport');
+      await expect(workspace).toBeVisible();
+      expect((await workspace.boundingBox())?.height ?? 0).toBeGreaterThan(200);
+      await search.fill('abcd');
+      await search.press('ArrowLeft');
+      expect(await search.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(3);
+      await page.getByRole('button', { name: 'Quick actions', exact: true }).focus();
+      await expect(page.getByRole('button', { name: 'Quick actions', exact: true })).toBeInViewport();
+      await expect.poll(() => page.getByRole('button', { name: 'Quick actions', exact: true }).evaluate((node) => {
+        const rail = node.closest('[data-environment-rail]')!;
+        const item = node.getBoundingClientRect(); const bounds = rail.getBoundingClientRect();
+        return item.left >= bounds.left - 1 && item.right <= bounds.right + 1;
+      })).toBe(true);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog', { name: 'Quick actions menu' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await search.fill('');
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    }
+    await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
+    await page.getByRole('link', { name: 'Library', exact: true }).first().click();
+    await page.locator('[id="library-object-set:scale-set-100"]').tap();
+    await expect(page.getByRole('region', { name: `Set ${setName}` })).toBeVisible();
+    const bottom = page.locator('[data-environment-rail="bottom"]');
+    const overflow = await bottom.evaluate((node) => { node.scrollLeft = 0; return node.scrollWidth - node.clientWidth; });
+    expect(overflow).toBeGreaterThan(0);
+    await swipeLeft(bottom);
+    await expect.poll(() => bottom.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Quick actions', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Quick actions menu' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
   test('@golden keeps focused Set search visible and touchable on mobile', async ({ page }) => {
     await seedGuestScaleWorkspace(page, 100, { cardLimit: 4 });
     await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: 120_000 });
