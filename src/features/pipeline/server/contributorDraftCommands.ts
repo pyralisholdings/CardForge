@@ -36,6 +36,16 @@ export async function readContributorMediaCorrectionAttempt(actorUserId: string,
   return receipt.data;
 }
 
+export async function openContributorMediaCorrectionDraft(actorUserId: string, input: unknown) {
+  const parsed = z.object({ parentSubmissionId: z.uuid(), attemptId: z.uuid() }).strict().safeParse(input);
+  if (!parsed.success) throw invalid();
+  const receipt = await readContributorMediaCorrectionAttempt(actorUserId, parsed.data);
+  if (receipt.state !== 'owned' || receipt.submissionId !== parsed.data.attemptId) {
+    throw new PipelineStoreError('This exact correction draft is not yet confirmed. Check the saved attempt again.', 409);
+  }
+  return getContributorPipelineDraft(actorUserId, { submissionId: receipt.submissionId });
+}
+
 /** Claim the existing upload cleanup before deleting; uncertain deletion is never replayed. */
 export async function discardContributorMediaCorrectionUpload(actorUserId: string, input: unknown) {
   const parsed = z.object({ parentSubmissionId: z.uuid(), attemptId: z.uuid() }).strict().safeParse(input); if (!parsed.success) throw invalid();

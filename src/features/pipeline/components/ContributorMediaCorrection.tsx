@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod/v4';
 import { readApiError } from '@/infrastructure/http/clientResponses';
 import { getPipelineUploadTransportBlob, PIPELINE_UPLOAD_HARD_MAX_MB } from '../lib/pipelineUploadPolicy';
-import { contributorMediaRevisionBase } from '../lib/contributorDraftContract';
+import { contributorDraftSnapshot, contributorMediaRevisionBase } from '../lib/contributorDraftContract';
+import { ContributorMediaCorrectionDraft } from './ContributorMediaCorrectionDraft';
 import { assertUploadRecoverySupport, correctionFileDigest, readCorrectionAttempt, removeCorrectionAttempt,
   saveCorrectionAttempt, withCorrectionAttemptLock, type PipelineCorrectionAttempt } from '../client/uploadAttempts';
 
@@ -22,6 +23,8 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const [openedDraft, setOpenedDraft] = useState<z.infer<typeof contributorDraftSnapshot> | null>(null);
+  const [openedParent, setOpenedParent] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     try {
@@ -35,7 +38,7 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
       .catch(err => { if (alive) { setError(err instanceof Error ? err.message : 'Correction recovery is unavailable.'); setReady(true); } });
     return () => { alive = false; };
   }, [contributorId]);
-  if (!base && !attempt && !error) return null;
+  if (!base && !attempt && !openedDraft) return null;
   const otherAttempt = Boolean(base && attempt && attempt.parentSubmissionId !== base.parentSubmissionId);
   const run = async () => {
     setBusy(true); setError(''); setNotice('');
@@ -79,11 +82,14 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
           const created = await call({ action: 'create', attemptId: saved.attemptId });
           if (created.submissionId !== saved.attemptId) throw new Error('The exact correction draft receipt could not be verified.');
         }
-        try { await removeCorrectionAttempt(contributorId); }
-        catch { setError('The correction draft was created, but its saved recovery record remains. Check the same attempt again before starting another.'); return; }
-        setAttempt(null); setFile(null);
-        setNotice('The correction draft was created.');
-        try { await onCreated(); } catch { setError('The correction draft was created, but the view could not refresh. Reopen your Pipeline work; do not create it again.'); }
+        const opened = contributorDraftSnapshot.safeParse((await call({ action: 'open', attemptId: saved.attemptId })).draft);
+        if (!opened.success || opened.data.submissionId !== saved.attemptId || opened.data.contributorId !== contributorId) {
+          throw new Error('The draft was created, but its exact readback is unavailable. Keep this saved attempt and check again.');
+        }
+        setOpenedDraft(opened.data); setOpenedParent(saved.parentSubmissionId); setFile(null);
+        try { await removeCorrectionAttempt(contributorId); setAttempt(null); }
+        catch { setError('The correction draft was created, but its saved recovery record remains. Check the same attempt again before starting another.'); }
+        setNotice('Opened the exact correction draft.');
       });
     } catch (err) { setError(err instanceof Error ? err.message : 'The correction outcome could not be confirmed.'); }
     finally { setBusy(false); }
@@ -111,6 +117,12 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
     } catch (err) { setError(err instanceof Error ? err.message : 'Cleanup is unconfirmed.'); }
     finally { setBusy(false); }
   };
+  if (openedDraft) return <section aria-label="Correct source file" className="space-y-2 border border-[var(--cf-border-subtle)] p-3 text-sm">
+    <ContributorMediaCorrectionDraft submissionId={openedDraft.submissionId} name={openedDraft.metadata.name} status={openedDraft.status}
+      parentSubmissionId={openedParent} onFinished={onCreated} />
+    <button type="button" onClick={() => { setOpenedDraft(null); void Promise.resolve().then(onCreated).catch(() => setError('The draft remains saved. Refresh Pipeline to see it.')); }}>Close draft</button>
+    {error ? <p role="alert">{error}</p> : null}{notice ? <p role="status">{notice}</p> : null}
+  </section>;
   return <section aria-label="Correct source file" className="space-y-2 border border-[var(--cf-border-subtle)] p-3 text-sm">
     <h3>{attempt ? 'Continue saved correction' : 'Correct this source'}</h3>
     <p>{otherAttempt ? 'Finish the saved correction for another revision first.' : 'The reviewed revision and its feedback stay in History. The corrected file becomes a private draft.'}</p>

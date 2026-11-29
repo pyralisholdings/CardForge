@@ -19,6 +19,7 @@ export const sourceReviewEvidenceSchema = z.object({
 export const sourceReviewSnapshotSchema = z.object({
   submissionId: z.guid(), candidateVersion: z.string().regex(/^[a-f0-9]{32}$/u),
   evidence: sourceReviewEvidenceSchema.nullable(), canRecord: z.boolean(),
+  compatibilityIssues: z.array(z.string()).optional(),
 });
 export type SourceReviewSnapshot = z.infer<typeof sourceReviewSnapshotSchema>;
 export const getSourceReviewVersion = (value: unknown): number | null => {

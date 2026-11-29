@@ -207,12 +207,14 @@ end $$;
 -- A reviewed correction in a live lineage must not replace its published file.
 do $$
 declare line uuid:=gen_random_uuid(); live_id uuid:=gen_random_uuid(); parent uuid:=gen_random_uuid(); child uuid:=gen_random_uuid();
- asset text:='correction-live-'||line::text; reviewed timestamptz:=now(); version text; reservation jsonb; digest text:=repeat('b',64);
+ asset text:='correction-live-'||line::text; reviewed timestamptz:=now(); version text; reservation jsonb; digest text:=repeat('b',64); old_metadata jsonb; evidence jsonb;
  descriptor jsonb:='{"assetType":"icons","fileName":"proof.svg","fileSizeBytes":100,"mimeType":"image/svg+xml","transportExtension":"cfsvg"}';
 begin
  insert into public.cardforge_pipeline_asset_lineages(id,registry_asset_id,revision_high_water) values(line,asset,2);
- insert into public.cardforge_asset_registry(asset_id,name,asset_type,url,status,access_tier,library_source)
- values(asset,'Live correction proof','icon','https://example.invalid/live.svg','published','free','contributor');
+ insert into public.cardforge_asset_registry(asset_id,name,asset_type,url,status,access_tier,library_source,metadata,studio_destinations,studio_routing_mode,studio_sort_order,studio_featured)
+ values(asset,'Live correction proof','icon','https://example.invalid/live.svg','published','free','contributor',
+   '{"tileMode":"stretch","seamless":false,"allowedTargets":["icon"],"defaultOpacity":37,"defaultScale":125}'::jsonb,
+   array['element.icon']::text[],'owner',7,true);
  insert into public.cardforge_contributor_asset_submissions(id,lineage_id,contributor_id,asset_type,name,status,editorial_review_status,
    calculated_access_tier,registry_asset_id,target_registry_asset_id,revision_number,published_at,source_url)
  values(live_id,line,'live-correction-author','icons','Published original','published','approved','free',asset,asset,1,now(),'https://example.invalid/live.svg');
@@ -230,17 +232,32 @@ begin
    then raise exception 'live_source_or_pointer_changed'; end if;
  if not exists(select 1 from public.cardforge_contributor_asset_submissions where id=child and status='submitted' and lineage_id=line and revision_number=3)
    then raise exception 'live_correction_wrong_revision'; end if;
+ select metadata into old_metadata from public.cardforge_asset_registry where asset_id=asset;
  begin
    update public.cardforge_contributor_asset_submissions set status='published',owner_status_override='published',editorial_review_status='approved' where id=child;
    raise exception 'unreviewed_live_correction_published';
  exception when raise_exception then if sqlerrm<>'pipeline_upload_prior_commitment' then raise; end if; end;
- update public.cardforge_asset_registry set metadata=coalesce(metadata,'{}'::jsonb)||'{"fixtureBaseChanged":true}'::jsonb where asset_id=asset;
+ update public.cardforge_asset_registry set metadata=coalesce(metadata,'{}'::jsonb)||'{"fixtureBaseChanged":true,"tileMode":"unsupported"}'::jsonb where asset_id=asset;
+ evidence:=public.cardforge_read_source_review_evidence(child);
+ if not (evidence->'compatibilityIssues' ? 'published_base') then raise exception 'changed_base_not_visible_during_review'; end if;
+ if not (evidence->'compatibilityIssues' ? 'metadata.tileMode') then raise exception 'incompatible_presentation_not_visible_during_review'; end if;
  update public.cardforge_contributor_asset_submissions set editorial_review_status='approved' where id=child;
  begin
    update public.cardforge_contributor_asset_submissions set status='published',owner_status_override='published',editorial_review_status='approved' where id=child;
    raise exception 'live_correction_ignored_changed_base';
- exception when raise_exception then if sqlerrm<>'pipeline_upload_prior_commitment' then raise; end if; end;
+ exception when raise_exception then if sqlerrm<>'pipeline_correction_incompatible' then raise; end if; end;
  if not exists(select 1 from public.cardforge_asset_registry where asset_id=asset and contributor_submission_id=live_id and url='https://example.invalid/live.svg')
    then raise exception 'live_correction_changed_pointer_on_conflict'; end if;
+ update public.cardforge_asset_registry set metadata=old_metadata where asset_id=asset;
+ update public.cardforge_contributor_asset_submissions set status='published',owner_status_override='published' where id=child;
+ perform public.cardforge_sync_contributor_asset_registry(child);
+ if not exists(select 1 from public.cardforge_asset_registry where asset_id=asset and contributor_submission_id=child
+   and metadata->>'tileMode'='stretch' and metadata->>'seamless'='false' and metadata->>'defaultOpacity'='37'
+   and metadata->>'defaultScale'='125' and studio_destinations=array['element.icon']::text[]
+   and studio_routing_mode='owner' and studio_sort_order=7 and studio_featured) then raise exception 'replacement_changed_live_presentation_or_routing'; end if;
+ -- A later ordinary sync must not restore type defaults either.
+ perform public.cardforge_sync_contributor_asset_registry(child);
+ if not exists(select 1 from public.cardforge_asset_registry where asset_id=asset and metadata->>'tileMode'='stretch'
+   and metadata->>'defaultOpacity'='37' and studio_routing_mode='owner') then raise exception 'repeat_sync_changed_presentation'; end if;
 end $$;
 rollback;

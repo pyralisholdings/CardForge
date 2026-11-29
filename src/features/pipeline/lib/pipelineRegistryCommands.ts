@@ -227,6 +227,9 @@ const throwTemplateRevisionError = (errorMessage?: string): never => {
 const throwEditorialReviewError = (errorMessage?: string, errorCode?: string): never => {
   throwIfPublicationBusy(errorMessage, errorCode);
   throwIfMediaRevisionFailure(errorMessage);
+  if (errorMessage?.includes('pipeline_correction_incompatible')) {
+    throw new PipelineRegistryCommandError('The replacement cannot preserve one or more inherited fields. Inspect the exact source-evidence panel before approval.', 409);
+  }
   if (errorMessage?.includes('contributor_asset_not_found')) {
     throw new PipelineRegistryCommandError('Pipeline revision was not found.', 404);
   }

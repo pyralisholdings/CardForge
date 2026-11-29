@@ -2,7 +2,7 @@ import { createApiErrorResponse, createNoStoreJsonResponse, createRateLimitError
 import { parseJsonBodyWithLimit } from '@/infrastructure/http/apiValidation';
 import { consumeRateLimit, RateLimitUnavailableError } from '@/infrastructure/security/abuseProtection';
 import { PipelineStoreError, getCurrentPipelineRequestAccess, requirePipelineRequestScope,
-  prepareContributorMediaCorrectionUpload, createContributorMediaCorrectionDraft, readContributorMediaCorrectionAttempt, discardContributorMediaCorrectionUpload } from '@/features/pipeline/server';
+  prepareContributorMediaCorrectionUpload, createContributorMediaCorrectionDraft, readContributorMediaCorrectionAttempt, openContributorMediaCorrectionDraft, discardContributorMediaCorrectionUpload } from '@/features/pipeline/server';
 
 export const dynamic = 'force-dynamic';
 export async function POST(request: Request, { params }: { params: Promise<{ submissionId: string }> }) {
@@ -17,6 +17,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
     const body = parsed.data as Record<string, unknown>;
     if (body.action === 'read' && Object.keys(body).length === 2 && typeof body.attemptId === 'string') {
       return createNoStoreJsonResponse({ receipt: await readContributorMediaCorrectionAttempt(access.user.id, { attemptId: body.attemptId, parentSubmissionId: submissionId }) });
+    }
+    if (body.action === 'open' && Object.keys(body).length === 2 && typeof body.attemptId === 'string') {
+      return createNoStoreJsonResponse({ draft: await openContributorMediaCorrectionDraft(access.user.id, { attemptId: body.attemptId, parentSubmissionId: submissionId }) });
     }
     if (body.action === 'discard' && Object.keys(body).length === 2 && typeof body.attemptId === 'string') {
       return createNoStoreJsonResponse(await discardContributorMediaCorrectionUpload(access.user.id, { attemptId: body.attemptId, parentSubmissionId: submissionId }));

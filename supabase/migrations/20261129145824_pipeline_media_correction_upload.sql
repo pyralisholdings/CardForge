@@ -161,6 +161,75 @@ revoke all on function public.cardforge_finalize_media_correction_cleanup(uuid,u
 grant execute on function public.cardforge_claim_media_correction_cleanup(text,uuid,uuid) to service_role;
 grant execute on function public.cardforge_finalize_media_correction_cleanup(uuid,uuid) to service_role;
 
+-- List only verifiable inherited incompatibilities; do not replace invalid
+-- settings with defaults. Owner review shows these exact field names.
+create function public.cardforge_media_correction_compatibility(p_submission_id uuid)
+returns text[] language plpgsql stable security invoker set search_path='' as $$
+declare s public.cardforge_contributor_asset_submissions%rowtype; a public.cardforge_pipeline_revision_uploads%rowtype;
+ r public.cardforge_asset_registry%rowtype; m jsonb; issues text[]:='{}'; k text; expected_type text;
+begin
+ select * into s from public.cardforge_contributor_asset_submissions where id=p_submission_id;
+ if not found or s.source_storage_bucket is distinct from 'cardforge-pipeline-correction-sources' then return issues; end if;
+ select * into a from public.cardforge_pipeline_revision_uploads where candidate_submission_id=s.id;
+ if not found or a.upload_state<>'owned' or a.lineage_id is distinct from s.lineage_id or a.storage_path is distinct from s.source_storage_path
+   then return array['source_commitment']; end if;
+ if a.registry_asset_id is null then return issues; end if;
+ select * into r from public.cardforge_asset_registry where asset_id=a.registry_asset_id;
+ if not found or r.status<>'published' then return array['published_base']; end if;
+ if r.contributor_submission_id is distinct from s.id
+   and public.cardforge_media_registry_content_version(a.registry_asset_id) is distinct from a.registry_version then issues:=array_append(issues,'published_base'); end if;
+ expected_type:=case s.asset_type when 'textures' then 'texture' when 'dividers' then 'divider' when 'icons' then 'icon'
+   when 'imageAssets' then 'image' when 'fonts' then 'font' when 'sets' then 'set' else null end;
+ if r.asset_type is distinct from expected_type then issues:=array_append(issues,'asset_type'); end if;
+ if jsonb_typeof(r.metadata) is distinct from 'object' then return array_append(issues,'metadata'); end if;
+ m:=r.metadata||jsonb_build_object('sourceMimeType',s.source_mime_type);
+ if not public.cardforge_studio_destinations_are_compatible(r.asset_type,m,r.studio_destinations) then issues:=array_append(issues,'studio_destinations'); end if;
+ if m ? 'tileMode' and m->'tileMode'<>'null'::jsonb and (jsonb_typeof(m->'tileMode')<>'string' or m->>'tileMode' not in ('repeat','stretch','contain')) then issues:=array_append(issues,'metadata.tileMode'); end if;
+ if m ? 'seamless' and m->'seamless'<>'null'::jsonb and jsonb_typeof(m->'seamless')<>'boolean' then issues:=array_append(issues,'metadata.seamless'); end if;
+ if m ? 'allowedTargets' and m->'allowedTargets'<>'null'::jsonb then
+   if jsonb_typeof(m->'allowedTargets')<>'array' then issues:=array_append(issues,'metadata.allowedTargets');
+   elsif exists(select 1 from jsonb_array_elements(m->'allowedTargets') x where jsonb_typeof(x)<>'string'
+       or x#>>'{}' not in ('text','shape','divider','template','imageFrame','icon','image'))
+     then issues:=array_append(issues,'metadata.allowedTargets'); end if;
+ end if;
+ foreach k in array array['defaultOpacity','defaultScale','defaultWidth','defaultHeight'] loop
+   if m ? k and m->k<>'null'::jsonb and jsonb_typeof(m->k)<>'number' then issues:=array_append(issues,'metadata.'||k); end if;
+ end loop;
+ foreach k in array array['defaultBlendMode','category','fallback','fontDisplay'] loop
+   if m ? k and m->k<>'null'::jsonb and jsonb_typeof(m->k)<>'string' then issues:=array_append(issues,'metadata.'||k); end if;
+ end loop;
+ return issues;
+end $$;
+revoke all on function public.cardforge_media_correction_compatibility(uuid) from public,anon,authenticated;
+grant execute on function public.cardforge_media_correction_compatibility(uuid) to service_role;
+
+-- Run after automatic routing and restore the exact old presentation/routing
+-- for a replacement of an existing published registry row. New-file MIME and
+-- revision identity still come from the new candidate.
+create function public.cardforge_preserve_media_correction_presentation() returns trigger
+language plpgsql security invoker set search_path='' as $$
+declare a public.cardforge_pipeline_revision_uploads%rowtype; k text;
+begin
+ if new.storage_bucket is distinct from 'cardforge-pipeline-correction-sources' then return new; end if;
+ select * into a from public.cardforge_pipeline_revision_uploads where candidate_submission_id=new.contributor_submission_id;
+ if not found or a.registry_asset_id is distinct from old.asset_id then raise exception 'pipeline_upload_identity_conflict'; end if;
+ if cardinality(public.cardforge_media_correction_compatibility(new.contributor_submission_id))>0 then raise exception 'pipeline_correction_incompatible'; end if;
+ foreach k in array array['tileMode','seamless','allowedTargets','defaultBlendMode','defaultOpacity','defaultScale','defaultWidth','defaultHeight',
+   'packId','packName','studioDefaultDestination','compatibleOrientations','category','fallback','fontDisplay'] loop
+   if old.metadata ? k then new.metadata:=jsonb_set(coalesce(new.metadata,'{}'::jsonb),array[k],old.metadata->k,true);
+   else new.metadata:=coalesce(new.metadata,'{}'::jsonb)-k; end if;
+ end loop;
+ new.studio_destinations:=old.studio_destinations;
+ new.studio_sort_order:=old.studio_sort_order;
+ new.studio_featured:=old.studio_featured;
+ new.studio_routing_mode:=old.studio_routing_mode;
+ if not public.cardforge_studio_destinations_are_compatible(new.asset_type,new.metadata,new.studio_destinations)
+   then raise exception 'pipeline_correction_incompatible'; end if;
+ return new;
+end $$;
+create trigger zzz_cardforge_preserve_media_correction_presentation before update of contributor_submission_id on public.cardforge_asset_registry
+ for each row execute function public.cardforge_preserve_media_correction_presentation();
+
 create function public.cardforge_guard_pipeline_revision_upload_source() returns trigger
 language plpgsql security invoker set search_path='' as $$
 declare a public.cardforge_pipeline_revision_uploads%rowtype;
@@ -176,6 +245,7 @@ begin
    -- current candidate itself is an idempotent already-published case. The
    -- existing Owner override and automatic first-publication policy remain in charge.
    if new.status='published' or new.owner_status_override='published' then
+     if cardinality(public.cardforge_media_correction_compatibility(new.id))>0 then raise exception 'pipeline_correction_incompatible'; end if;
      select * into a from public.cardforge_pipeline_revision_uploads where candidate_submission_id=new.id;
      if not found or a.upload_state<>'owned' or a.lineage_id is distinct from new.lineage_id
        then raise exception 'pipeline_upload_identity_conflict'; end if;
@@ -349,6 +419,7 @@ begin
    and s.source_storage_bucket is distinct from 'cardforge-pipeline-correction-sources' then raise exception 'source_evidence_not_permitted'; end if;
  return pg_catalog.jsonb_build_object('submissionId',s.id,
    'candidateVersion',public.cardforge_media_parent_content_version(s.id),'evidence',s.source_review_evidence,
+   'compatibilityIssues',case when s.source_storage_bucket='cardforge-pipeline-correction-sources' then to_jsonb(public.cardforge_media_correction_compatibility(s.id)) else '[]'::jsonb end,
    'canRecord',s.published_at is null and s.status in('submitted','voting','publish_candidate')
      and s.trashed_at is null and s.purge_state is null and s.contributor_lifecycle_state is null);
 end; $$;
@@ -500,6 +571,10 @@ begin
   where id = p_submission_id and purge_state is null
   for update;
   if not found then raise exception 'contributor_asset_not_found'; end if;
+
+  if p_review_status='approved' and submission.source_storage_bucket='cardforge-pipeline-correction-sources'
+    and cardinality(public.cardforge_media_correction_compatibility(submission.id))>0
+  then raise exception 'pipeline_correction_incompatible'; end if;
 
   if p_review_status='approved' and (submission.media_presentation is not null or submission.template_review_context is not null
     or submission.source_storage_bucket='cardforge-pipeline-correction-sources')

@@ -23,6 +23,7 @@ import { EditSubmissionForm } from './PipelineSubmissionRows';
 import { ContributorReviewFeedback } from './ContributorReviewFeedback';
 import { ContributorRevisionContinue } from './ContributorRevisionContinue';
 import { ContributorMediaCorrection } from './ContributorMediaCorrection';
+import { ContributorMediaCorrectionDraft } from './ContributorMediaCorrectionDraft';
 import { PIPELINE_CORRECTION_STORAGE_BUCKET } from '../lib/pipelineUploadPolicy';
 
 export function PipelineSubmissionEditPanel({
@@ -68,23 +69,6 @@ export function PipelineSubmissionEditPanel({
     setIsSaving(true);
     let rejected = false;
     try {
-      if (submitDraft && mediaDraft) {
-        const response = await fetch(`/api/pipeline/${submission.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'submit_media_correction' }) });
-        const result = await response.clone().json().catch(() => null);
-        if (!response.ok || result?.submissionId !== submission.id || result.submitted !== true) {
-          rejected = response.status >= 400 && response.status < 500;
-          throw new Error(await readApiErrorMessage(response, 'The exact submission outcome could not be confirmed.'));
-        }
-        try {
-          await onUpdated();
-          const warnings = Array.isArray(result.warnings) ? result.warnings.filter((value: unknown): value is string => typeof value === 'string') : [];
-          toast({ title: 'Correction submitted', description: warnings.join(' ') || 'The exact revision is ready for review.', variant: warnings.length ? 'destructive' : 'default' });
-        } catch {
-          toast({ title: 'Correction submitted', description: 'The exact revision was submitted, but the view did not refresh. Reopen it before another action.', variant: 'destructive' });
-        }
-        return;
-      }
       const response = await fetch(`/api/pipeline/${submission.id}`, {
         method: submitDraft ? 'POST' : 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -147,13 +131,8 @@ export function PipelineSubmissionEditPanel({
     <button type="button" disabled={isSaving} onClick={onCancel}>Cancel</button>
   </section>;
 
-  if (mediaDraft) return <section className="space-y-3">
-    <h3>Review your correction</h3>
-    <p>The corrected file is private until submission. The reviewed revision and its feedback stay in History.</p>
-    <a href={`/api/pipeline/${submission.id}/source`} target="_blank" rel="noreferrer">Open the exact corrected source</a>
-    <button type="button" disabled={isSaving} onClick={() => void save(true)}>Submit correction for review</button>
-    <button type="button" disabled={isSaving} onClick={onCancel}>Cancel</button>
-  </section>;
+  if (mediaDraft) return <><ContributorMediaCorrectionDraft submissionId={submission.id} name={submission.name} status={submission.status} onFinished={onUpdated} />
+    <button type="button" onClick={onCancel}>Close</button></>;
 
   return <>
     {submission.status !== 'draft' ? <ContributorReviewFeedback submissionId={submission.id} /> : null}

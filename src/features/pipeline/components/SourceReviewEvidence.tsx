@@ -7,6 +7,12 @@ import { sourceReviewSnapshotSchema, type SourceReviewFacts, type SourceReviewSn
 
 const emptyFacts: SourceReviewFacts = { technicalTrace: '', creatorFacts: null, rightsFacts: null, aiFacts: null };
 const labels = { technicalTrace: 'Technical source trace', creatorFacts: 'Creator / authorship evidence', rightsFacts: 'Publication rights / license evidence', aiFacts: 'AI-use disclosure evidence' } as const;
+const compatibilityLabels: Record<string, string> = { published_base: 'published version', source_commitment: 'source ownership',
+  asset_type: 'asset type', studio_destinations: 'Studio destinations', metadata: 'presentation settings',
+  'metadata.tileMode': 'tiling mode', 'metadata.seamless': 'seamless setting', 'metadata.allowedTargets': 'allowed targets',
+  'metadata.defaultOpacity': 'default opacity', 'metadata.defaultScale': 'default scale', 'metadata.defaultWidth': 'default width',
+  'metadata.defaultHeight': 'default height', 'metadata.defaultBlendMode': 'default blend mode', 'metadata.category': 'font category',
+  'metadata.fallback': 'font fallback', 'metadata.fontDisplay': 'font display' };
 
 export function SourceReviewEvidence({ submissionId, onVersionChange, onRecorded }: {
   submissionId: string; onVersionChange: (version: number) => void; onRecorded?: () => Promise<void> | void;
@@ -64,6 +70,7 @@ export function SourceReviewEvidence({ submissionId, onVersionChange, onRecorded
   return <section className="grid gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-canvas)] p-3" aria-label="Correction source evidence">
     <p className="text-xs font-semibold uppercase tracking-[0.12em]">Reviewer source evidence</p>
     <p className="text-xs leading-5 text-[var(--cf-text-muted)]">Inherited creator/source notes remain unchanged. A parent revision, repository path or hash proves a technical trace, not authorship, licensing or AI usage. Leave unsupported facts blank. Recording observations never approves or publishes content; changed evidence requires a fresh exact-version review.</p>
+    {snapshot?.compatibilityIssues?.length ? <p role="alert" className="text-xs text-[var(--cf-danger)]">The replacement cannot preserve these inherited fields: {snapshot.compatibilityIssues.map(issue => compatibilityLabels[issue] ?? issue).join(', ')}. Resolve the incompatibility and review the exact current base before approval.</p> : null}
     {(Object.keys(labels) as Array<keyof typeof labels>).map((key) => <label key={key} className="grid gap-1 text-xs">
       {labels[key]}{key !== 'technicalTrace' ? ' · blank means unknown' : ''}
       <textarea value={facts[key] ?? ''} maxLength={key === 'technicalTrace' ? 2400 : 1200} disabled={!snapshot?.canRecord || saving}

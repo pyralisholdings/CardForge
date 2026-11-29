@@ -135,6 +135,7 @@ for (const refreshFailure of [false, true]) test(`recovers a media correction af
     const request = route.request(); const url = new URL(request.url());
     if (url.pathname === '/__upload-recovery') return route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' });
     if (url.pathname === '/__private-correction-upload') { uploads++; return route.fulfill({ status: 200 }); }
+    if (attemptId && url.pathname === `/api/pipeline/${attemptId}` && request.method() === 'POST') return route.fulfill({ json: { submissionId: attemptId, submitted: true, warnings: [] } });
     if (url.pathname === '/api/pipeline/33333333-3333-4333-8333-333333333333/correction') {
       expect(request.headers()['x-pipeline-contributor']).toBe('fixture-author');
       const body = request.postDataJSON();
@@ -145,6 +146,7 @@ for (const refreshFailure of [false, true]) test(`recovers a media correction af
         return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload?secret=fixture', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } });
       }
       if (body.action === 'create') { creates++; owned = true; return route.abort('failed'); }
+      if (body.action === 'open') return route.fulfill({ json: { draft: { submissionId: attemptId, contributorId: 'fixture-author', lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 2, assetType: 'icons', status: 'draft', metadata: { name: 'Exact correction' }, canSaveMetadata: true, canFinalize: false, unavailableReason: null } } });
     }
     return route.abort();
   });
@@ -163,8 +165,12 @@ for (const refreshFailure of [false, true]) test(`recovers a media correction af
   expect(JSON.stringify(saved)).not.toContain('__private-correction-upload');
   await boot(true);
   await page.getByRole('button', { name: 'Continue correction' }).click();
-  if (refreshFailure) await expect(page.getByRole('alert')).toContainText('correction draft was created, but the view could not refresh');
-  else await expect(page.locator('body')).toHaveAttribute('data-correction-created', 'yes');
+  await expect(page.getByRole('region', { name: 'Exact correction draft' })).toContainText('Exact correction');
+  await expect(page.getByRole('link', { name: 'Open the exact corrected source' })).toHaveAttribute('href', `/api/pipeline/${attemptId}/source`);
+  if (refreshFailure) {
+    await page.getByRole('button', { name: 'Submit correction for review' }).click();
+    await expect(page.getByText('The exact correction was submitted, but the view could not refresh. Reopen it before another action.')).toBeVisible();
+  }
   expect(uploads).toBe(1); expect(creates).toBe(1);
 });
 
@@ -179,6 +185,7 @@ test('observes an uploaded correction after its upload response is lost', async 
       if (body.action === 'read') return route.fulfill({ json: { receipt: { state: uploaded ? 'uploaded' : attemptId ? 'pending' : 'absent', submissionId: null } } });
       if (body.action === 'prepare') { attemptId = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload?secret=fixture', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
       if (body.action === 'create') { creates++; return route.fulfill({ json: { submissionId: attemptId } }); }
+      if (body.action === 'open') return route.fulfill({ json: { draft: { submissionId: attemptId, contributorId: 'fixture-author', lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 2, assetType: 'icons', status: 'draft', metadata: { name: 'Exact correction' }, canSaveMetadata: true, canFinalize: false, unavailableReason: null } } });
     }
     return route.abort();
   });
@@ -192,6 +199,6 @@ test('observes an uploaded correction after its upload response is lost', async 
   await expect(page.getByRole('alert')).toBeVisible();
   await boot(true);
   await page.getByRole('button', { name: 'Continue correction' }).click();
-  await expect(page.locator('body')).toHaveAttribute('data-correction-created', 'yes');
+  await expect(page.getByRole('region', { name: 'Exact correction draft' })).toContainText('Exact correction');
   expect(uploads).toBe(1); expect(creates).toBe(1);
 });
