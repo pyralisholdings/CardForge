@@ -38,7 +38,10 @@ export function OwnerRoadmapItemEditor({ item, onSaved }: { item: RoadmapItem; o
       const dollars = Number(draft.monthlyCost);
       if (item.itemType === 'roi_checkpoint' && draft.monthlyCost !== baseline.monthlyCost && (!/^\d+(\.\d{1,2})?$/.test(draft.monthlyCost) || !Number.isSafeInteger(Math.round(dollars * 100)))) throw new Error('Enter a valid monthly cost in dollars and cents.');
       const response = await fetch('/api/roadmap/items/' + encodeURIComponent(item.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        itemId: item.id, expectedUpdatedAt: revision, itemType: item.itemType, title: draft.title, description: draft.description, visibleMonth: draft.visibleMonth,
+        itemId: item.id, expectedUpdatedAt: revision, itemType: item.itemType,
+        ...(draft.title !== baseline.title ? { title: draft.title } : {}),
+        ...(draft.description !== baseline.description ? { description: draft.description } : {}),
+        ...(draft.visibleMonth !== baseline.visibleMonth ? { visibleMonth: draft.visibleMonth } : {}),
         ...(item.itemType === 'roi_checkpoint' ? {
           ...(draft.monthlyCost !== baseline.monthlyCost ? { monthlyCostCents: Math.round(dollars * 100) } : {}),
           ...Object.fromEntries((['expenseProvider', 'expensePlan', 'expenseSourceUrl', 'expenseVerifiedAt', 'expenseState'] as const).filter(key => draft[key] !== baseline[key]).map(key => [key, key === 'expenseState' ? draft[key] || null : draft[key]])),
@@ -55,6 +58,7 @@ export function OwnerRoadmapItemEditor({ item, onSaved }: { item: RoadmapItem; o
     finally { setSaving(false); }
   };
   if (!open) return <div className="mt-2"><button type="button" disabled={outcomeUnknown || loading} className="underline text-xs disabled:opacity-50" onClick={openEditor}>Edit {item.itemType === 'roi_checkpoint' ? 'cost details' : 'details'}</button>{message ? <p role="status" className="text-xs">{message}</p> : null}</div>;
+  const dirty = (Object.keys(draft) as Array<keyof typeof draft>).some(key => draft[key] !== baseline[key]);
   const field = 'w-full border border-[var(--cf-border)] bg-[var(--cf-canvas)] p-2 text-sm';
   return <form onSubmit={save} className="mt-3 grid gap-2 border-t border-[var(--cf-border)] pt-3">
     <label className="text-xs">Title<input className={field} value={draft.title} onChange={e => update('title', e.target.value)} required /></label>
@@ -69,6 +73,6 @@ export function OwnerRoadmapItemEditor({ item, onSaved }: { item: RoadmapItem; o
       <label className="text-xs">Price verified on<input className={field} type="date" value={draft.expenseVerifiedAt} onChange={e => update('expenseVerifiedAt', e.target.value)} /></label>
     </> : null}
     {message ? <p role="status" className="text-xs">{message}</p> : null}
-    <div className="flex gap-3 text-xs"><button type="submit" disabled={saving || outcomeUnknown} className="underline disabled:opacity-50">{saving ? 'Saving…' : 'Save details'}</button><button type="button" disabled={saving} onClick={() => setOpen(false)} className="underline">Cancel</button></div>
+    <div className="flex gap-3 text-xs"><button type="submit" disabled={!dirty || saving || outcomeUnknown} className="underline disabled:opacity-50">{saving ? 'Saving…' : 'Save details'}</button><button type="button" disabled={saving} onClick={() => setOpen(false)} className="underline">Cancel</button></div>
   </form>;
 }
