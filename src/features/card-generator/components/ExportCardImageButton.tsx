@@ -73,7 +73,9 @@ export function ExportCardImageButton({ card, exportMode, exportDpi, richTextHig
         : format === 'jpeg'
           ? 'image/jpeg'
           : 'image/png';
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mimeType, 0.95));
+      let blob: Blob | null;
+      try { blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mimeType, 0.95)); }
+      finally { canvas.width = 0; canvas.height = 0; }
       if (!blob) throw new Error('Failed to create image blob.');
       if (blob.type !== mimeType) {
         throw new Error(`${format.toUpperCase()} export is not supported by this browser. Choose PNG instead.`);

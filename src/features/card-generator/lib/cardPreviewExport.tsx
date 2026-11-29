@@ -379,7 +379,12 @@ export async function mountCardPreviewForExport(
     throw new Error('Card preview did not render for export.');
   }
 
-  await preparePreviewForExport(element);
+  try { await preparePreviewForExport(element); }
+  catch (error) {
+    root.unmount();
+    if (document.body.contains(container)) document.body.removeChild(container);
+    throw error;
+  }
 
   return {
     container,
@@ -501,26 +506,30 @@ export function createCardFaceExportRenderer(
       skipFonts: false,
       fetchRequestInit: { mode: 'cors' },
     });
-    return applyCardExportWatermark(canvas, watermark);
+    try { return await applyCardExportWatermark(canvas, watermark); }
+    catch (error) { canvas.width = 0; canvas.height = 0; throw error; }
   };
 
   const renderProductionToCanvas = async (card: DisplayCard, face: CardFace = 'front') => {
     const trimCanvas = await renderToCanvas(card, face);
-    const { element, widthPx, heightPx } = await renderPreview(card, face, 'background');
-    const backgroundCanvas = await toCanvas(element, {
-      pixelRatio: exportProfile.canvasPixelRatio, width: widthPx, height: heightPx,
-      skipFonts: false, fetchRequestInit: { mode: 'cors' },
-    });
-    clampProductionBackgroundRasterRounding(card, face, backgroundCanvas, widthPx, heightPx);
-    const { element: maskElement } = await renderPreview(card, face, 'mask');
-    const maskCanvas = await toCanvas(maskElement, {
-      pixelRatio: exportProfile.canvasPixelRatio, width: widthPx, height: heightPx,
-      skipFonts: false, fetchRequestInit: { mode: 'cors' },
-    });
+    let backgroundCanvas: HTMLCanvasElement | undefined;
+    let maskCanvas: HTMLCanvasElement | undefined;
     try {
+      const { element, widthPx, heightPx } = await renderPreview(card, face, 'background');
+      backgroundCanvas = await toCanvas(element, {
+        pixelRatio: exportProfile.canvasPixelRatio, width: widthPx, height: heightPx,
+        skipFonts: false, fetchRequestInit: { mode: 'cors' },
+      });
+      clampProductionBackgroundRasterRounding(card, face, backgroundCanvas, widthPx, heightPx);
+      const { element: maskElement } = await renderPreview(card, face, 'mask');
+      maskCanvas = await toCanvas(maskElement, {
+        pixelRatio: exportProfile.canvasPixelRatio, width: widthPx, height: heightPx,
+        skipFonts: false, fetchRequestInit: { mode: 'cors' },
+      });
       return extendCardTrimCanvasToProductionBleed(card, face, trimCanvas, backgroundCanvas, maskCanvas);
     } finally {
       for (const canvas of [trimCanvas, backgroundCanvas, maskCanvas]) {
+        if (!canvas) continue;
         canvas.width = 0;
         canvas.height = 0;
       }
@@ -529,9 +538,17 @@ export function createCardFaceExportRenderer(
 
   return {
     getSourceImageDetails: () => [...sourceDetails.values()],
-    renderToBlob: async (card, face = 'front') => canvasToPngBlob(await renderToCanvas(card, face)),
+    renderToBlob: async (card, face = 'front') => {
+      const canvas = await renderToCanvas(card, face);
+      try { return await canvasToPngBlob(canvas); }
+      finally { canvas.width = 0; canvas.height = 0; }
+    },
     renderToCanvas,
-    renderProductionToBlob: async (card, face = 'front') => canvasToPngBlob(await renderProductionToCanvas(card, face)),
+    renderProductionToBlob: async (card, face = 'front') => {
+      const canvas = await renderProductionToCanvas(card, face);
+      try { return await canvasToPngBlob(canvas); }
+      finally { canvas.width = 0; canvas.height = 0; }
+    },
     renderProductionToCanvas,
     cleanup: () => {
       root.unmount();
