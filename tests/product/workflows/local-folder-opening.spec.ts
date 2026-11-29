@@ -86,14 +86,14 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTitle('Open Locations & connections').click();
   const locations = page.getByRole('region', { name: 'Locations & connections', exact: true });
-  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: /Local folders/ }).click();
   await expect(locations.getByText('Reconnect this folder to see its contents.')).toBeVisible();
   await locations.getByRole('button', { name: 'Reconnect folder', exact: true }).click();
   await expect(locations.getByRole('button', { name: `Open ${firstName}` })).toBeVisible();
   await locations.getByRole('button', { name: `Open ${firstName}` }).click();
   await expect(page.locator('[data-desk-artifact-stage]')).toBeVisible();
   await page.getByTitle('Open Locations & connections').click();
-  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: /Local folders/ }).click();
   await locations.getByRole('button', { name: `Open ${renamedFile}` }).click();
   const choice = page.getByRole('alertdialog', { name: 'Reconnect this Set?' });
   await expect(choice).toContainText(secondName);
@@ -112,7 +112,7 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   expect(hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(new Uint8Array(after[renamedFile]!))).cardSets[0]!.name).toBe('Updated folder Set');
   expect(after['project.cardforge']).toEqual(backupBytes);
   await page.getByTitle('Open Locations & connections').click();
-  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: /Local folders/ }).click();
   await locations.getByRole('button', { name: `Open ${renamedFile}` }).click();
   await expect(page.getByRole('region', { name: 'Updated folder Set', exact: true })).toBeVisible();
   expect((await remainingSets()).filter((id) => id === 'touch-companion-1')).toHaveLength(1);
@@ -125,7 +125,7 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   }, { renamedFile });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTitle('Open Locations & connections').click();
-  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: /Local folders/ }).click();
   await locations.getByRole('button', { name: 'Open Independent copy.cardforge' }).click();
   await expect.poll(async () => (await remainingSets()).length).toBe(beforeCopy.length + 1);
   expect((await remainingSets()).filter((id) => id === 'touch-companion-1')).toHaveLength(1);
@@ -140,7 +140,7 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
     await directory.removeEntry(renamedFile);
   }, { renamedFile });
   await page.getByTitle('Open Locations & connections').click();
-  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: /Local folders/ }).click();
   await locations.getByRole('button', { name: 'Open Orphaned independent copy.cardforge' }).click();
   await expect(choice).toBeVisible();
   await choice.getByRole('button', { name: 'Open independent copy' }).click();

@@ -10,7 +10,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { FolderOpen, HardDrive, Images, Laptop, Sparkles, X, type LucideIcon } from 'lucide-react';
+import { FolderOpen, HardDrive, Laptop, Sparkles, X, type LucideIcon } from 'lucide-react';
 
 import {
   CompactSettingRow,
@@ -82,43 +82,35 @@ export function LibraryStorageConnectionsTool({
   const locations = useMemo<StorageToolLocation[]>(() => [
     {
       id: 'browser-workspace', kind: 'storage-location', eyebrow: 'Browser-owned', title: 'Browser storage',
-      summary: 'Local Sets, cards, Templates, artwork, quota health, portable estimates, and device-only removal.',
+      summary: 'Sets saved in this browser.',
       status: 'Available in this browser', tone: 'success', value: 'Browser workspace', icon: Laptop,
       actionSources: [{ id: 'storage:browser-workspace', label: 'Browser storage', source: 'browser-local', currentRevisionAvailable: true }],
       meta: [['Ownership', 'This browser'], ['Removal', 'Only the named local Set and its local cards']],
-      focus: 'device', content: <>{focusedStorageContent(workspaceStorage, 'device')}<StorageLocationContents source="device" /><RetainedGuestWorkControl /></>,
+      focus: 'device', content: <><StorageLocationContents source="device" /><details className="mt-4"><summary className="cursor-pointer font-medium">Browser storage details</summary>{focusedStorageContent(workspaceStorage, 'device')}</details><RetainedGuestWorkControl /></>,
     },
     {
-      id: 'working-drafts', kind: 'storage-location', eyebrow: 'Temporary work', title: 'Working drafts',
-      summary: 'Private AI and Studio working documents, exact revisions, retention, recoverable trash, and restore.',
+      id: 'working-drafts', kind: 'storage-location', eyebrow: 'Temporary work', title: 'AI copies',
+      summary: 'Private Studio copies saved to your account.',
       status: 'Retention-managed', tone: 'warning', value: 'Private drafts', icon: Sparkles,
       actionSources: [{ id: 'storage:working-drafts', label: 'Temporary workspace', source: 'temporary', currentRevisionAvailable: true }],
       meta: [['Ownership', 'Signed-in CardForge account'], ['Removal', 'Recoverable for 24 hours before purge']],
       focus: 'drafts', content: focusedStorageContent(workspaceStorage, 'drafts'),
     },
     {
-      id: 'local-project-folder', kind: 'storage-location', eyebrow: 'Portable project ownership', title: 'Local project folder',
-      summary: 'Attach, save, reopen, reconnect, or detach a browser-authorized .cardforge project folder.',
+      id: 'local-project-folder', kind: 'storage-location', eyebrow: 'Your files', title: 'Local folders',
+      summary: 'Sets in folders you choose on this device.',
       status: 'Browser permission', tone: 'neutral', value: 'User-owned files', icon: FolderOpen,
       actionSources: [{ id: 'storage:local-project-folder', label: 'Local folder', source: 'local-folder', currentRevisionAvailable: true }],
       meta: [['Ownership', 'Your filesystem'], ['Permission', 'Granted and remembered by this browser']],
       content: localProjectFolder,
     },
     {
-      id: 'google-drive-projects', kind: 'storage-location', eyebrow: 'Portable project ownership', title: 'Google Drive projects',
-      summary: 'Provider connection health, selected folder, exact revisions, project saves, checkout, and provider deletion.',
+      id: 'google-drive-projects', kind: 'storage-location', eyebrow: 'Your files', title: 'Google Drive',
+      summary: 'Sets in your connected Google Drive folder.',
       status: 'Provider-owned', tone: 'neutral', value: 'Google Drive', icon: HardDrive,
       actionSources: [{ id: 'storage:google-drive-projects', label: 'Google Drive', source: 'google-drive', currentRevisionAvailable: true }],
       meta: [['Ownership', 'Your Google Drive'], ['Permission', 'Explicit per-file drive.file access']],
-      content: <>{googleDriveProjects}<StorageLocationContents source="google-drive" /></>,
-    },
-    {
-      id: 'connected-assets', kind: 'storage-location', eyebrow: 'Connected source', title: 'Google Drive assets',
-      summary: 'Explicitly selected artwork, frames, and fonts indexed by role without copying provider bytes into CardForge.',
-      status: 'Provider references', tone: 'neutral', value: 'Connected assets', icon: Images,
-      actionSources: [{ id: 'storage:connected-assets', label: 'Google Drive assets', source: 'google-drive', currentRevisionAvailable: true }],
-      meta: [['Ownership', 'Your Google Drive'], ['Removal', 'CardForge index only; source file remains']],
-      content: connectedAssets,
+      content: <><StorageLocationContents source="google-drive" />{googleDriveProjects}<details className="mt-4"><summary className="cursor-pointer font-medium">Connected artwork and fonts</summary>{connectedAssets}</details></>,
     },
   ], [connectedAssets, googleDriveProjects, localProjectFolder, workspaceStorage]);
 

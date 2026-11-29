@@ -8,6 +8,7 @@ import {
   decodeCardForgeProjectPackage,
   encodeCardForgeProjectPackage,
   hydrateCardForgeProjectSnapshot,
+  inspectCardForgeProjectPackage,
   writeCardForgeProjectPackage,
 } from '@/features/project/lib/projectPackageCodec';
 import {
@@ -345,6 +346,7 @@ describe('portable CardForge project packages', () => {
     zip.file(descriptor.path, new Uint8Array(descriptor.size).fill(7), { compression: 'STORE' });
     const tampered = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
 
+    await expect(inspectCardForgeProjectPackage(new Blob([new Uint8Array(tampered)]))).resolves.toEqual({ setNames: ['Clash of Fists'] });
     await expect(decodeCardForgeProjectPackage(tampered)).rejects.toThrow(/integrity|unexpected size/iu);
   });
 
