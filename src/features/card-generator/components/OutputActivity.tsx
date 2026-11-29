@@ -5,8 +5,9 @@ import { getProjectPersistenceScope, PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT } fr
 import { createReadyHandoffGuard, prepareReadyOutputHandoff } from '../lib/outputReadyHandoff';
 import { readReadyOutput, removeReadyOutput, ReadyOutputUnavailableError, type ReadyOutput } from '../lib/outputReadyStorage';
 
-type Activity = { name: string; phase: 'restoring' | 'running' | 'checking' | 'removing' | 'ready' | 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed'; done?: number; total?: number; unit?: 'faces'; detail?: string; persistence?: 'device' | 'session'; canSaveAgain?: boolean; unavailable?: boolean; partial?: boolean; canCancel?: boolean };
-type Handle = { signal: AbortSignal; stopAcceptingCancellation: () => void; isCurrent: () => boolean; progress: (done: number, total: number, unit?: 'faces') => void; stage: (detail: string) => void; hold: (output: ReadyOutput, detail: string) => void; finish: (phase: 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed', detail?: string) => void; complete: (output: ReadyOutput, validate?: () => Promise<void>) => boolean };
+export type PrintPngArtworkReview = { setName?: string; warningCount: number; examples: { label?: string; ppi: number }[] };
+type Activity = { name: string; phase: 'restoring' | 'running' | 'checking' | 'removing' | 'ready' | 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed'; done?: number; total?: number; unit?: 'faces'; detail?: string; printPngArtworkReview?: PrintPngArtworkReview; persistence?: 'device' | 'session'; canSaveAgain?: boolean; unavailable?: boolean; partial?: boolean; canCancel?: boolean };
+type Handle = { signal: AbortSignal; stopAcceptingCancellation: () => void; isCurrent: () => boolean; progress: (done: number, total: number, unit?: 'faces') => void; stage: (detail: string) => void; hold: (output: ReadyOutput, detail: string) => void; finish: (phase: 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed', detail?: string, printPngArtworkReview?: PrintPngArtworkReview) => void; complete: (output: ReadyOutput, validate?: () => Promise<void>) => boolean };
 type OutputActivity = { activity: Activity | null; begin: (name: string, options?: { retained?: boolean; cancellable?: boolean }) => Handle | null; cancel: () => void; dismiss: () => void; saveAgain: () => Promise<void>; remove: () => Promise<void>; saving: boolean };
 const Context = createContext<OutputActivity | null>(null);
 
@@ -76,12 +77,12 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
       isCurrent: current,
       progress: (done, total, unit) => { if (current() && !controller.signal.aborted) setActivity({ name, phase: 'running', done, total, unit, canCancel: canCancel() }); },
       stage: (detail) => { if (current() && !controller.signal.aborted) setActivity({ name, phase: 'running', detail, canCancel: canCancel() }); },
-      finish: (phase, detail) => { if (current()) {
+      finish: (phase, detail, printPngArtworkReview) => { if (current()) {
         active.current = false;
         if (cancellation.current === controller) cancellation.current = null;
         const previous = ready.current;
-        if (previous) setActivity({ name: previous.output.name, phase: 'ready', persistence: previous.output.persistence, canSaveAgain: previous.output.canSaveAgain, unavailable: previous.output.unavailable, partial: previous.output.partial, detail: phase === 'saved' ? `${name}: saved to the selected location.` : phase === 'cancelled' ? `${name}: save cancelled.` : phase === 'requested' ? `${name}: download requested. Check your browser downloads.` : phase === 'print-requested' ? `${name}: browser print requested.` : `${name}: export failed. ${detail ?? 'Retry from Output.'}` });
-        else setActivity({ name, phase, detail });
+        if (previous) setActivity({ name: previous.output.name, phase: 'ready', persistence: previous.output.persistence, canSaveAgain: previous.output.canSaveAgain, unavailable: previous.output.unavailable, partial: previous.output.partial, printPngArtworkReview, detail: phase === 'saved' ? `${name}: saved to the selected location.` : phase === 'cancelled' ? `${name}: save cancelled.` : phase === 'requested' ? `${name}: download requested. Check your browser downloads.` : phase === 'print-requested' ? `${name}: browser print requested.` : `${name}: export failed. ${detail ?? 'Retry from Output.'}` });
+        else setActivity({ name, phase, detail, printPngArtworkReview });
       } },
       hold: (output, detail) => {
         if (!current()) return;
