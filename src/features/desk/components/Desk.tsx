@@ -30,7 +30,8 @@ import { markSignUpIntent } from '@/features/analytics/client/tracking';
 import { PublicAuthControls } from '@/features/account/client/auth';
 import type { AccountExperienceProjection } from '@/features/account/client/experience';
 import { DEFAULT_EXPERIENCE_SETTINGS, type StudioAutosaveDelaySeconds } from '@/features/experience-settings/client';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader } from '@/components/ui/alert-dialog';
+import { CardEditDiscardContent } from '@/features/artifact-edit/client';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
@@ -550,7 +551,7 @@ function DeskContent({
           workActions={focusedItem && !focusedLocalSetId ? getWorkActions(focusedItem, true, experience.contributor.canSubmit, experience.capabilities.canUseProjectFiles, experience.owner && experience.signedIn).filter(action => isActionApplicable(action, { objectKind: focusedItem.kind, sources: workDetailRecord(focusedItem).actionSources, viewer })) : undefined}
           onWorkAction={action => { if (focusedItem) runWorkAction(focusedItem, action); }}
           setName={focusedItem?.name}
-          artifactName={focusedArtifact ? getCardTitle(focusedArtifact, selectedCardIndex) : undefined}
+          artifactName={artifactEditing ? artifactEditSession?.cardName : focusedArtifact ? getCardTitle(focusedArtifact, selectedCardIndex) : undefined}
           toolName={toolName}
           toolDirty={activeTool?.dirty}
           localSet={Boolean(focusedLocalSetId)}
@@ -725,6 +726,7 @@ function DeskContent({
               onEditSelected={(artifactId) => { if (artifactId) startArtifactEdit(artifactId); }}
               editingArtifactId={artifactEditId}
               editingCard={artifactEditSession?.scope === persistenceScope ? artifactEditSession.card : null}
+              editingCardName={artifactEditSession?.scope === persistenceScope ? artifactEditSession.cardName : null}
               onCancelArtifactEdit={() => requestArtifactExit(() => undefined)}
               onArtifactEditDirtyChange={cardEdit.setDirty}
               onSaveArtifact={(card) => {
@@ -932,8 +934,7 @@ function DeskContent({
       }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard unsaved Artifact changes?</AlertDialogTitle>
-            <AlertDialogDescription>Your saved Artifact will stay unchanged. Keep editing to save the current field changes first.</AlertDialogDescription>
+            <CardEditDiscardContent cardName={artifactEditSession?.cardName} />
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>

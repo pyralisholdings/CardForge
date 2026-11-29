@@ -57,9 +57,23 @@ describe('Project card edit session', () => {
       expect(removeProjectCard(session)).toBe(false);
       expect(useProjectStore.getState().storedCards).toEqual(before);
       expect(session.card.data).toEqual(session.original.data);
+      expect(session.cardName).toBe('Scale Card 0001');
       expect(set.id).toBe(session.setId);
     },
   );
+
+  it('retains the original fallback name if unnamed cards are removed or reordered', () => {
+    const { card, set } = setup();
+    const unnamed = { ...card, uniqueId: 'unnamed', data: {} };
+    useProjectStore.setState({ storedCards: [card, unnamed] });
+    const session = beginProjectCardEdit(set.id, unnamed.uniqueId)!;
+    expect(session.cardName).toBe('Card 2');
+    useProjectStore.setState({ storedCards: [unnamed] });
+    expect(session.cardName).toBe('Card 2');
+    useProjectStore.setState({ storedCards: [] });
+    expect(session.cardName).toBe('Card 2');
+    expect(saveProjectCardEdit(session, session.card)).toBe(false);
+  });
 
   it('removes only the confirmed owned card and restores its front and back through Project recovery', () => {
     const { session, card, set } = setup();

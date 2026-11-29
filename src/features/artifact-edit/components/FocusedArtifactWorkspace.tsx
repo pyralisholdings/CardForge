@@ -256,6 +256,11 @@ export function FocusedArtifactWorkspace({
   const handleFocusedArtifactKey = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (editing) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) onEdit();
+      return;
+    }
     const direction = directionForKey(event.key);
     if (!direction || !availableDirections[direction]) return;
     event.preventDefault();
@@ -361,7 +366,7 @@ export function FocusedArtifactWorkspace({
       aria-label={`${setName} focused Artifact viewport`}
       aria-describedby={`focused-artifact-browse-${artifactId}`}
     >
-      <p id={`focused-artifact-browse-${artifactId}`} className="sr-only">{editing ? 'Artifact Edit is active. Choose a highlighted field on the card, or use All fields for a complete accessible list.' : 'When this card is fitted, swipe up, down, left, or right to browse the nearby cards in this Set. Arrow keys offer the same navigation while this card is focused. Use the Browse button for visible direction controls. Tap or click open space outside the card to return to the Set.'}</p>
+      <p id={`focused-artifact-browse-${artifactId}`} className="sr-only">{editing ? 'Card editing is active. Choose a highlighted field on the card, or use All fields for a complete accessible list.' : 'Press Enter or Space to edit this card. When this card is fitted, swipe up, down, left, or right to browse the nearby cards in this Set. Arrow keys offer the same navigation while this card is focused. Use the Browse button for visible direction controls. Tap or click open space outside the card to return to the Set.'}</p>
       <div className={styles.focusedArtifactWorld} style={{ width: viewport.worldWidth, height: viewport.worldHeight }}>
         <div
           className={styles.focusedArtifactFrame}
@@ -385,6 +390,7 @@ export function FocusedArtifactWorkspace({
             data-artifact-type="card"
             data-focused="true"
             aria-label={`${title}. ${subtitle}`}
+            aria-describedby={`focused-artifact-browse-${artifactId}`}
             onDoubleClick={requestGestureEdit}
             onKeyDown={handleFocusedArtifactKey}
           >
@@ -398,7 +404,7 @@ export function FocusedArtifactWorkspace({
     {editing ? <aside className={styles.artifactFieldInspector} aria-label="Artifact field inspector">
       <header className={styles.artifactInspectorHeader}>
         <div>
-          <p>Artifact Edit · {face === 'front' ? 'Front' : 'Back'}</p>
+          <p>Card edit · {face === 'front' ? 'Front' : 'Back'}</p>
           <h3>{showAllFields ? 'All fields' : selectedTarget?.label ?? 'Choose a field'}</h3>
         </div>
         <div className={styles.artifactInspectorActions}>
@@ -420,12 +426,12 @@ export function FocusedArtifactWorkspace({
         /> : selectedTarget?.kind === 'template-element' ? <div className={styles.templateOwnedNotice}>
           <Layers aria-hidden="true" />
           <strong>This belongs to the Template</strong>
-          <p>Its position, appearance, and structure are shared by every linked Artifact. Artifact Edit changes only this card&apos;s variable content.</p>
+          <p>Its position, appearance, and structure are shared by every linked card. Editing here changes only this card&apos;s variable content.</p>
           <Button type="button" variant="outline" onClick={designTemplate}><Layers className="mr-2 h-4 w-4" aria-hidden="true" />{dirty ? 'Save & Design Template' : 'Design Template'}</Button>
         </div> : <div className={styles.artifactInspectorPrompt}>
           <Pencil aria-hidden="true" />
           <strong>Edit where you are looking</strong>
-          <p>Tap a highlighted region on the Artifact. Use All fields when you prefer a complete form or keyboard path.</p>
+          <p>Tap a highlighted region on the card. Use All fields when you prefer a complete form or keyboard path.</p>
         </div>}
       </div>
     </aside> : null}
@@ -455,7 +461,7 @@ export function FocusedArtifactWorkspace({
         </PopoverContent>
       </Popover>}
       {editing ? <>
-        <span className={styles.artifactEditModeLabel}><Pencil aria-hidden="true" />Editing Artifact</span>
+        <span className={styles.artifactEditModeLabel}><Pencil aria-hidden="true" />Editing card</span>
         <Button type="button" size="sm" variant="ghost" onClick={onCancelEdit}>Cancel</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => { setShowAllFields(true); setSelectedTargetId(null); }}>All fields</Button>
       </> : null}

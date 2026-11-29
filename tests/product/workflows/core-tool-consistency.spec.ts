@@ -445,7 +445,8 @@ for (const width of [1440, 390]) test(`Library edits the same card and retains t
   const title = editor.getByRole('textbox', { name: /Card title|Card name/i }).first();
   await title.fill('Revised in Library');
   await page.getByRole('button', { name: 'Close card editor', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('unsaved');
+  await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved card changes?');
+  await expect(page.getByRole('alertdialog')).toContainText('Scale Card 0001');
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(title).toHaveValue('Revised in Library');
   await page.getByRole('button', { name: 'Close card editor', exact: true }).click();
