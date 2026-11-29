@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from 'react';
-import { requestOutputDownload, useOutputActivity } from '../components/OutputActivity';
+import { requestOutputDownload, useOutputActivity, type PrintPngArtworkReview } from '../components/OutputActivity';
 import { createOutputStage, readReadyOutput, type OutputStage } from '../lib/outputReadyStorage';
 import { publishReadyOutput } from '../lib/outputReadyHandoff';
 import { getProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
@@ -36,7 +36,7 @@ import type { DisplayCard } from '@/domain/rendering';
 import { trackExportCompleted, trackExportFailed, trackExportStarted } from '@/features/analytics/client/tracking';
 import { useBrandPresentation } from '@/features/brand-presentation/client';
 import { resolveCardExportWatermark } from '@/features/card-generator/lib/cardPreviewExport';
-import { createPrintProductionPreflight } from '@/features/card-generator/lib/printProductionPreflight';
+import { createPrintProductionPreflight, type PrintProductionPreflightReport } from '@/features/card-generator/lib/printProductionPreflight';
 import { PRESS_COLOR_REFERENCE } from '../lib/pressColorProfile';
 import { MAX_PDF_PAGES_PER_FILE, MAX_TOTAL_PDF_EXPORT_CARDS } from '../lib/pdfExportLimits';
 import { packPdfPageGroups } from '../lib/pdfProductionLayout';
@@ -44,6 +44,21 @@ import type { PressRasterFace } from '../lib/pressPdfCandidate';
 
 type ToastFn = ReturnType<typeof useToast>['toast'];
 export type ZipExportKind = 'png-set' | 'print-png-set' | 'press-candidate' | 'tabletop-simulator' | 'spritesheet';
+
+function printPngArtworkReview(report: PrintProductionPreflightReport, cards: DisplayCard[], setName?: string): PrintPngArtworkReview {
+  const warnings = report.issues.filter(issue => issue.code === 'resolution.source_below_300_ppi');
+  const examples = warnings.slice(0, 3).flatMap(issue => {
+    const image = report.sourceImageDetail.images.find(detail => detail.scope === issue.scope);
+    if (!image) return [];
+    const matches = cards.flatMap((card, index) => (['front', 'back'] as const).flatMap(face => {
+      const prefix = `card:${card.uniqueId}:${face}:`;
+      return issue.scope.startsWith(prefix) && /^(image|background):\d+$/.test(issue.scope.slice(prefix.length))
+        ? [`Card ${index + 1} ${face}`] : [];
+    }));
+    return [{ label: matches.length === 1 ? matches[0] : undefined, ppi: Math.floor(image.effectivePpi) }];
+  });
+  return { setName, warningCount: warnings.length, examples };
+}
 
 interface UseCardZipExportActionsInput {
   setName?: string;
@@ -361,7 +376,7 @@ export function useCardZipExportActions({
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
       trackExportCompleted('print_png_set', generatedDisplayCards.length);
-      activity?.finish('requested');
+      activity?.finish('requested', undefined, printPngArtworkReview(preflight, generatedDisplayCards, setName));
       toast({
         title: 'Print production download requested',
         description: `${exportItems.length} bleed-bearing face${exportItems.length === 1 ? '' : 's'} generated with geometry and preflight reports. Check browser downloads. Production prepared: yes. Press ready: ${preflight.pressReady ? 'yes' : 'not yet'}${canExportClean ? '' : ' · CardForge watermark included'}.`,
