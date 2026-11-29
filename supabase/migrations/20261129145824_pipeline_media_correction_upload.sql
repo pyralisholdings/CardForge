@@ -438,7 +438,8 @@ begin
  if child.status in ('submitted','voting','publish_candidate') and child.submitted_at is not null then return child.id; end if;
  if child.status<>'draft' or child.trashed_at is not null or child.purge_state is not null
    or lineage.revision_high_water is distinct from child.revision_number
-   or not exists(select 1 from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=attempt.storage_path)
+   then raise exception 'pipeline_correction_base_changed'; end if;
+ if not exists(select 1 from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=attempt.storage_path)
    then raise exception 'pipeline_upload_prior_commitment'; end if;
  select * into parent from public.cardforge_contributor_asset_submissions where id=attempt.parent_submission_id for update nowait;
  if not found or parent.contributor_id is distinct from p_actor or parent.lineage_id is distinct from child.lineage_id
@@ -448,11 +449,11 @@ begin
    or parent.owner_status_override is not null or parent.contributor_lifecycle_state is not null
    or parent.editorial_review_status is distinct from 'revise' or parent.editorial_reviewed_at is distinct from attempt.reviewed_at
    or public.cardforge_media_parent_content_version(parent.id) is distinct from attempt.parent_version
-   then raise exception 'pipeline_upload_prior_commitment'; end if;
+   then raise exception 'pipeline_correction_base_changed'; end if;
  if lineage.registry_asset_id is distinct from attempt.registry_asset_id
    or (attempt.registry_asset_id is not null and (public.cardforge_media_registry_content_version(attempt.registry_asset_id) is distinct from attempt.registry_version
      or not exists(select 1 from public.cardforge_asset_registry where asset_id=attempt.registry_asset_id and status='published')))
-   then raise exception 'pipeline_upload_prior_commitment'; end if;
+   then raise exception 'pipeline_correction_base_changed'; end if;
  update public.cardforge_contributor_asset_submissions set status='submitted',automated_status='voting',
    decision_reason='media_submitted_for_review',submitted_at=pg_catalog.now() where id=child.id;
  return child.id;

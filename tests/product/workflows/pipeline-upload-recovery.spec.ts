@@ -243,3 +243,35 @@ test('returns a superseded correction to the latest authored review without losi
   await expect(page.getByRole('region', { name: 'Exact correction draft' })).toContainText('Newer icon');
   expect(fenceCount).toBe(1); expect(uploadCount).toBe(1);
 });
+
+test('a saved correction stays private when its base changes before resubmission', async ({ page }) => {
+  const parent = '33333333-3333-4333-8333-333333333333';
+  let attemptId = ''; let owned = false; let uploads = 0;
+  await page.route('**/*', async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname === '/__upload-recovery') return route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' });
+    if (url.pathname === '/__private-correction-upload') { uploads++; return route.fulfill({ status: 200 }); }
+    if (url.pathname === `/api/pipeline/${attemptId}` && request.method() === 'POST') return route.fulfill({ status: 409, json: { error: { code: 'pipeline_media_conflict', message: 'This reviewed base has changed.' } } });
+    if (url.pathname === `/api/pipeline/${attemptId}/feedback`) return route.fulfill({ json: { submissionId: attemptId, lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 2, reviewStatus: 'pending', authorNote: null, reviewedAt: null, revisionBase: null } });
+    if (url.pathname === `/api/pipeline/${parent}/correction`) {
+      const body = request.postDataJSON();
+      if (body.action === 'read') return route.fulfill({ json: { receipt: owned ? { state: 'owned', submissionId: attemptId } : { state: 'absent', submissionId: null } } });
+      if (body.action === 'prepare') { attemptId = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
+      if (body.action === 'create') { owned = true; return route.fulfill({ json: { submissionId: attemptId } }); }
+      if (body.action === 'open') return route.fulfill({ json: { draft: { submissionId: attemptId, contributorId: 'fixture-author', lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 2, assetType: 'icons', status: 'draft', metadata: { name: 'Private correction' }, canSaveMetadata: true, canFinalize: false, unavailableReason: null } } });
+      if (body.action === 'current') return route.fulfill({ json: { current: { id: attemptId, name: 'Private correction', status: 'draft', revision_number: 2, source_storage_bucket: 'cardforge-pipeline-correction-sources', author_resubmission_parent_id: parent, hasNewerRevision: true } } });
+    }
+    return route.abort();
+  });
+  await page.goto('http://localhost:9002/__upload-recovery?correction=1');
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.getByLabel('Corrected source file').setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await page.getByRole('button', { name: 'Submit correction for review' }).click();
+  await expect(page.getByText('This reviewed base has changed.')).toBeVisible();
+  await page.getByRole('button', { name: 'Read latest revision' }).click();
+  await expect(page.getByRole('region', { name: 'Latest authored revision' })).toContainText('A newer revision exists');
+  await expect(page.getByText('Your correction remains a private draft.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Submit correction for review' })).toBeDisabled();
+  expect(uploads).toBe(1);
+});

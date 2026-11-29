@@ -144,7 +144,7 @@ export async function POST(
     if (error instanceof PipelineStoreError) {
       return createApiErrorResponse(
         error.status,
-        getPipelineErrorCode(error.status),
+        error.boundary.code === 'pipeline_media_conflict' ? 'pipeline_media_conflict' : getPipelineErrorCode(error.status),
         error.message,
       );
     }
