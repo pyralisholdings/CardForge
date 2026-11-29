@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import JSZip from 'jszip';
 import { openScaleSet, seedGuestScaleWorkspace } from './helpers/projectScaleBrowser';
+import { createProjectScaleFixture } from '../../fixtures/projectScale';
+import { buildCardForgeProjectSnapshot, createCardForgeProjectPackageBlob } from '@/features/project/lib/projectPackageCodec';
 
 test('Personal Library renders native local artwork and fonts and identifies missing sources', async ({ page }) => {
   test.setTimeout(120_000);
@@ -133,9 +135,6 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   await search.fill('100 Card Scale Set');
   const tile = page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' });
   await tile.focus(); await page.keyboard.press('Enter');
-  const open = page.getByRole('button', { name: 'Open Set in Library', exact: true });
-  await expect(open).toBeVisible();
-  await open.focus(); await page.keyboard.press('Enter');
   const workspace = page.getByRole('region', { name: 'Set 100 Card Scale Set', exact: true });
   await expect(workspace).toBeVisible();
   await expect(workspace).toBeFocused();
@@ -170,7 +169,6 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   await workspace.getByRole('button', { name: 'Back to Library', exact: true }).click();
   await expect(tile).toBeFocused();
   await tile.click();
-  await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click();
   await workspace.getByPlaceholder('Search cards').fill('Edited');
   await workspace.getByRole('button', { name: 'Open on Desk', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true })).toBeVisible();
@@ -184,12 +182,95 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   await expect(tile).toBeFocused();
 });
 
+test('Library keeps the scrolled collection and reaches lower cards on a phone', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 60, additionalSets: 16, setName: 'Z Illustrated Set', exportSample: true });
+  await page.goto('/account?section=library', { waitUntil: 'domcontentloaded' });
+  const collection = page.locator('section[aria-labelledby="library-collection-heading"]');
+  const tile = page.locator('[id^="library-object-set:"]').filter({ hasText: 'Z Illustrated Set' });
+  await tile.scrollIntoViewIfNeeded();
+  const before = await collection.evaluate((node) => node.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  await tile.click();
+  const workspace = page.getByRole('region', { name: 'Set Z Illustrated Set', exact: true });
+  await expect(workspace).toBeVisible();
+  const bounds = await workspace.boundingBox();
+  if (!bounds) throw new Error('Set workspace has no viewport');
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.wheel(0, 25_000);
+  await expect.poll(() => workspace.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  const lastCard = workspace.getByRole('button', { name: 'Edit Scale Card 0060', exact: true });
+  await expect(lastCard).toBeInViewport();
+  await lastCard.click();
+  const editor = page.locator('[data-artifact-edit-workspace]');
+  await editor.getByRole('button', { name: 'All fields', exact: true }).click();
+  await editor.getByRole('textbox', { name: /Card title|Card name/i }).first().fill('Edited lower card');
+  await editor.getByRole('button', { name: 'Save & Done', exact: true }).click();
+  await expect(workspace.getByRole('button', { name: 'Edit Edited lower card', exact: true })).toBeVisible();
+  await workspace.evaluate((node) => node.scrollTo({ top: 0 }));
+  await workspace.getByRole('button', { name: 'Back to Library', exact: true }).click();
+  await expect.poll(() => collection.evaluate((node) => node.scrollTop)).toBeCloseTo(before, 0);
+  await expect(tile).toBeFocused();
+  await page.getByRole('button', { name: 'Quick actions', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Quick actions menu' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Desk', exact: true }).first().click();
+  await expect(page.getByRole('region', { name: 'CardForge Desk' })).toBeVisible();
+});
+
+test('a later Library choice fences a delayed folder Set open', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    const original = FileSystemFileHandle.prototype.getFile;
+    FileSystemFileHandle.prototype.getFile = async function () {
+      if (this.name === 'delayed.cardforge') {
+        const state = window as unknown as { folderReadWaiting?: boolean; releaseFolderRead?: () => void };
+        state.folderReadWaiting = true;
+        await new Promise<void>((resolve) => { state.releaseFolderRead = resolve; });
+      }
+      const result = await original.call(this);
+      if (this.name === 'delayed.cardforge') (window as unknown as { folderReadFinished?: boolean }).folderReadFinished = true;
+      return result;
+    };
+  });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
+  const document = createProjectScaleFixture(100);
+  document.storedCards = document.storedCards.slice(0, 2);
+  document.cardSets[0]!.name = 'Delayed folder Set';
+  const snapshot = await buildCardForgeProjectSnapshot({ document, name: 'Delayed folder Set' });
+  const bytes = Array.from(new Uint8Array(await (await createCardForgeProjectPackageBlob(snapshot)).arrayBuffer()));
+  await page.evaluate(async ({ bytes, revision }) => {
+    const handle = await (await navigator.storage.getDirectory()).getDirectoryHandle('delayed-library-folder', { create: true });
+    const writable = await (await handle.getFileHandle('delayed.cardforge', { create: true })).createWritable();
+    await writable.write(new Uint8Array(bytes)); await writable.close();
+    const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('cardforge-browser-storage'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    await new Promise<void>((resolve, reject) => {
+      const tx = database.transaction('key-value', 'readwrite'); const store = tx.objectStore('key-value');
+      for (const scope of ['guest', 'local']) {
+        store.put(['delayed-folder-set'], `project-assets:${scope}:local-work-folder-binding-index`);
+        store.put({ handle, workId: 'delayed-folder-set', workName: 'Delayed folder Set', folderName: 'delayed-library-folder', fileName: 'delayed.cardforge', sourceRevision: revision, lastSavedAt: null, packageScope: 'set', verifiedSetScope: true }, `project-assets:${scope}:local-work-folder-binding:delayed-folder-set`);
+      }
+      tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
+    });
+    database.close();
+  }, { bytes, revision: snapshot.manifest.projectRevision });
+  await page.goto('/account?section=library', { waitUntil: 'domcontentloaded' });
+  await page.locator('[id="library-object-local-folder-work:delayed-folder-set"]').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { folderReadWaiting?: boolean }).folderReadWaiting)).toBe(true);
+  await page.locator('[id="library-object-set:scale-set-100"]').click();
+  await expect(page.getByRole('region', { name: 'Set 100 Card Scale Set', exact: true })).toBeVisible();
+  await page.evaluate(() => (window as unknown as { releaseFolderRead?: () => void }).releaseFolderRead?.());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { folderReadFinished?: boolean }).folderReadFinished)).toBe(true);
+  await expect(page.getByRole('region', { name: 'Set 100 Card Scale Set', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Set Delayed folder Set', exact: true })).toHaveCount(0);
+});
+
 test('Library finds cards by the same authored name field as Desk', async ({ page }) => {
   test.setTimeout(120_000);
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, titleField: 'Card Title' });
   await page.goto('/account?section=library');
   await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click();
-  await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit Scale Card 0001', exact: true })).toBeVisible();
   await page.getByPlaceholder('Search cards').fill('0002');
   await expect(page.getByRole('button', { name: 'Edit Scale Card 0002', exact: true })).toBeVisible();
@@ -231,7 +312,7 @@ for (const width of [1440, 390]) test(`Library removes and restores the same car
   await page.setViewportSize({ width, height: 900 });
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, staleToolTemplate: true });
   await page.goto('/account?section=library');
-  const openSet = async () => { await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click(); await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click(); };
+  const openSet = async () => { await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click(); };
   await openSet();
   const cards = page.getByRole('region', { name: 'Cards in this Set' });
   await cards.getByRole('button', { name: 'Remove Scale Card 0001', exact: true }).click();
@@ -298,7 +379,6 @@ test('Library recovery keeps an unnamed card’s Set-relative label', async ({ p
   });
   await page.goto('/account?section=library');
   await page.locator('[id^="library-object-set:"]').filter({ hasText: 'Touch Companion Set 1' }).click();
-  await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click();
   const cards = page.getByRole('region', { name: 'Cards in this Set' });
   await cards.getByRole('button', { name: 'Remove Card 1', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove card', exact: true }).click();
@@ -313,7 +393,6 @@ test('a Library removal can be undone from Desk in the same browser session', as
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
   await page.goto('/account?section=library');
   await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click();
-  await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click();
   await page.getByRole('button', { name: 'Remove Scale Card 0001', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove card', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Card removal recovery' })).toContainText('Scale Card 0001');
@@ -331,7 +410,7 @@ for (const width of [1440, 390]) test(`Library edits the same card and retains t
   await page.setViewportSize({ width, height: 900 });
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, exportSample: true });
   await page.goto('/account?section=library');
-  const openSet = async () => { await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click(); await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click(); };
+  const openSet = async () => { await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click(); };
   await openSet();
   if (width === 1440) {
     const downloading = page.waitForEvent('download');
@@ -398,7 +477,6 @@ test('Library Save & Design keeps focus in Design after saving the card', async 
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, exportSample: true });
   await page.goto('/account?section=library');
   await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click();
-  await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click();
   await page.getByRole('button', { name: 'Edit Scale Card 0001', exact: true }).click();
   const editor = page.locator('[data-artifact-edit-workspace]');
   await editor.getByRole('button', { name: 'All fields', exact: true }).click();
@@ -424,7 +502,6 @@ test('Library card Save & Done leaves Back at the originating Desk', async ({ pa
   await page.goto('/account');
   await page.getByRole('link', { name: 'Library', exact: true }).first().click();
   await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click();
-  await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click();
   await page.getByRole('button', { name: 'Edit Scale Card 0001', exact: true }).click();
   const editor = page.locator('[data-artifact-edit-workspace]');
   await editor.getByRole('button', { name: 'All fields', exact: true }).click();
