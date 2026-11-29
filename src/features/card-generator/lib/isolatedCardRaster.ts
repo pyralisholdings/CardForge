@@ -15,7 +15,7 @@ const FRAME_DOCUMENT = `<!doctype html><script>
 window.addEventListener('message', async (event) => {
   if (event.source !== parent) return;
   try {
-    const { id, svg, width, height, watermark } = event.data;
+    const { id, svg, width, height, watermark, mimeType } = event.data;
     const image = new Image();
     image.crossOrigin = 'anonymous';
     image.decoding = 'async';
@@ -36,10 +36,12 @@ window.addEventListener('message', async (event) => {
       context.drawImage(mark, watermark.x, watermark.y, watermark.width, watermark.height);
       context.restore();
     }
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const blob = await new Promise((resolve) => mimeType === 'image/jpeg'
+      ? canvas.toBlob(resolve, 'image/jpeg', 0.95)
+      : canvas.toBlob(resolve, 'image/png'));
     canvas.width = 0;
     canvas.height = 0;
-    if (!blob) throw new Error('Card preview did not produce a PNG blob.');
+    if (!blob || blob.type !== mimeType) throw new Error('Card preview could not encode the selected image format.');
     parent.postMessage({ id, blob }, '*');
   } catch (error) {
     parent.postMessage({ id: event.data?.id, error: String(error) }, '*');
@@ -64,7 +66,7 @@ async function readWatermark(watermark: CardExportWatermark, signal?: AbortSigna
   return { ...watermark, dataUrl };
 }
 
-export function createIsolatedCardPngEncoder(
+export function createIsolatedCardRasterEncoder(
   watermark: CardExportWatermark | undefined,
   placement: (width: number, height: number, watermark: CardExportWatermark) => { x: number; y: number; width: number; height: number },
 ) {
@@ -111,7 +113,7 @@ export function createIsolatedCardPngEncoder(
   };
 
   return {
-    async encode(svg: string, width: number, height: number, signal?: AbortSignal): Promise<Blob> {
+    async encode(svg: string, width: number, height: number, mimeType: 'image/png' | 'image/jpeg', signal?: AbortSignal): Promise<Blob> {
       signal?.throwIfAborted();
       try {
         // Use the same dimension limit as html-to-image's normal toCanvas path.
@@ -144,12 +146,12 @@ export function createIsolatedCardPngEncoder(
           const onMessage = (event: MessageEvent) => {
             if (event.source !== target.contentWindow || event.data?.id !== id) return;
             if (event.data.blob instanceof Blob) finish(undefined, event.data.blob);
-            else finish(new Error('The isolated card renderer could not create a PNG.'));
+            else finish(new Error('The isolated card renderer could not create the selected image.'));
           };
           const timer = window.setTimeout(() => finish(new Error('The isolated card renderer did not respond.')), FRAME_RENDER_TIMEOUT_MS);
           signal?.addEventListener('abort', onAbort, { once: true });
           window.addEventListener('message', onMessage);
-          target.contentWindow?.postMessage({ id, svg, width, height, watermark: placedMark }, '*');
+          target.contentWindow?.postMessage({ id, svg, width, height, mimeType, watermark: placedMark }, '*');
         });
         faces += 1;
         pixels += width * height;

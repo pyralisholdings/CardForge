@@ -43,7 +43,7 @@ import { packPdfPageGroups } from '../lib/pdfProductionLayout';
 import type { PressRasterFace } from '../lib/pressPdfCandidate';
 
 type ToastFn = ReturnType<typeof useToast>['toast'];
-export type ZipExportKind = 'png-set' | 'print-png-set' | 'press-candidate' | 'tabletop-simulator' | 'spritesheet';
+export type ZipExportKind = 'png-set' | 'jpeg-set' | 'print-png-set' | 'press-candidate' | 'tabletop-simulator' | 'spritesheet';
 
 function printPngArtworkReview(report: PrintProductionPreflightReport, cards: DisplayCard[], setName?: string): PrintPngArtworkReview {
   const warnings = report.issues.filter(issue => issue.code === 'resolution.source_below_300_ppi');
@@ -196,18 +196,19 @@ export function useCardZipExportActions({
     }
   }, [beforeExport, canExportClean, exportDpi, exportWatermark, generatedDisplayCards, outputActivity, richTextHighlightColor, setName, toast]);
 
-  const handleExportAllAsZip = useCallback(async () => {
+  const handleExportAllAsZip = useCallback(async (format: 'png' | 'jpeg' = 'png') => {
     if (generatedDisplayCards.length === 0) return;
     const exportItems = createCardZipExportItems(generatedDisplayCards);
     const exportCopy = createZipExportCopy(exportMode, exportItems.length);
-    const activity = outputActivity?.begin(`PNG set${setName ? ` · ${setName}` : ''}`, { retained: true, cancellable: true });
+    const formatLabel = format === 'png' ? 'PNG' : 'JPEG';
+    const activity = outputActivity?.begin(`${formatLabel} set${setName ? ` · ${setName}` : ''}`, { retained: true, cancellable: true });
     if (outputActivity && !activity) return;
-    setZipExportKind('png-set');
+    setZipExportKind(format === 'png' ? 'png-set' : 'jpeg-set');
     setIsZipExporting(true);
     setZipProgress({ done: 0, total: exportItems.length }); activity?.progress(0, exportItems.length);
-    trackExportStarted('png_set', generatedDisplayCards.length);
+    trackExportStarted(format === 'png' ? 'png_set' : 'image', generatedDisplayCards.length);
     const scope = getProjectPersistenceScope();
-    const fileNamePrefix = `${exportCopy.fileNamePrefix}${canExportClean ? '' : '-watermarked'}`;
+    const fileNamePrefix = `${format === 'png' ? exportCopy.fileNamePrefix : `cardforge-${exportMode === 'physical' ? 'physical' : 'digital'}-jpeg-faces`}${canExportClean ? '' : '-watermarked'}`;
     const fileName = `${fileNamePrefix}.zip`;
     let stage: OutputStage | null = null;
     let published = false;
@@ -222,14 +223,14 @@ export function useCardZipExportActions({
       const exportProfile = getExportProfile(exportMode, exportDpi);
       const zipModule = await import('@zip.js/zip.js');
       const { createCardFaceExportRenderer } = await import('@/features/card-generator/lib/cardPreviewExport');
-      if (activity) stage = await createOutputStage(scope, `PNG set${setName ? ` · ${setName}` : ''}`, fileName, Boolean(beforeExport), activity.isCurrent, canExportClean);
+      if (activity) stage = await createOutputStage(scope, `${formatLabel} set${setName ? ` · ${setName}` : ''}`, fileName, Boolean(beforeExport), activity.isCurrent, canExportClean);
       // Browsers without device staging retain the existing in-memory ZIP
       // fallback rather than inheriting the prepared-output session cap.
       if (stage?.destination === 'memory') { await stage.abort(); stage = null; }
       activity?.signal.throwIfAborted();
       const blobWriter = stage ? null : new zipModule.BlobWriter('application/zip');
       const zip = new zipModule.ZipWriter(stage ? stage.writable : blobWriter!);
-      const renderer = createCardFaceExportRenderer(exportProfile, richTextHighlightColor, exportWatermark, { isolatePng: true });
+      const renderer = createCardFaceExportRenderer(exportProfile, richTextHighlightColor, exportWatermark, { isolatedFormat: format });
 
       try {
         for (let i = 0; i < exportItems.length; i++) {
@@ -237,7 +238,7 @@ export function useCardZipExportActions({
           const exportItem = exportItems[i];
           const blob = await renderer.renderToBlob(exportItem.card, exportItem.face, activity?.signal);
           activity?.signal.throwIfAborted();
-          await zip.add(`${exportCopy.folderName}/${getZipExportFileName(exportItem)}`, new zipModule.BlobReader(blob), { level: 0, signal: activity?.signal });
+          await zip.add(`${format === 'png' ? exportCopy.folderName : 'jpeg-card-faces'}/${getZipExportFileName(exportItem).replace(/\.png$/u, format === 'png' ? '.png' : '.jpg')}`, new zipModule.BlobReader(blob), { level: 0, signal: activity?.signal });
           setZipProgress({ done: i + 1, total: exportItems.length }); activity?.progress(i + 1, exportItems.length);
         }
       } finally {
@@ -263,11 +264,11 @@ export function useCardZipExportActions({
           throw new Error('The active workspace changed. Start the export again.');
         }
       } else if (content instanceof Blob) { requestOutputDownload(content, fileName); activity?.finish('requested'); }
-      else throw new Error('The PNG ZIP was incomplete.');
-      trackExportCompleted('png_set', generatedDisplayCards.length);
+      else throw new Error(`The ${formatLabel} ZIP was incomplete.`);
+      trackExportCompleted(format === 'png' ? 'png_set' : 'image', generatedDisplayCards.length);
       toast({
         title: 'ZIP download requested',
-        description: `${exportItems.length} ${exportCopy.outputLabel} generated for ${fileName} using ${getRasterExportQualityOption(exportDpi).label.toLowerCase()} raster quality${canExportClean ? '' : ' with the CardForge watermark'}. Check browser downloads.`,
+        description: `${exportItems.length} ${format === 'png' ? exportCopy.outputLabel : 'JPEG faces'} generated for ${fileName} using ${getRasterExportQualityOption(exportDpi).label.toLowerCase()} raster quality${canExportClean ? '' : ' with the CardForge watermark'}. Check browser downloads.`,
       });
     } catch (err) {
       if (activity?.signal.aborted) cancelled = true;
@@ -290,7 +291,7 @@ export function useCardZipExportActions({
       setZipExportKind(null);
       if (cancelled) activity?.finish('cancelled', 'Export cancelled. No download was requested.');
       else if (failed) {
-        trackExportFailed('png_set', 'render_or_archive', generatedDisplayCards.length);
+        trackExportFailed(format === 'png' ? 'png_set' : 'image', 'render_or_archive', generatedDisplayCards.length);
         const message = failure instanceof Error ? failure.message : 'Retry from Output.';
         if (!heldPartial) activity?.finish('failed', message);
         toast({ title: 'Export Failed', description: message, variant: 'destructive' });
