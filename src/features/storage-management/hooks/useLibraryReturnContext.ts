@@ -33,7 +33,8 @@ export function useLibraryReturnContext({
   setSelection,
   setSharedType,
   sharedType,
-  surfaceRef,
+  collectionRef,
+  setWorkspaceRef,
 }: {
   activeLoading: boolean;
   activeScope: LibraryScope;
@@ -57,17 +58,18 @@ export function useLibraryReturnContext({
   setSelection: Dispatch<SetStateAction<SelectionSession>>;
   setSharedType: Dispatch<SetStateAction<string>>;
   sharedType: string;
-  surfaceRef: RefObject<HTMLElement | null>;
+  collectionRef: RefObject<HTMLElement | null>;
+  setWorkspaceRef: RefObject<HTMLElement | null>;
 }) {
   const restoredRef = useRef(false);
   const createCompatibilityReturnTo = () => {
     const returnContext = storeSurfaceReturnContext({
       kind: 'library', scope: activeScope, objectId: openedSetId ? `set:${openedSetId}` : selection.objectId, query: projection.query,
-      ...(openedSetId ? { openedSetId, openedSetScope: persistenceScope, cardQuery, openedSetScrollTop: surfaceRef.current?.scrollTop ?? 0 } : {}),
+      ...(openedSetId ? { openedSetId, openedSetScope: persistenceScope, cardQuery, openedSetScrollTop: setWorkspaceRef.current?.scrollTop ?? 0 } : {}),
       source: projection.source, itemKind: projection.kind, sort: projection.sort, updatesOnly: projection.updatesOnly, density, sharedType,
       librarySources: projection.sourceFilters, libraryKinds: projection.kindFilters,
       libraryTypes: projection.typeFilters, libraryTags: projection.tagFilters, libraryTagMatch: projection.tagMatch,
-      scrollTop: openedSetId ? openedSetListOffset ?? 0 : surfaceRef.current?.scrollTop ?? 0,
+      scrollTop: openedSetId ? openedSetListOffset ?? 0 : collectionRef.current?.scrollTop ?? 0,
     });
     return createLibraryReturnHref(activeScope, returnContext);
   };
@@ -107,8 +109,8 @@ export function useLibraryReturnContext({
         setCardQuery(context.cardQuery ?? '');
       }
     }
-    requestAnimationFrame(() => surfaceRef.current?.scrollTo({ top: context.openedSetId ? context.openedSetScrollTop ?? 0 : context.scrollTop }));
-  }, [activeLoading, campaignAccess, initialReturnContextKey, itemMap, onRestoreOpenedSet, owner, persistenceScope, personalItemById, pipelineAccess, projection, setCardQuery, setDensity, setScope, setSelection, setSharedType, surfaceRef]);
+    requestAnimationFrame(() => (context.openedSetId ? setWorkspaceRef : collectionRef).current?.scrollTo({ top: context.openedSetId ? context.openedSetScrollTop ?? 0 : context.scrollTop }));
+  }, [activeLoading, campaignAccess, initialReturnContextKey, itemMap, onRestoreOpenedSet, owner, persistenceScope, personalItemById, pipelineAccess, projection, setCardQuery, setDensity, setScope, setSelection, setSharedType, collectionRef, setWorkspaceRef]);
 
   return createCompatibilityReturnTo;
 }

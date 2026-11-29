@@ -366,7 +366,6 @@ for (const mobile of [false, true]) {
       await expect(actions).toBeFocused();
 
       await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click();
-      await page.getByRole('button', { name: 'Open Set in Library', exact: true }).click();
       const libraryTemplate = page.getByRole('region', { name: 'Templates in this Set', exact: true }).getByRole('button', { name: /^Design Template Scale Fixture Template,/ });
       await expect(libraryTemplate).toBeVisible();
       await libraryTemplate.click();
@@ -988,7 +987,8 @@ test('@golden shared Actions follows Desk, Library, Design and Profile', async (
   await expect(discard).toContainText('unsaved changes');
   await discard.getByRole('button', { name: 'Close Design', exact: true }).click();
   await page.goto('/account?section=library&scope=personal', { waitUntil: 'domcontentloaded' });
-  await page.locator('[id="library-object-set:scale-set-100"]').click();
+  await page.getByRole('button', { name: 'Actions for 100 Card Scale Set', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Details', exact: true }).click();
   await trigger.click();
   await expect(menu).toContainText('Library actions');
   await menu.getByRole('button', { name: 'Search', exact: true }).click();

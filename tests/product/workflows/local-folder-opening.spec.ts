@@ -244,7 +244,8 @@ for (const surface of ['desk', 'library', 'library-edit'] as const) {
       return;
     }
     const inspect = async () => {
-      await page.locator('[id="library-object-local-folder-work:folder-restored-set"]').click();
+      await page.getByRole('button', { name: 'Actions for Saved folder Set', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Details', exact: true }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
     };
     await inspect();
