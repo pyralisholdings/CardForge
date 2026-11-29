@@ -73,7 +73,7 @@ export const getCardFaceData = (
   face: CardFace,
 ): CardData => {
   if (face === 'back' && card.backingTemplate) {
-    return card.backingData ?? {};
+    return card.backingData ?? card.backingTemplate.templatePreviewData ?? {};
   }
   return card.data;
 };

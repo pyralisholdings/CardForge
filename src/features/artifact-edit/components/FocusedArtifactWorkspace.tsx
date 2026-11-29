@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { CardData, CardFace } from '@/domain/cards';
-import { getCardFaceCanvas, getCardFaceTemplate, hasCardBacking, setImageFieldValue, type DisplayCard } from '@/domain/rendering';
+import { getCardFaceCanvas, getCardFaceData, getCardFaceTemplate, hasCardBacking, setImageFieldValue, type DisplayCard } from '@/domain/rendering';
 import { ArtifactSlot, useArtifactFace, useArtifactViewport } from '@/features/card-rendering/client';
 import { buildArtifactFieldTargetMap, completeCardDataWithTemplateDefaults, GeneratorFieldGroups, getMissingRequiredFieldLabels, initializeCardDataFromTemplate, type ArtifactFieldTarget } from '@/features/card-generator/client';
 import { optimizeLocalAssetFile, validateLocalAssetFile } from '@/features/project/client/persistence-storage';
@@ -87,7 +87,7 @@ export function FocusedArtifactWorkspace({
   const { toast } = useToast();
   const { richTextHighlightColor, setRichTextHighlightColor } = useEditorPreferences();
   const initialFront = useMemo(() => initializeCardDataFromTemplate(card.template, card.data, true), [card.data, card.template]);
-  const initialBack = useMemo(() => initializeCardDataFromTemplate(card.backingTemplate, card.backingData, true), [card.backingData, card.backingTemplate]);
+  const initialBack = useMemo(() => initializeCardDataFromTemplate(card.backingTemplate, getCardFaceData(card, 'back'), true), [card]);
   const [frontData, setFrontData] = useState<CardData>(initialFront[1]);
   const [backData, setBackData] = useState<CardData>(initialBack[1]);
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);

@@ -8,6 +8,7 @@ export const markFixedImage = (element: FreeformCardElement): FreeformCardElemen
 export const isFixedImage = (element: FreeformCardElement): boolean => Boolean((element as FreeformCardElement & { [FIXED_IMAGE]?: boolean })[FIXED_IMAGE]);
 
 export const imageClearKey = (fieldKey: string): string => `__cardforgeImageField.${fieldKey}.cleared`;
+export const isImageClearKey = (key: string): boolean => key.startsWith('__cardforgeImageField.') && key.endsWith('.cleared');
 export const setImageFieldValue = (data: CardData, fieldKey: string, value: string): CardData => {
   const next = { ...data, [fieldKey]: value };
   if (value.trim() === '') next[imageClearKey(fieldKey)] = 'true';
@@ -37,6 +38,7 @@ export const resolveFreeformImageUrl = (
   const imageFieldKey = getImageFieldKeyForElement(element);
   if (data[imageClearKey(imageFieldKey)] === 'true') return '';
   const keyedFieldValue = data[imageFieldKey];
+  const legacyBlank = typeof keyedFieldValue === 'string' && !keyedFieldValue.trim();
   if (typeof keyedFieldValue === 'string' && isRenderableImageSource(keyedFieldValue)) {
     return keyedFieldValue;
   }
@@ -44,7 +46,7 @@ export const resolveFreeformImageUrl = (
   // Older cards used an empty string to mean “use the Template picture”. An
   // explicit clear has its own marker and was handled above.
   let sourceData = data;
-  if (typeof keyedFieldValue === 'string' && !keyedFieldValue.trim()) {
+  if (legacyBlank) {
     sourceData = { ...data };
     delete sourceData[imageFieldKey];
   }

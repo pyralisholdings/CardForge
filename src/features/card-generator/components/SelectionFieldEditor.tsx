@@ -5,8 +5,9 @@ import { Check, Database } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { CardData } from '@/domain/cards';
-import type { DisplayCard } from '@/domain/rendering';
-import { extractTemplateFieldDefinitions } from '@/domain/templates';
+import { getCardFaceData, setImageFieldValue, type DisplayCard } from '@/domain/rendering';
+import { extractTemplateFieldDefinitions, type TemplateFieldDefinition } from '@/domain/templates';
+import { completeCardDataWithTemplateDefaults, getMissingRequiredFieldLabels } from '../lib/cardDataDefaults';
 import { GeneratorFieldInput } from './GeneratorFieldInput';
 
 interface SelectionFieldEditorProps {
@@ -19,12 +20,19 @@ interface SelectionFieldEditorProps {
 }
 
 const sharedValue = (cards: readonly DisplayCard[], key: string, face: 'front' | 'back') => {
-  const values = cards.map((card) => String((face === 'front' ? card.data : card.backingData)?.[key] ?? ''));
+  const values = cards.map((card) => String(getCardFaceData(card, face)[key] ?? ''));
   const first = values[0] ?? '';
   return { value: values.every((value) => value === first) ? first : '', mixed: values.some((value) => value !== first) };
 };
 
-const applyPatch = (data: CardData | undefined, patch: Readonly<Record<string, string>>) => ({ ...(data ?? {}), ...patch });
+const applyPatch = (data: CardData | undefined, patch: Readonly<Record<string, string>>, fields: TemplateFieldDefinition[]): CardData => {
+  let result = { ...(data ?? {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (fields.some((field) => field.key === key && field.isImage)) result = setImageFieldValue(result, key, value);
+    else result[key] = value;
+  }
+  return result;
+};
 
 export function SelectionFieldEditor({
   cards,
@@ -58,8 +66,8 @@ export function SelectionFieldEditor({
   }
 
   const missingRequired = [
-    ...frontFields.filter((field) => field.required && field.defaultValue === undefined).flatMap((field) => cards.some((card) => String((field.key in frontPatch ? frontPatch[field.key] : card.data[field.key]) ?? '').trim() === '') ? [`Front: ${field.label}`] : []),
-    ...backFields.filter((field) => field.required && field.defaultValue === undefined).flatMap((field) => cards.some((card) => String((field.key in backPatch ? backPatch[field.key] : card.backingData?.[field.key]) ?? '').trim() === '') ? [`Back: ${field.label}`] : []),
+    ...new Set(cards.flatMap((card) => getMissingRequiredFieldLabels(frontFields, completeCardDataWithTemplateDefaults(frontFields, applyPatch(card.data, frontPatch, frontFields), true), card.template).map((label) => `Front: ${label}`))),
+    ...new Set(cards.flatMap((card) => card.backingTemplate ? getMissingRequiredFieldLabels(backFields, completeCardDataWithTemplateDefaults(backFields, applyPatch(getCardFaceData(card, 'back'), backPatch, backFields), true), card.backingTemplate).map((label) => `Back: ${label}`) : [])),
   ];
 
   const save = () => {
@@ -67,8 +75,8 @@ export function SelectionFieldEditor({
     const now = new Date().toISOString();
     const revisions = cards.map((card) => ({
       ...card,
-      data: applyPatch(card.data, frontPatch),
-      backingData: card.backingTemplate ? applyPatch(card.backingData, backPatch) : card.backingData,
+      data: applyPatch(card.data, frontPatch, frontFields),
+      backingData: card.backingTemplate && Object.keys(backPatch).length ? applyPatch(getCardFaceData(card, 'back'), backPatch, backFields) : card.backingData,
       updatedAt: now,
     }));
     const count = onCardsRevised(revisions);

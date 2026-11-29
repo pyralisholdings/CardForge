@@ -20,7 +20,7 @@ import {
   initializeCardDataFromTemplate,
 } from '@/features/card-generator/lib/cardDataDefaults';
 import { optimizeLocalAssetFile, validateLocalAssetFile } from '@/features/project/client/persistence-storage';
-import { getCardFaceCanvas, hasCardBacking, setImageFieldValue, type DisplayCard } from '@/domain/rendering';
+import { getCardFaceCanvas, getCardFaceData, hasCardBacking, setImageFieldValue, type DisplayCard } from '@/domain/rendering';
 
 interface CardEditorProps {
   card: DisplayCard | null;
@@ -36,8 +36,8 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
   const [pendingLeave, setPendingLeave] = useState<{ href?: string } | null>(null);
   const [editedData, setEditedData] = useState<CardData>(() => initializeCardDataFromTemplate(card?.template, card?.data, true)[1]);
   const [dynamicFields, setDynamicFields] = useState<TemplateFieldDefinition[]>(() => initializeCardDataFromTemplate(card?.template, card?.data, true)[0]);
-  const [editedBackingData, setEditedBackingData] = useState<CardData>(() => initializeCardDataFromTemplate(card?.backingTemplate, card?.backingData, true)[1]);
-  const [backingFields, setBackingFields] = useState<TemplateFieldDefinition[]>(() => initializeCardDataFromTemplate(card?.backingTemplate, card?.backingData, true)[0]);
+  const [editedBackingData, setEditedBackingData] = useState<CardData>(() => initializeCardDataFromTemplate(card?.backingTemplate, card ? getCardFaceData(card, 'back') : undefined, true)[1]);
+  const [backingFields, setBackingFields] = useState<TemplateFieldDefinition[]>(() => initializeCardDataFromTemplate(card?.backingTemplate, card ? getCardFaceData(card, 'back') : undefined, true)[0]);
   const [previewFace, setPreviewFace] = useArtifactFace(card?.uniqueId ?? '');
 
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -61,7 +61,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
   useEffect(() => {
     if (card) {
       const [fields, data] = generateFieldsAndData(card.template, card.data);
-      const [nextBackingFields, nextBackingData] = generateFieldsAndData(card.backingTemplate, card.backingData);
+      const [nextBackingFields, nextBackingData] = generateFieldsAndData(card.backingTemplate, getCardFaceData(card, 'back'));
       setDynamicFields(fields);
       setEditedData(data);
       setBackingFields(nextBackingFields);
@@ -76,7 +76,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
 
   const dirty = Boolean(card && (
     JSON.stringify(editedData) !== JSON.stringify(generateFieldsAndData(card.template, card.data)[1])
-    || JSON.stringify(editedBackingData) !== JSON.stringify(generateFieldsAndData(card.backingTemplate, card.backingData)[1])
+    || JSON.stringify(editedBackingData) !== JSON.stringify(generateFieldsAndData(card.backingTemplate, getCardFaceData(card, 'back'))[1])
   ));
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => {

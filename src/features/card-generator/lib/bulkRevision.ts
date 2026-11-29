@@ -1,4 +1,4 @@
-import { getCardFaceCanvas, getGeneratorImageFieldKeyForElement, imageClearKey, resolveFreeformImageUrl, type DisplayCard } from '@/domain/rendering';
+import { getCardFaceCanvas, getGeneratorImageFieldKeyForElement, imageClearKey, isImageClearKey, resolveFreeformImageUrl, type DisplayCard } from '@/domain/rendering';
 import { extractTemplateFieldDefinitions } from '@/domain/templates';
 import { BACKING_BULK_FIELD_PREFIX } from '@/features/card-generator/lib/bulkContracts';
 
@@ -15,7 +15,7 @@ export interface BulkRevisionPlan {
 }
 
 const normalizedMatchValue = (value: unknown) => String(value ?? '').trim().toLocaleLowerCase();
-const isImageClearMarker = (key: string) => key.startsWith('__cardforgeImageField.') && key.endsWith('.cleared');
+const isImageClearMarker = isImageClearKey;
 
 const readMatchValue = (card: DisplayCard, match: BulkRevisionMatch) => (
   match.kind === 'unique-id' ? card.uniqueId : card.data[match.key]

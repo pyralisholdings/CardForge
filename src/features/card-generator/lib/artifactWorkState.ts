@@ -1,4 +1,4 @@
-import type { DisplayCard } from '@/domain/rendering';
+import { getCardFaceData, type DisplayCard } from '@/domain/rendering';
 import { extractTemplateFieldDefinitions } from '@/domain/templates';
 import { getMissingRequiredFieldLabels } from './cardDataDefaults';
 
@@ -21,7 +21,7 @@ const missingRequired = (template: DisplayCard['template'] | DisplayCard['backin
 /** Derived creator attention state. It is never persisted as a second owner. */
 export const getArtifactWorkState = (card: DisplayCard): ArtifactWorkState => {
   const missingFrontFields = missingRequired(card.template, card.data);
-  const missingBackFields = missingRequired(card.backingTemplate, card.backingData);
+  const missingBackFields = missingRequired(card.backingTemplate, card.backingTemplate ? getCardFaceData(card, 'back') : undefined);
   return {
     needsWork: missingFrontFields.length > 0 || missingBackFields.length > 0,
     missingFrontFields,
