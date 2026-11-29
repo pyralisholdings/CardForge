@@ -128,3 +128,69 @@ for (const missing of ['locks', 'indexedDB'] as const) test(`explains unavailabl
   await expect(page.getByRole('button', { name: 'Send to Forge Review' })).toBeDisabled();
   expect(plans).toBe(0);
 });
+
+test('recovers a media correction after its draft response is lost', async ({ page }) => {
+  let attemptId = ''; let uploads = 0; let creates = 0; let owned = false;
+  await page.route('**/*', async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname === '/__upload-recovery') return route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' });
+    if (url.pathname === '/__private-correction-upload') { uploads++; return route.fulfill({ status: 200 }); }
+    if (url.pathname === '/api/pipeline/33333333-3333-4333-8333-333333333333/correction') {
+      expect(request.headers()['x-pipeline-contributor']).toBe('fixture-author');
+      const body = request.postDataJSON();
+      if (body.action === 'read') return route.fulfill({ json: { receipt: owned ? { state: 'owned', submissionId: attemptId } : { state: attemptId ? 'pending' : 'absent', submissionId: null } } });
+      if (body.action === 'prepare') {
+        attemptId = body.attemptId;
+        expect(body.fileSha256).toMatch(/^[a-f0-9]{64}$/u);
+        return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload?secret=fixture', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } });
+      }
+      if (body.action === 'create') { creates++; owned = true; return route.abort('failed'); }
+    }
+    return route.abort();
+  });
+  const boot = async (recovery = false) => {
+    await page.goto(`http://localhost:9002/__upload-recovery?correction=1${recovery ? '&recovery=1' : ''}`);
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  };
+  await boot();
+  await page.getByLabel('Corrected source file').setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  const saved = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { const req = indexedDB.open('cardforge-browser-storage'); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+    return await new Promise<unknown>((resolve, reject) => { const req = db.transaction('key-value').objectStore('key-value').get('pipeline-correction-attempt-v1:fixture-author'); req.onsuccess = () => { db.close(); resolve(req.result); }; req.onerror = () => reject(req.error); });
+  });
+  expect(JSON.stringify(saved)).not.toContain('__private-correction-upload');
+  await boot(true);
+  await page.getByRole('button', { name: 'Continue correction' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-correction-created', 'yes');
+  expect(uploads).toBe(1); expect(creates).toBe(1);
+});
+
+test('observes an uploaded correction after its upload response is lost', async ({ page }) => {
+  let attemptId = ''; let uploads = 0; let creates = 0; let uploaded = false;
+  await page.route('**/*', async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname === '/__upload-recovery') return route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' });
+    if (url.pathname === '/__private-correction-upload') { uploads++; uploaded = true; return route.abort('failed'); }
+    if (url.pathname === '/api/pipeline/33333333-3333-4333-8333-333333333333/correction') {
+      const body = request.postDataJSON();
+      if (body.action === 'read') return route.fulfill({ json: { receipt: { state: uploaded ? 'uploaded' : attemptId ? 'pending' : 'absent', submissionId: null } } });
+      if (body.action === 'prepare') { attemptId = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload?secret=fixture', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
+      if (body.action === 'create') { creates++; return route.fulfill({ json: { submissionId: attemptId } }); }
+    }
+    return route.abort();
+  });
+  const boot = async (recovery = false) => {
+    await page.goto(`http://localhost:9002/__upload-recovery?correction=1${recovery ? '&recovery=1' : ''}`);
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  };
+  await boot();
+  await page.getByLabel('Corrected source file').setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await boot(true);
+  await page.getByRole('button', { name: 'Continue correction' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-correction-created', 'yes');
+  expect(uploads).toBe(1); expect(creates).toBe(1);
+});
