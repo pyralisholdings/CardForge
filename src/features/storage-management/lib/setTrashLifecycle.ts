@@ -15,7 +15,7 @@ export const getSetTrashTargets = (item: AccountLibraryItem, canUseDrive: boolea
   hasDevice: Boolean(item.references.localSetId),
   hasDrive: Boolean(item.references.driveFileId),
   hasFolder: Boolean(item.references.localFolder || item.references.localFolderWorkId),
-  folderReady: Boolean(canUseFolder && item.references.localFolderCopy?.permission === 'granted' && item.references.localFolderCopy.verifiedSetScope && item.references.localFolderCopy.portableWorkId && item.references.localFolderCopy.sourceRevision),
+  folderReady: Boolean(canUseFolder && item.references.localFolderCopy?.writePermission === 'granted' && item.references.localFolderCopy.verifiedSetScope && item.references.localFolderCopy.portableWorkId && item.references.localFolderCopy.sourceRevision),
   driveReady: Boolean(canUseDrive && item.references.driveAccountId && item.references.driveProviderRevision && item.references.driveProjectRevision),
 });
 

@@ -130,6 +130,7 @@ export interface LocalProjectFolderStatus {
 export interface LocalProjectWorkBindingStatus extends LocalProjectFolderBinding {
   workId: string;
   permission: FileSystemPermissionState | 'unavailable';
+  writePermission?: FileSystemPermissionState | 'unavailable';
 }
 
 export interface KnownLocalProjectFolder {
@@ -505,8 +506,8 @@ export const listLocalProjectWorkBindings = async (): Promise<LocalProjectWorkBi
   const bindings = await Promise.all(ids.map(async (workId) => {
     const binding = await getLocalProjectWorkBinding(workId, namespace);
     if (!binding?.handle) return null;
-    const permission = binding.disconnected ? 'prompt' : await getPermission(binding.handle, false, 'read');
-    return { ...binding, workId, permission } satisfies LocalProjectWorkBindingStatus;
+    const [permission, writePermission] = binding.disconnected ? ['prompt', 'prompt'] as const : await Promise.all([getPermission(binding.handle, false, 'read'), getPermission(binding.handle, false, 'readwrite')]);
+    return { ...binding, workId, permission, writePermission } satisfies LocalProjectWorkBindingStatus;
   }));
   assertFolderScope(namespace);
   return bindings.flatMap((binding) => binding ? [binding] : []);
@@ -519,7 +520,7 @@ export const deleteLocalProjectFolderCopy = async (presented: LocalProjectWorkBi
   await serializeFolderSave(namespace, async () => {
     const current = await getLocalProjectWorkBinding(presented.workId, namespace);
     assertFolderScope(namespace);
-    const { permission: _permission, handle: expectedHandle, ...expectedMetadata } = presented;
+    const { permission: _permission, writePermission: _writePermission, handle: expectedHandle, ...expectedMetadata } = presented;
     if (!current) throw new ProjectPackageError('This folder link is unavailable. Refresh before deleting.');
     const { handle: currentHandle, ...currentMetadata } = current;
     if (JSON.stringify(currentMetadata) !== JSON.stringify(expectedMetadata) || !await currentHandle.isSameEntry(expectedHandle)) throw new ProjectPackageError('This folder link changed. Review the current copy before deleting.');
@@ -587,7 +588,7 @@ const reconnectFolderUnderLock = async (handle: FileSystemDirectoryHandle, names
   await writeStructuredBrowserChanges([
     { key: `${namespace}:${LOCAL_FOLDER_LIST_KEY}`, value: registered ? (stored ?? []) : [...(stored ?? []), binding] },
     ...matches.filter((entry) => entry.disconnected).map((entry) => {
-      const { permission: _permission, disconnected: _disconnected, ...restored } = entry;
+      const { permission: _permission, writePermission: _writePermission, disconnected: _disconnected, ...restored } = entry;
       return { key: getWorkBindingStorageKey(entry.workId, namespace), value: restored };
     }),
     ...(!primary ? [{ key: getBindingStorageKey(namespace), value: binding }] : []),
@@ -1006,10 +1007,11 @@ export const reconnectAttachedProjectFolder = async (presentedHandle?: FileSyste
 };
 
 /** Request access to the folder the creator actually selected, without changing primary. */
-export const reconnectKnownLocalProjectFolder = async (presented: LocalProjectFolderBinding): Promise<void> => {
+export const reconnectKnownLocalProjectFolder = async (presented: LocalProjectFolderBinding, mode: FileSystemPermissionMode = 'readwrite'): Promise<void> => {
   requireFolderCoordination();
   const namespace = getScopedProjectStorageNamespace('project-assets');
-  if (await getPermission(presented.handle, true, 'read') !== 'granted') throw new LocalFolderPermissionRequired('CardForge needs read permission to reopen this folder. Existing files and browser work remain unchanged.');
+  if (mode === 'readwrite') await requireWritePermission(presented.handle);
+  else if (await getPermission(presented.handle, true, 'read') !== 'granted') throw new LocalFolderPermissionRequired('CardForge needs read permission to reopen this folder. Existing files and browser work remain unchanged.');
   await serializeFolderSave(namespace, async () => {
     assertFolderScope(namespace);
     await reconnectFolderUnderLock(presented.handle, namespace, false);
@@ -1036,7 +1038,7 @@ export const disconnectLocalProjectFolder = async (presented?: LocalProjectFolde
   assertFolderScope(namespace);
   await writeStructuredBrowserChanges([
     ...matching.filter((entry) => entry.matches).map((entry) => {
-      const { permission: _permission, ...binding } = entry.binding;
+      const { permission: _permission, writePermission: _writePermission, ...binding } = entry.binding;
       return { key: getWorkBindingStorageKey(entry.workId, namespace), value: { ...binding, disconnected: true } };
     }),
     { key: `${namespace}:${LOCAL_FOLDER_LIST_KEY}`, value: remainingFolders },

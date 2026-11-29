@@ -99,14 +99,16 @@ test.describe('mobile Library location tools', () => {
 
   test('reports a partial multi-copy deletion and keeps the unconfirmed folder file', async ({ page }) => {
     test.setTimeout(120_000);
+    page.setDefaultTimeout(30_000);
+    page.setDefaultNavigationTimeout(120_000);
     await page.addInitScript(() => {
       const original = FileSystemDirectoryHandle.prototype.removeEntry;
       FileSystemDirectoryHandle.prototype.removeEntry = async function (name, options) {
         if (name === 'partial.cardforge') throw new DOMException('Fixture interrupted removal', 'NotAllowedError');
         return await original.call(this, name, options);
       };
-      Object.defineProperty(FileSystemDirectoryHandle.prototype, 'queryPermission', { configurable: true, value: async () => sessionStorage.getItem('partial-folder-permission') ?? 'granted' });
-      Object.defineProperty(FileSystemDirectoryHandle.prototype, 'requestPermission', { configurable: true, value: async () => { sessionStorage.setItem('partial-folder-permission', 'granted'); return 'granted'; } });
+      Object.defineProperty(FileSystemDirectoryHandle.prototype, 'queryPermission', { configurable: true, value: async (options?: { mode?: string }) => sessionStorage.getItem(`partial-folder-${options?.mode ?? 'read'}`) ?? 'granted' });
+      Object.defineProperty(FileSystemDirectoryHandle.prototype, 'requestPermission', { configurable: true, value: async (options?: { mode?: string }) => { sessionStorage.setItem(`partial-folder-${options?.mode ?? 'read'}`, 'granted'); return 'granted'; } });
     });
     await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
     const document = createProjectScaleFixture(100);
@@ -143,7 +145,7 @@ test.describe('mobile Library location tools', () => {
       return Array.from(new Uint8Array(await (await (await dir.getFileHandle('partial.cardforge')).getFile()).arrayBuffer()));
     });
     expect(saved).toEqual(bytes);
-    await page.evaluate(() => sessionStorage.setItem('partial-folder-permission', 'prompt'));
+    await page.evaluate(() => { sessionStorage.setItem('partial-folder-read', 'prompt'); sessionStorage.setItem('partial-folder-readwrite', 'prompt'); });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('[id="library-object-local-folder-work:scale-set-100"]')).toBeVisible();
     await page.getByTitle('Open Locations & connections').click();
@@ -153,12 +155,18 @@ test.describe('mobile Library location tools', () => {
     await expect(locations.getByText('Primary: partial-copy-folder', { exact: true })).toBeVisible();
     await expect(locations.getByRole('region', { name: 'Local project folder contents' })).toContainText('100 Card Scale Set');
     await locations.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    await locations.getByRole('button', { name: 'Reconnect partial-copy-folder', exact: true }).click();
-    await expect(locations.getByRole('region', { name: 'Local project folder contents' })).toContainText('100 Card Scale Set');
-    await locations.getByRole('button', { name: 'Delete 100 Card Scale Set from local folder', exact: true }).click();
+    await page.getByRole('button', { name: 'Close locations and connections' }).click();
+    await page.getByRole('button', { name: 'Actions for 100 Card Scale Set', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Trash', exact: true }).click();
     const folderTrash = page.getByRole('alertdialog');
     await expect(folderTrash).toContainText('partial.cardforge');
-    await folderTrash.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await folderTrash.getByRole('button', { name: 'Reconnect folder', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('partial-folder-readwrite'))).toBe('granted');
+    await folderTrash.getByLabel(/Local folder:/).check();
+    await folderTrash.getByRole('button', { name: 'Delete selected copies', exact: true }).click();
+    await expect(notices.getByText(/Local-folder file needs review/)).toContainText('could not confirm whether the folder file was removed', { timeout: 3000 });
+    await page.getByTitle('Open Locations & connections').click();
+    await locations.getByRole('button', { name: /Local folders/ }).click();
     await locations.getByRole('button', { name: 'Open partial.cardforge', exact: true }).click();
     await expect(page.getByRole('region', { name: '100 Card Scale Set', exact: true })).toBeVisible({ timeout: 45_000 });
   });

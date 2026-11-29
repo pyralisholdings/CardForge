@@ -22,7 +22,11 @@ export function SetTrashDialog({ item, canUseDrive, canUseFolder, onClose, onCom
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [folderReconnected, setFolderReconnected] = useState(false);
-  const effectiveItem = folderReconnected && item.references.localFolderCopy ? { ...item, references: { ...item.references, localFolderCopy: { ...item.references.localFolderCopy, permission: 'granted' as const } } } : item;
+  const reconnectedFolder = folderReconnected && item.references.localFolderCopy ? (() => {
+    const { disconnected: _disconnected, ...folder } = item.references.localFolderCopy;
+    return { ...folder, permission: 'granted' as const, writePermission: 'granted' as const };
+  })() : null;
+  const effectiveItem = reconnectedFolder ? { ...item, references: { ...item.references, localFolderCopy: reconnectedFolder } } : item;
   const { hasDevice, hasDrive, driveReady, hasFolder, folderReady } = getSetTrashTargets(effectiveItem, canUseDrive, canUseFolder);
   const copyCount = Number(hasDevice) + Number(hasDrive) + Number(hasFolder);
   const [targets, setTargets] = useState<SetTrashTarget[]>(copyCount > 1 ? [] : hasDevice ? ['device'] : hasDrive && driveReady ? ['drive'] : hasFolder && folderReady ? ['folder'] : []);
@@ -66,7 +70,7 @@ export function SetTrashDialog({ item, canUseDrive, canUseFolder, onClose, onCom
         {hasDrive ? <label className="flex items-start gap-2"><input type="checkbox" checked={targets.includes('drive')} onChange={(event) => { const checked = event.target.checked; setTargets((current) => checked ? [...current, 'drive'] : current.filter((target) => target !== 'drive')); }} disabled={busy || !driveReady} /><span>Google Drive: “{item.references.driveFileName ?? item.name}” — moves the file to Drive Trash.{!driveReady ? ' Refresh or reconnect Drive to confirm access and revisions.' : ''}</span></label> : null}
         {hasFolder ? <label className="flex items-start gap-2"><input type="checkbox" checked={targets.includes('folder')} onChange={(event) => { const checked = event.target.checked; setTargets((current) => checked ? [...current, 'folder'] : current.filter((target) => target !== 'folder')); }} disabled={busy || !folderReady} /><span>Local folder: “{item.references.localFolderCopy?.fileName ?? 'project.cardforge'}” in “{item.references.localFolderCopy?.folderName ?? 'the saved folder'}” — permanently deletes this file.{!folderReady ? canUseFolder ? ' Reconnect the folder or review the file before deleting.' : ' Folder actions are unavailable.' : ''}</span></label> : null}
       </fieldset>
-      {hasFolder && canUseFolder && !folderReady && item.references.localFolderCopy && item.references.localFolderCopy.permission !== 'granted' ? <button type="button" disabled={busy} onClick={() => {
+      {hasFolder && canUseFolder && !folderReady && item.references.localFolderCopy && item.references.localFolderCopy.writePermission !== 'granted' ? <button type="button" disabled={busy} onClick={() => {
         const folder = item.references.localFolderCopy;
         if (!folder || getProjectPersistenceScope() !== scope.current) return;
         busyRef.current = true; setBusy(true);
