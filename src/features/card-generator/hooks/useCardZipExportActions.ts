@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { requestOutputDownload, useOutputActivity } from '../components/OutputActivity';
-import { createOutputStage, type OutputStage } from '../lib/outputReadyStorage';
+import { createOutputStage, readReadyOutput, type OutputStage } from '../lib/outputReadyStorage';
 import { publishReadyOutput } from '../lib/outputReadyHandoff';
 import { getProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { validateCleanOutputAccess } from '../lib/outputCleanAccess';
@@ -170,65 +170,116 @@ export function useCardZipExportActions({
       trackExportFailed('pdf', 'press_candidate', generatedDisplayCards.length);
       activity?.finish('failed', error instanceof Error ? error.message : 'Retry from Output.');
       toast({ title: 'Press candidate export failed', description: error instanceof Error ? error.message : 'The candidate could not be built. Your Set is unchanged; retry after resolving the export failure.', variant: 'destructive' });
-    } finally { if (stage && !published) await stage.abort(); setIsZipExporting(false); setZipProgress(null); setZipExportKind(null); }
+    } finally {
+      try { if (stage && !published) await stage.abort(); }
+      catch {
+        const remaining = await readReadyOutput(scope).catch(() => null);
+        if (remaining?.partial && activity?.isCurrent()) activity.hold(remaining, 'The browser could not clear it automatically.');
+        else activity?.finish('failed', 'The interrupted output could not be cleared. Reload Output to check it; your Set is unchanged.');
+      }
+      setIsZipExporting(false); setZipProgress(null); setZipExportKind(null);
+    }
   }, [beforeExport, canExportClean, exportDpi, exportWatermark, generatedDisplayCards, outputActivity, richTextHighlightColor, setName, toast]);
 
   const handleExportAllAsZip = useCallback(async () => {
     if (generatedDisplayCards.length === 0) return;
     const exportItems = createCardZipExportItems(generatedDisplayCards);
     const exportCopy = createZipExportCopy(exportMode, exportItems.length);
-    const activity = outputActivity?.begin(`PNG set${setName ? ` · ${setName}` : ''}`);
+    const activity = outputActivity?.begin(`PNG set${setName ? ` · ${setName}` : ''}`, { retained: true, cancellable: true });
     if (outputActivity && !activity) return;
     setZipExportKind('png-set');
     setIsZipExporting(true);
     setZipProgress({ done: 0, total: exportItems.length }); activity?.progress(0, exportItems.length);
     trackExportStarted('png_set', generatedDisplayCards.length);
+    const scope = getProjectPersistenceScope();
+    const fileNamePrefix = `${exportCopy.fileNamePrefix}${canExportClean ? '' : '-watermarked'}`;
+    const fileName = `${fileNamePrefix}.zip`;
+    let stage: OutputStage | null = null;
+    let published = false;
+    let cancelled = false;
+    let failure: unknown;
+    let failed = false;
 
     try {
       await beforeExport?.();
+      activity?.signal.throwIfAborted();
+      if (activity && (!activity.isCurrent() || scope !== getProjectPersistenceScope())) throw new Error('The active workspace changed. Start the export again.');
       const exportProfile = getExportProfile(exportMode, exportDpi);
-      const JSZip = (await import('jszip')).default;
+      const zipModule = await import('@zip.js/zip.js');
       const { createCardFaceExportRenderer } = await import('@/features/card-generator/lib/cardPreviewExport');
-      const zip = new JSZip();
-      const folder = zip.folder(exportCopy.folderName)!;
+      if (activity) stage = await createOutputStage(scope, `PNG set${setName ? ` · ${setName}` : ''}`, fileName, Boolean(beforeExport), activity.isCurrent, canExportClean);
+      // Browsers without device staging retain the existing in-memory ZIP
+      // fallback rather than inheriting the prepared-output session cap.
+      if (stage?.destination === 'memory') { await stage.abort(); stage = null; }
+      activity?.signal.throwIfAborted();
+      const blobWriter = stage ? null : new zipModule.BlobWriter('application/zip');
+      const zip = new zipModule.ZipWriter(stage ? stage.writable : blobWriter!);
       const renderer = createCardFaceExportRenderer(exportProfile, richTextHighlightColor, exportWatermark);
 
       try {
         for (let i = 0; i < exportItems.length; i++) {
+          activity?.signal.throwIfAborted();
           const exportItem = exportItems[i];
           const blob = await renderer.renderToBlob(exportItem.card, exportItem.face);
-          folder.file(getZipExportFileName(exportItem), blob);
+          activity?.signal.throwIfAborted();
+          await zip.add(`${exportCopy.folderName}/${getZipExportFileName(exportItem)}`, new zipModule.BlobReader(blob), { level: 0, signal: activity?.signal });
           setZipProgress({ done: i + 1, total: exportItems.length }); activity?.progress(i + 1, exportItems.length);
         }
       } finally {
         renderer.cleanup();
       }
 
-      const content = await zip.generateAsync({ type: 'blob' });
-      await beforeExport?.();
-      const url = URL.createObjectURL(content);
-      const link = document.createElement('a');
-      link.href = url;
-      const fileNamePrefix = `${exportCopy.fileNamePrefix}${canExportClean ? '' : '-watermarked'}`;
-      link.download = `${fileNamePrefix}.zip`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      activity?.stage('Finishing ZIP');
+      activity?.signal.throwIfAborted();
+      const content = await zip.close();
+      activity?.signal.throwIfAborted();
+      const validateHandoff = async () => {
+        await beforeExport?.();
+        if (canExportClean) await validateCleanOutputAccess(scope);
+      };
+      await validateHandoff();
+      if (activity && (!activity.isCurrent() || scope !== getProjectPersistenceScope())) throw new Error('The active workspace changed. Start the export again.');
+      activity?.stopAcceptingCancellation();
+      if (stage && activity) {
+        const prepared = await publishReadyOutput(stage, activity.isCurrent, validateHandoff); published = true;
+        if (!prepared.ok) { activity.hold(prepared.output, 'The source could not be revalidated. Remove this prepared copy before trying again.'); throw prepared.error; }
+        if (!activity.complete(prepared.output, validateHandoff)) {
+          if (activity.isCurrent()) return; // complete() already reports a failed download request.
+          throw new Error('The active workspace changed. Start the export again.');
+        }
+      } else if (content instanceof Blob) { requestOutputDownload(content, fileName); activity?.finish('requested'); }
+      else throw new Error('The PNG ZIP was incomplete.');
       trackExportCompleted('png_set', generatedDisplayCards.length);
-      activity?.finish('requested');
       toast({
         title: 'ZIP download requested',
-        description: `${exportItems.length} ${exportCopy.outputLabel} generated for ${fileNamePrefix}.zip (${content.size.toLocaleString()} bytes) using ${getRasterExportQualityOption(exportDpi).label.toLowerCase()} raster quality${canExportClean ? '' : ' with the CardForge watermark'}.`,
+        description: `${exportItems.length} ${exportCopy.outputLabel} generated for ${fileName} using ${getRasterExportQualityOption(exportDpi).label.toLowerCase()} raster quality${canExportClean ? '' : ' with the CardForge watermark'}. Check browser downloads.`,
       });
     } catch (err) {
-      trackExportFailed('png_set', 'render_or_archive', generatedDisplayCards.length);
-      activity?.finish('failed', err instanceof Error ? err.message : 'Retry from Output.');
-      toast({ title: 'Export Failed', description: (err as Error).message, variant: 'destructive' });
+      if (activity?.signal.aborted) cancelled = true;
+      else {
+        failed = true;
+        failure = err instanceof DOMException && err.name === 'QuotaExceededError'
+          ? new Error('The browser could not store this ZIP. Free browser storage or export a smaller Set; your Set is unchanged.')
+          : err;
+      }
     } finally {
+      let heldPartial = false;
+      try { if (stage && !published) await stage.abort(); }
+      catch {
+        failure = new Error('The interrupted output could not be cleared. Check Output or reload to remove it; your Set is unchanged.'); failed = true; cancelled = false;
+        const remaining = await readReadyOutput(scope).catch(() => null);
+        if (remaining?.partial && activity?.isCurrent()) { activity.hold(remaining, 'The browser could not clear it automatically.'); heldPartial = true; }
+      }
       setIsZipExporting(false);
       setZipProgress(null);
       setZipExportKind(null);
+      if (cancelled) activity?.finish('cancelled', 'Export cancelled. No download was requested.');
+      else if (failed) {
+        trackExportFailed('png_set', 'render_or_archive', generatedDisplayCards.length);
+        const message = failure instanceof Error ? failure.message : 'Retry from Output.';
+        if (!heldPartial) activity?.finish('failed', message);
+        toast({ title: 'Export Failed', description: message, variant: 'destructive' });
+      }
     }
   }, [beforeExport, canExportClean, exportDpi, exportMode, exportWatermark, generatedDisplayCards, outputActivity, richTextHighlightColor, setName, toast]);
 

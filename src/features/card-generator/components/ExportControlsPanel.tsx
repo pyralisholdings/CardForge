@@ -413,7 +413,7 @@ export function ExportControlsPanel({
             <Button
               variant="outline"
               onClick={onExportAllAsZip}
-              disabled={exportsDisabled}
+              disabled={exportsDisabled || outputActivity?.activity?.phase === 'restoring'}
               className="w-full gap-2"
             >
               <Download className="h-4 w-4" />

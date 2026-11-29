@@ -81,7 +81,7 @@ describe('device output publication', () => {
       } },
     });
     const stage = await createOutputStage('guest', 'PDF', 'output.pdf', false);
-    await expect(stage.abort()).resolves.toBeUndefined();
+    await expect(stage.abort()).rejects.toThrow('cleanup lock unavailable');
     expect(released).toBe(true);
   });
 
@@ -125,15 +125,43 @@ describe('device output publication', () => {
 });
 
 describe('cross-tab output replacement', () => {
+  it('recovers only the exact interrupted file, without touching a published file or another workspace', async () => {
+    const hash = async (scope: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope))), value => value.toString(16).padStart(2, '0')).join('');
+    const key = await hash('guest');
+    const otherKey = await hash('account:b');
+    const partial = `${key}-11111111-1111-1111-1111-111111111111.bin`;
+    const ready = `${key}-22222222-2222-2222-2222-222222222222.bin`;
+    const other = `${otherKey}-33333333-3333-3333-3333-333333333333.bin`;
+    const files = new Map<string, File>([[partial, new File([], partial)], [ready, new File(['zip'], ready)], [other, new File(['other'], other)]]);
+    const directory = {
+      async *entries() { for (const name of files.keys()) yield [name, { kind: 'file' }]; },
+      async getFileHandle(name: string) { if (!files.has(name)) throw new DOMException('missing', 'NotFoundError'); return { getFile: async () => files.get(name)! }; },
+      async removeEntry(name: string) { if (!files.delete(name)) throw new DOMException('missing', 'NotFoundError'); },
+    };
+    vi.stubGlobal('navigator', {
+      storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) },
+      locks: { request: async (_name: string, options: unknown, callback?: (lock: object) => Promise<unknown>) => typeof options === 'function' ? (options as (lock: object) => Promise<unknown>)({}) : callback?.({}) },
+    });
+    const first = await readReadyOutput('guest');
+    expect(first).toMatchObject({ partial: true, canSaveAgain: false, storageFile: partial });
+    files.set(`${key}.json`, new File([JSON.stringify({ version: 1, scopeKey: key, file: partial, name: 'ZIP', fileName: 'ready.zip', restricted: false, size: 1 })], `${key}.json`));
+    await expect(removeReadyOutput('guest', first!)).rejects.toBeInstanceOf(ReadyOutputUnavailableError);
+    files.delete(`${key}.json`);
+    await removeReadyOutput('guest', first!);
+    expect(files.has(partial)).toBe(false);
+    expect(files.has(ready)).toBe(true);
+    expect(files.has(other)).toBe(true);
+    expect(await readReadyOutput('guest')).toMatchObject({ partial: true, storageFile: ready });
+  });
   it('does not restore another account’s prepared output', async () => {
     const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('account:a'));
     const key = Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, '0')).join('');
     const manifest = { version: 1, scopeKey: key, file: `${key}-11111111-1111-1111-1111-111111111111.bin`, name: 'PDF', fileName: 'a.pdf', restricted: false, size: 3 };
-    const directory = { getFileHandle: async (name: string) => {
+    const directory = { async *entries() {}, getFileHandle: async (name: string) => {
       if (name !== `${key}.json`) throw new DOMException('missing', 'NotFoundError');
       return { getFile: async () => new File([JSON.stringify(manifest)], name) };
     } };
-    vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) }, locks: { request: () => {} } });
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) }, locks: { request: async (_name: string, callback: (lock: object) => Promise<unknown>) => callback({}) } });
     expect(await readReadyOutput('account:b')).toBeNull();
   });
 

@@ -22,7 +22,7 @@ document.storedCards[2].backingTemplateId = 'synthetic-back';
 document.storedCards[2].backingData = { cardName: 'CHARLIE BACK' };
 const normalizedDocument = normalizeStudioDocumentPayload(document);
 if (!normalizedDocument) throw new Error('The synthetic Studio document is invalid.');
-const entitlement = resolveAccountEntitlement({ authConfigured: true, isSignedIn: true, accountUserId: 'synthetic', privateMetadata: { cardforgeAccess: 'paid' } });
+const entitlement = resolveAccountEntitlement({ authConfigured: true, isSignedIn: true, accountUserId: 'synthetic-output-proof', privateMetadata: { cardforgeAccess: 'paid' } });
 const proof = window as unknown as { outputDocument: unknown; outputEntitlement: unknown; outputState: () => unknown; changeWorkspace: () => void; switchOutputScope: () => void; removeFixtureCard: (id: string) => void; removeFixtureSet: (id: string) => void; outputLifecycle: { mounts: number; unmounts: number; routes: string[] } };
 proof.outputLifecycle = { mounts: 0, unmounts: 0, routes: [] };
 proof.outputDocument = normalizedDocument;
