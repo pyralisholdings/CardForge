@@ -8,7 +8,7 @@ import type { CardExportWatermark } from './cardPreviewExport';
 // Bound both the number of faces and their decoded pixel area in each frame.
 const FRAME_FACE_LIMIT = 25;
 const FRAME_PIXEL_BUDGET = 20_000_000;
-const FRAME_START_TIMEOUT_MS = 30_000;
+const FRAME_START_TIMEOUT_MS = 10_000;
 const FRAME_RENDER_TIMEOUT_MS = 120_000;
 
 const FRAME_DOCUMENT = `<!doctype html><script>
@@ -45,6 +45,7 @@ window.addEventListener('message', async (event) => {
     parent.postMessage({ id: event.data?.id, error: String(error) }, '*');
   }
 });
+parent.postMessage({ type: 'cardforge-png-ready' }, '*');
 <\/script>`;
 
 type EncodedWatermark = CardExportWatermark & { dataUrl: string };
@@ -92,14 +93,17 @@ export function createIsolatedCardPngEncoder(
       const finish = (error?: unknown) => {
         window.clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
-        next.onload = null;
+        window.removeEventListener('message', onReady);
         next.onerror = null;
         if (error) reject(error); else resolve();
       };
       const onAbort = () => finish(signal?.reason ?? new DOMException('Export cancelled.', 'AbortError'));
+      const onReady = (event: MessageEvent) => {
+        if (event.source === next.contentWindow && event.data?.type === 'cardforge-png-ready') finish();
+      };
       const timer = window.setTimeout(() => finish(new Error('The isolated card renderer could not start.')), FRAME_START_TIMEOUT_MS);
       signal?.addEventListener('abort', onAbort, { once: true });
-      next.onload = () => finish();
+      window.addEventListener('message', onReady);
       next.onerror = () => finish(new Error('The isolated card renderer could not start.'));
       document.body.appendChild(next);
     });
