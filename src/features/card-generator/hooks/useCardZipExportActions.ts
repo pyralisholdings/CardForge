@@ -369,26 +369,26 @@ export function useCardZipExportActions({
         requestedCellSize?: ReturnType<typeof getTabletopSimulatorCardCellSize>
       ) => {
         const firstFace = face === 'back' && hasCardBacking(sheet.cards[0].card) ? 'back' : 'front';
-        const firstBlob = await renderer.renderToBlob(sheet.cards[0].card, firstFace);
-        const firstBitmap = await createImageBitmap(firstBlob);
-        const cellSize = requestedCellSize ?? (generic
-          ? { cardWidthPx: firstBitmap.width, cardHeightPx: firstBitmap.height, sheetWidthPx: firstBitmap.width * sheet.grid.columns, sheetHeightPx: firstBitmap.height * sheet.grid.rows }
-          : getTabletopSimulatorCardCellSize(firstBitmap.width, firstBitmap.height, sheet.grid));
+        const firstCanvas = await renderer.renderToCanvas(sheet.cards[0].card, firstFace);
+        let cellSize: ReturnType<typeof getTabletopSimulatorCardCellSize>;
         try {
-          if (!generic) assertTabletopSimulatorRenderedFaceAspect(cellSize, firstBitmap, sheet.cards[0].sourceIndex, face);
+          cellSize = requestedCellSize ?? (generic
+            ? { cardWidthPx: firstCanvas.width, cardHeightPx: firstCanvas.height, sheetWidthPx: firstCanvas.width * sheet.grid.columns, sheetHeightPx: firstCanvas.height * sheet.grid.rows }
+            : getTabletopSimulatorCardCellSize(firstCanvas.width, firstCanvas.height, sheet.grid));
+          if (!generic) assertTabletopSimulatorRenderedFaceAspect(cellSize, firstCanvas, sheet.cards[0].sourceIndex, face);
         } catch (error) {
-          firstBitmap.close();
+          firstCanvas.width = 0; firstCanvas.height = 0;
           throw error;
         }
         const sheetCanvas = document.createElement('canvas');
         // Own backing storage from allocation through every render/encoding failure.
-        // A rejected later bitmap must release the full 4K sheet immediately.
+        // A rejected later face must release the full sheet immediately.
         try {
           sheetCanvas.width = cellSize.sheetWidthPx;
           sheetCanvas.height = cellSize.sheetHeightPx;
           const context = sheetCanvas.getContext('2d');
           if (!context) {
-            firstBitmap.close();
+            firstCanvas.width = 0; firstCanvas.height = 0;
             throw new Error('Unable to create Tabletop Simulator spritesheet canvas.');
           }
           if (!generic) { context.fillStyle = '#ffffff'; context.fillRect(0, 0, sheetCanvas.width, sheetCanvas.height); }
@@ -396,35 +396,34 @@ export function useCardZipExportActions({
           context.imageSmoothingQuality = 'high';
           try {
             if (!generic || face === 'front' || hasCardBacking(sheet.cards[0].card)) {
-              const scale = generic ? Math.min(cellSize.cardWidthPx / firstBitmap.width, cellSize.cardHeightPx / firstBitmap.height) : 1;
-              const width = generic ? firstBitmap.width * scale : cellSize.cardWidthPx, height = generic ? firstBitmap.height * scale : cellSize.cardHeightPx;
-              context.drawImage(firstBitmap, (cellSize.cardWidthPx - width) / 2, (cellSize.cardHeightPx - height) / 2, width, height);
+              const scale = generic ? Math.min(cellSize.cardWidthPx / firstCanvas.width, cellSize.cardHeightPx / firstCanvas.height) : 1;
+              const width = generic ? firstCanvas.width * scale : cellSize.cardWidthPx, height = generic ? firstCanvas.height * scale : cellSize.cardHeightPx;
+              context.drawImage(firstCanvas, (cellSize.cardWidthPx - width) / 2, (cellSize.cardHeightPx - height) / 2, width, height);
             }
           } finally {
-            firstBitmap.close();
+            firstCanvas.width = 0; firstCanvas.height = 0;
           }
 
           for (let i = 1; i < sheet.cards.length; i++) {
             const item = sheet.cards[i];
             if (generic && face === 'back' && !hasCardBacking(item.card)) continue;
             const cardFace = face === 'back' && hasCardBacking(item.card) ? 'back' : 'front';
-            const blob = await renderer.renderToBlob(item.card, cardFace);
-            const bitmap = await createImageBitmap(blob);
+            const faceCanvas = await renderer.renderToCanvas(item.card, cardFace);
             const column = item.sheetCardIndex % sheet.grid.columns;
             const row = Math.floor(item.sheetCardIndex / sheet.grid.columns);
             try {
-              if (!generic) assertTabletopSimulatorRenderedFaceAspect(cellSize, bitmap, item.sourceIndex, face);
-              const scale = generic ? Math.min(cellSize.cardWidthPx / bitmap.width, cellSize.cardHeightPx / bitmap.height) : 1;
-              const width = generic ? bitmap.width * scale : cellSize.cardWidthPx, height = generic ? bitmap.height * scale : cellSize.cardHeightPx;
+              if (!generic) assertTabletopSimulatorRenderedFaceAspect(cellSize, faceCanvas, item.sourceIndex, face);
+              const scale = generic ? Math.min(cellSize.cardWidthPx / faceCanvas.width, cellSize.cardHeightPx / faceCanvas.height) : 1;
+              const width = generic ? faceCanvas.width * scale : cellSize.cardWidthPx, height = generic ? faceCanvas.height * scale : cellSize.cardHeightPx;
               context.drawImage(
-                bitmap,
+                faceCanvas,
                 column * cellSize.cardWidthPx + (cellSize.cardWidthPx - width) / 2,
                 row * cellSize.cardHeightPx + (cellSize.cardHeightPx - height) / 2,
                 width,
                 height
               );
             } finally {
-              bitmap.close();
+              faceCanvas.width = 0; faceCanvas.height = 0;
             }
           }
 
@@ -435,6 +434,8 @@ export function useCardZipExportActions({
           setZipProgress({ done: completed, total: totalRenderJobs }); activity?.progress(completed, totalRenderJobs);
           return cellSize;
         } finally {
+          firstCanvas.width = 0;
+          firstCanvas.height = 0;
           sheetCanvas.width = 0;
           sheetCanvas.height = 0;
         }
