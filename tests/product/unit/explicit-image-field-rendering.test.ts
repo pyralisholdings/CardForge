@@ -91,6 +91,12 @@ describe('explicit image field rendering contracts', () => {
     expect(artwork && resolveFreeformImageUrl(artwork, card.data)).toBe(fallbackArtwork);
   });
 
+  it('retains legacy Template artwork for an existing empty image value', () => {
+    const card = displayCard({ artwork: '' });
+    const artwork = getCardFaceCanvas(card, 'front')?.elements.find((element) => element.id === 'artwork');
+    expect(artwork && resolveFreeformImageUrl(artwork, card.data)).toBe(fallbackArtwork);
+  });
+
   it('uses the explicit contract key for image crop and placement overrides even when the fallback image is fixed', () => {
     const data: CardData = {
       artwork: cardArtwork,
