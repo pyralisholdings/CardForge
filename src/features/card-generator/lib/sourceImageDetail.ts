@@ -14,13 +14,19 @@ export const transformedImageDimensions = (width: number, height: number, matrix
 });
 
 /** Uses source pixels at their actual placed size, including object-fit crop. */
-export const measureSourceImageDetail = ({ scope, naturalWidth, naturalHeight, boxWidthMm, boxHeightMm, objectFit }: {
+export const measureSourceImageDetail = ({ scope, naturalWidth, naturalHeight, boxWidthMm, boxHeightMm, objectFit, intrinsicWidthMm, intrinsicHeightMm }: {
   scope: string; naturalWidth: number; naturalHeight: number; boxWidthMm: number; boxHeightMm: number; objectFit: string;
+  intrinsicWidthMm?: number; intrinsicHeightMm?: number;
 }): SourceImageDetail | null => {
   if (![naturalWidth, naturalHeight, boxWidthMm, boxHeightMm].every((value) => Number.isFinite(value) && value > 0)) return null;
   let placedWidthMm = boxWidthMm;
   let placedHeightMm = boxHeightMm;
-  if (objectFit === 'cover' || objectFit === 'contain' || objectFit === 'scale-down') {
+  if (objectFit === 'none') {
+    if (intrinsicWidthMm === undefined || intrinsicHeightMm === undefined
+      || ![intrinsicWidthMm, intrinsicHeightMm].every((value) => Number.isFinite(value) && value > 0)) return null;
+    placedWidthMm = intrinsicWidthMm;
+    placedHeightMm = intrinsicHeightMm;
+  } else if (objectFit === 'cover' || objectFit === 'contain' || objectFit === 'scale-down') {
     const scale = objectFit === 'cover'
       ? Math.max(boxWidthMm / naturalWidth, boxHeightMm / naturalHeight)
       : Math.min(boxWidthMm / naturalWidth, boxHeightMm / naturalHeight);

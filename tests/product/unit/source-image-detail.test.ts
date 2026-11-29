@@ -31,6 +31,13 @@ describe('Source detail at placed size', () => {
       boxWidthMm: 2, boxHeightMm: 2, objectFit: 'contain' });
     expect(icon!.effectivePpi).toBeGreaterThan(800);
   });
+  it('measures intrinsic-size images independently of their clipping box', () => {
+    const detail = measureSourceImageDetail({ scope: 'artwork', naturalWidth: 64, naturalHeight: 64,
+      boxWidthMm: 3, boxHeightMm: 3, objectFit: 'none', intrinsicWidthMm: 6.4, intrinsicHeightMm: 6.4 });
+    expect(detail!.effectivePpi).toBeCloseTo(64 / 6.4 * 25.4);
+    expect(measureSourceImageDetail({ scope: 'unknown-size', naturalWidth: 64, naturalHeight: 64,
+      boxWidthMm: 3, boxHeightMm: 3, objectFit: 'none' })).toBeNull();
+  });
   it('does not fabricate detail for unloaded or unplaced images', () => {
     expect(measureSourceImageDetail({ scope: 'missing', naturalWidth: 0, naturalHeight: 0,
       boxWidthMm: 10, boxHeightMm: 10, objectFit: 'cover' })).toBeNull();
