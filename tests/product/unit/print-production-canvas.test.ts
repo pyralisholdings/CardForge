@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CardPreview } from '@/features/card-rendering/components/CardPreview';
 vi.mock('@/features/card-rendering/client', () => ({ CardPreview: () => null, DEFAULT_RICH_TEXT_HIGHLIGHT_COLOR: '#fff' }));
 import { clampProductionBackgroundRasterRounding, extendCardTrimCanvasToProductionBleed } from '@/features/card-generator/lib/cardPreviewExport';
-import { compositeWhiteRgb } from '@/features/card-generator/lib/pressPdfCandidate';
 
 const card = { uniqueId: 'print-proof', data: {}, template: { id: 'template', name: 'Template', aspectRatio: '63:88' } } as DisplayCard;
 afterEach(() => vi.unstubAllGlobals());
@@ -93,7 +92,6 @@ describe('rectangular production background and clamped bleed', () => {
     extendCardTrimCanvasToProductionBleed(card, 'front', pixelCanvas(trim), pixelCanvas(background), pixelCanvas(mask));
     const result: Uint8ClampedArray = putImageData.mock.calls[0][0].data;
     expect([...result.slice(interior, interior + 4)]).toEqual([0, 0, 0, 128]);
-    expect([...compositeWhiteRgb(result.slice(interior, interior + 4))]).toEqual([127, 127, 127]);
     expect([...result.slice(partial, partial + 4)]).toEqual([120, 70, 40, 128]);
     expect([...result.slice(opaqueBorder, opaqueBorder + 4)]).toEqual([10, 20, 30, 255]);
     expect([...result.slice(missingCorner, missingCorner + 4)]).toEqual([244, 226, 187, 255]);

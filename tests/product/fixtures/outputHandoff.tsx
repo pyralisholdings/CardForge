@@ -4,10 +4,14 @@ import { createRoot } from 'react-dom/client';
 import { useStudioDocumentHandoff } from '@/features/studio-documents/hooks/useStudioDocumentHandoff';
 import type { OutputIntent } from '@/features/studio-documents/outputIntent';
 import { useProjectStore, selectAllGeneratedDisplayCards } from '@/features/project/client/workspace';
-import { SaveAsPdfButton } from '@/features/card-generator/components/SaveAsPdfButton';
+import { NativePrintButton } from '@/features/card-generator/components/NativePrintButton';
+import { resolveAccountEntitlement } from '@/features/account/lib/accountEntitlement';
+import { createProjectPersistenceScope, setProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { Toaster } from '@/components/ui/toaster';
 import { createProjectScaleFixture } from '../../fixtures/projectScale';
 
+(window as unknown as { outputEntitlement: unknown }).outputEntitlement = resolveAccountEntitlement({ authConfigured: true, isSignedIn: true, accountUserId: 'synthetic', privateMetadata: { cardforgeAccess: 'paid' } });
+setProjectPersistenceScope(createProjectPersistenceScope({ authConfigured: true, accountUserId: 'synthetic' }));
 const doc = createProjectScaleFixture(100);
 doc.storedCards = doc.storedCards.slice(0, 2);
 doc.userTemplates[0].freeformCanvas!.elements = [{ id: 'label', name: 'Label', type: 'text', x: 20, y: 30, width: 500, height: 80, zIndex: 1, content: 'Synthetic {{cardName}}', fontSizePx: 30, textColor: '#000000' }];
@@ -40,6 +44,6 @@ function App() {
  const active = !!intent && reference === new URLSearchParams(navigationKey).get('outputRef');
  const selected = active && intent ? intent.cardIds.flatMap((id) => cards.filter((card) => card.uniqueId === id)) : [];
  const state = useProjectStore.getState();
- return <><p data-testid="settings">{[state.activeCardSet?.id, state.selectedPaperSize.name, state.pdfMarginMm, state.pdfCardSpacingMm, state.pdfIncludeCutLines, state.pdfDuplexLayout, state.exportMode, state.exportDpi].join('|')}</p><p data-testid="message">{message}</p><p data-testid="selected">{selected.map((card) => card.uniqueId).join(',')}</p>{active && intent && reference && <SaveAsPdfButton beforeExport={() => verifyPreparedOutput(intent, reference, snapshot.current, true)} generatedDisplayCards={selected} selectedPaperSize={{ name: 'A4', widthMm: 210, heightMm: 297 }} pdfMarginMm={intent.marginMm} pdfCardSpacingMm={intent.spacingMm} pdfIncludeCutLines={intent.cutLines} pdfDuplexLayout={intent.duplex} exportMode={intent.mode} exportDpi={intent.quality} richTextHighlightColor="#fbbf24" canExportClean /> }<Toaster /></>;
+ return <><p data-testid="settings">{[state.activeCardSet?.id, state.selectedPaperSize.name, state.pdfMarginMm, state.pdfCardSpacingMm, state.pdfIncludeCutLines, state.pdfDuplexLayout, state.exportMode, state.exportDpi].join('|')}</p><p data-testid="message">{message}</p><p data-testid="selected">{selected.map((card) => card.uniqueId).join(',')}</p>{active && intent && reference && <NativePrintButton beforeExport={() => verifyPreparedOutput(intent, reference, snapshot.current, true)} cards={selected} paper={{ name: 'A4', widthMm: 210, heightMm: 297 }} margin={intent.marginMm} spacing={intent.spacingMm} cutLines={intent.cutLines} duplex={intent.duplex} highlightColor="#fbbf24" canExportClean disabled={false} /> }<Toaster /></>;
 }
 createRoot(document.body.appendChild(document.createElement('div'))).render(<App />);
