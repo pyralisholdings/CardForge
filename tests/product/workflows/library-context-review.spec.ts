@@ -850,6 +850,16 @@ test('@golden Contributor Campaigns shares the native Library search and clear w
   expect(evidence.errors).toEqual([]); expect(evidence.mutations).toEqual([]);
 });
 
+test('Marketing-only Contributor sees a draft and review submission without Owner controls', async ({ page }) => {
+  const evidence = await mount(page, '?campaignActual=1&campaignContributor=1&campaignComposer=1');
+  await page.getByRole('navigation', { name: 'Library scopes' }).getByRole('button', { name: /Campaigns/ }).click();
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Strategy', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Distribution', exact: true })).toHaveCount(0);
+  expect(evidence.errors).toEqual([]); expect(evidence.mutations).toEqual([]);
+});
+
 for (const design of [false, true]) test(`@golden Library native fresh Set creation retains return scope (design=${design})`, async ({ page }) => {
   const evidence = await mount(page, '?campaignActual=1');
   await page.getByRole('navigation', { name: 'Library scopes' }).getByRole('button', { name: /Campaigns/ }).click();
