@@ -19,6 +19,7 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
   const [attempt, setAttempt] = useState<PipelineCorrectionAttempt | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -37,7 +38,7 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
   if (!base && !attempt && !error) return null;
   const otherAttempt = Boolean(base && attempt && attempt.parentSubmissionId !== base.parentSubmissionId);
   const run = async () => {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setNotice('');
     try {
       await withCorrectionAttemptLock(contributorId, async () => {
         let saved = await readCorrectionAttempt(contributorId);
@@ -78,8 +79,11 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
           const created = await call({ action: 'create', attemptId: saved.attemptId });
           if (created.submissionId !== saved.attemptId) throw new Error('The exact correction draft receipt could not be verified.');
         }
-        await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null);
-        await onCreated();
+        try { await removeCorrectionAttempt(contributorId); }
+        catch { setError('The correction draft was created, but its saved recovery record remains. Check the same attempt again before starting another.'); return; }
+        setAttempt(null); setFile(null);
+        setNotice('The correction draft was created.');
+        try { await onCreated(); } catch { setError('The correction draft was created, but the view could not refresh. Reopen your Pipeline work; do not create it again.'); }
       });
     } catch (err) { setError(err instanceof Error ? err.message : 'The correction outcome could not be confirmed.'); }
     finally { setBusy(false); }
@@ -114,5 +118,6 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
     <button type="button" disabled={!ready || busy || otherAttempt || Boolean(error && !attempt && !base)} onClick={() => void run()}>{busy ? 'Checking correction…' : attempt ? 'Continue correction' : 'Create correction draft'}</button>
     {attempt && !otherAttempt ? <button type="button" disabled={busy} onClick={() => void discard()}>Discard unfinished upload</button> : null}
     {error ? <p role="alert">{error}</p> : null}
+    {notice ? <p role="status">{notice}</p> : null}
   </section>;
 }

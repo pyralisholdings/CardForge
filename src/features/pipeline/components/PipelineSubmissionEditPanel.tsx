@@ -76,8 +76,13 @@ export function PipelineSubmissionEditPanel({
           rejected = response.status >= 400 && response.status < 500;
           throw new Error(await readApiErrorMessage(response, 'The exact submission outcome could not be confirmed.'));
         }
-        await onUpdated();
-        toast({ title: 'Correction submitted', description: 'The exact revision is ready for review.' });
+        try {
+          await onUpdated();
+          const warnings = Array.isArray(result.warnings) ? result.warnings.filter((value: unknown): value is string => typeof value === 'string') : [];
+          toast({ title: 'Correction submitted', description: warnings.join(' ') || 'The exact revision is ready for review.', variant: warnings.length ? 'destructive' : 'default' });
+        } catch {
+          toast({ title: 'Correction submitted', description: 'The exact revision was submitted, but the view did not refresh. Reopen it before another action.', variant: 'destructive' });
+        }
         return;
       }
       const response = await fetch(`/api/pipeline/${submission.id}`, {

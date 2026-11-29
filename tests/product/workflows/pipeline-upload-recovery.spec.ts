@@ -129,7 +129,7 @@ for (const missing of ['locks', 'indexedDB'] as const) test(`explains unavailabl
   expect(plans).toBe(0);
 });
 
-test('recovers a media correction after its draft response is lost', async ({ page }) => {
+for (const refreshFailure of [false, true]) test(`recovers a media correction after its draft response is lost with refresh failure ${refreshFailure}`, async ({ page }) => {
   let attemptId = ''; let uploads = 0; let creates = 0; let owned = false;
   await page.route('**/*', async route => {
     const request = route.request(); const url = new URL(request.url());
@@ -149,7 +149,7 @@ test('recovers a media correction after its draft response is lost', async ({ pa
     return route.abort();
   });
   const boot = async (recovery = false) => {
-    await page.goto(`http://localhost:9002/__upload-recovery?correction=1${recovery ? '&recovery=1' : ''}`);
+    await page.goto(`http://localhost:9002/__upload-recovery?correction=1${recovery ? '&recovery=1' : ''}${refreshFailure ? '&refreshFailure=1' : ''}`);
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
   };
   await boot();
@@ -163,7 +163,8 @@ test('recovers a media correction after its draft response is lost', async ({ pa
   expect(JSON.stringify(saved)).not.toContain('__private-correction-upload');
   await boot(true);
   await page.getByRole('button', { name: 'Continue correction' }).click();
-  await expect(page.locator('body')).toHaveAttribute('data-correction-created', 'yes');
+  if (refreshFailure) await expect(page.getByRole('alert')).toContainText('correction draft was created, but the view could not refresh');
+  else await expect(page.locator('body')).toHaveAttribute('data-correction-created', 'yes');
   expect(uploads).toBe(1); expect(creates).toBe(1);
 });
 

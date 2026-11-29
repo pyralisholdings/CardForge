@@ -150,8 +150,10 @@ export async function submitContributorMediaCorrectionDraft(actorUserId: string,
     p_actor: viewer.userId, p_submission_id: parsed.data.submissionId,
   });
   if (result !== parsed.data.submissionId) throw new PipelineStoreError('The exact submission receipt could not be confirmed.', 503);
-  revalidateCardForgeCatalog();
-  return { submissionId: result, submitted: true };
+  const warnings: string[] = [];
+  try { if (!revalidateCardForgeCatalog()) warnings.push('Catalog refresh is incomplete.'); }
+  catch { warnings.push('Catalog refresh is incomplete.'); }
+  return { submissionId: result, submitted: true, warnings };
 }
 export async function getContributorReviewFeedback(actorUserId: string, input: unknown) {
   const parsed = contributorDraftExactInput.safeParse(input); if (!parsed.success) throw invalid();
