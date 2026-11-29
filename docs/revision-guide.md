@@ -16,6 +16,8 @@ The original observations were inspected at baseline `322e921c7a9273731424a2c237
 
 ## Lifecycle index
 
+For a UI walkthrough grouped by page, panel, and role, see the [screen and interaction checklist](#screen-and-interaction-checklist).
+
 Use this as a route to the owner and its evidence, not another release checklist. [Architecture](architecture.md) describes revision-local ownership and invariants; the [Drive roadmap](https://drive.google.com/file/d/149L5wVHbkQDKDF5Ysb8X3AfrKXHiWCFe/view) owns cross-version product intent; [#409](https://github.com/pyralisxc/CardForge/issues/409) owns launch closeout and links the remaining work. A linked receipt proves only its stated revision, account, action and boundary. Recheck the current source, provider and issue before asserting that a whole journey is complete.
 
 | Journey | Existing owner and commitment | Evidence and remaining boundary |
@@ -29,7 +31,7 @@ Use this as a route to the owner and its evidence, not another release checklist
 | Creator: save and reconnect | [Drive transfer](../src/features/project/client/googleDriveProjectTransfer.ts), [Drive working session](../src/features/project/client/googleDriveWorkingSession.ts), [folder adapter](../src/features/project/client/localProjectFolder.ts) and [workspace persistence](../src/features/project/persistence) own distinct copies and receipts. A local-save indicator is not a provider-write receipt. | [#778](https://github.com/pyralisxc/CardForge/pull/778) covers local baseline verification with isolated provider tests; [#281](https://github.com/pyralisxc/CardForge/issues/281) retains the independent-writer Drive overlap. [#674](https://github.com/pyralisxc/CardForge/issues/674) retains real-folder permission and Android acceptance. |
 | Creator: portable Set and Studio | [Download Set](../src/features/project/hooks/useProjectFileActions.ts) captures one Set; [package codec](../src/features/project/lib/projectPackageCodec.ts) and [workspace application](../src/features/project/client/projectWorkspaceDocument.ts) own file validation and import. [Studio handoff](../src/features/studio-documents/hooks/useStudioDocumentHandoff.ts) is a separate private-document boundary. | [Creator desktop receipt](https://github.com/pyralisxc/CardForge/issues/409#issuecomment-7224347601) records two actual downloads and independent imports on `05c79045`: the edited Set retained its field and new identities, and an illustrated duplex copy retained four cards, two Templates and four assets through reload with its source still present. This was a populated desktop browser, not a fresh profile or phone. An earlier reported guest round trip on `90925610` preserved a disposable 52-card Set, its Template and two embedded WebP frame/Template assets across download/import/re-export; it did not independently test card-art slots. [#408 artwork receipt](https://github.com/pyralisxc/CardForge/issues/408#issuecomment-7168929572) and [linked-Template return](https://github.com/pyralisxc/CardForge/issues/408#issuecomment-7169320584) bound PNG/GIF/SVG and SVG return-trip claims. [#408](https://github.com/pyralisxc/CardForge/issues/408) remains the Studio release owner. |
 | Creator: remove and recover | [Set Trash lifecycle](../src/features/storage-management/lib/setTrashLifecycle.ts) dispatches the explicitly selected device or Drive copy; [Desk membership](../src/features/desk/hooks/useDeskMembership.ts) owns placement, and card removal has its own recovery. Remove from Desk does not delete the saved work. | [Creator desktop receipt](https://github.com/pyralisxc/CardForge/issues/409#issuecomment-7224347601) records Remove from Desk and Add back without deletion on `05c79045`; [#757](https://github.com/pyralisxc/CardForge/pull/757#issuecomment-7196220852) records isolated device Trash/reload checks from both surfaces; it does not prove a live Drive Trash. Follow [#281](https://github.com/pyralisxc/CardForge/issues/281) for provider continuity. |
-| Creator: Output | [Output actions](../src/features/card-generator/hooks/useCardZipExportActions.ts), [PDF delivery](../src/features/card-generator/components/SaveAsPdfButton.tsx) and their validation owners distinguish rendered output from editable Set packages. | **Implemented:** [#806](https://github.com/pyralisxc/CardForge/pull/806) uses the shared browser-save owner before Output; [#798](https://github.com/pyralisxc/CardForge/pull/798) sends a saved Pipeline Template through normal Output via an independent test Set. **Proven:** [#756](https://github.com/pyralisxc/CardForge/pull/756) records bounded signed-in entry on `12b29145`; #806 and #798 report isolated Chromium journeys, not hosted provider or all-surface acceptance. Pyralis owns his PDF/1,000-card verification; [#406](https://github.com/pyralisxc/CardForge/issues/406) retains the controlled 1,000-card duplex ZIP and physical/professional print boundaries. |
+| Creator: Output | [Output actions](../src/features/card-generator/hooks/useCardZipExportActions.ts), [browser print](../src/features/card-generator/components/NativePrintButton.tsx) and their validation owners distinguish rendered output from editable Set packages. | **Implemented:** [#806](https://github.com/pyralisxc/CardForge/pull/806) uses the shared browser-save owner before Output; [#798](https://github.com/pyralisxc/CardForge/pull/798) sends a saved Pipeline Template through normal Output via an independent test Set. **Proven:** [#756](https://github.com/pyralisxc/CardForge/pull/756) records bounded signed-in entry on `12b29145`; #806 and #798 report isolated Chromium journeys, not hosted provider or all-surface acceptance. Pyralis owns his PDF/1,000-card verification; [#406](https://github.com/pyralisxc/CardForge/issues/406) retains the historical output evidence and physical/professional print boundaries. |
 | Contributor | [Submission panel](../src/features/pipeline/components/PipelineSubmissionPanel.tsx), [upload owner](../src/features/pipeline/lib/pipelineUploadSubmission.ts), [revision recovery](../src/features/pipeline/server/revisionRecovery.ts) and Pipeline's scoped commands own submission, exact review, history and votes separately from publication. | [#772 receipt](https://github.com/pyralisxc/CardForge/pull/772#issuecomment-7204745585) proves its stated Preview/schema boundary, not signed-in Contributor acceptance; [#777 receipt](https://github.com/pyralisxc/CardForge/pull/777#issuecomment-7205323763) bounds vote rollout. [#800 retest](https://github.com/pyralisxc/CardForge/issues/407#issuecomment-7243835444) reports a signed-in non-Owner Contributor opening the exact active revision without entering Trash. It does not prove submission → review → feedback → revision/resubmission, a live vote, or publication. Follow [#371](https://github.com/pyralisxc/CardForge/issues/371) and [#407](https://github.com/pyralisxc/CardForge/issues/407) for those role-specific journeys. |
 | Owner | [browser Owner access](../src/features/owner/lib/serverOwnerAccess.ts), [Owner MCP access](../src/features/owner/server/mcpOwnerAccess.ts), [Pipeline decisions](../src/features/owner/server/ownerPipelineDecisionCommands.ts), [website revisions](../src/app/api/owner/website-revisions/route.ts) and [website release store](../src/features/roadmap/server/websiteReleaseStore.ts) own distinct authorization and publication operations. | [#407](https://github.com/pyralisxc/CardForge/issues/407) and [#409](https://github.com/pyralisxc/CardForge/issues/409) retain Owner acceptance and release boundaries; a visible control does not prove a live permission or publication. |
 | Background and provider | [Workspace Updates](../src/features/project/components/WorkspaceUpdatesProvider.tsx) checks accessible published sources; [Drive working session](../src/features/project/client/googleDriveWorkingSession.ts) owns linked work checks. [Studio private assets](../src/features/studio-documents/client/studioDocumentAssetHydration.ts) and provider adapters retain their own bytes and acknowledgement rules. | [#681 private-asset receipt](https://github.com/pyralisxc/CardForge/issues/681#issuecomment-7150182326) proves the stated normal Staging handoff; lost acknowledgement remains separate. [#281](https://github.com/pyralisxc/CardForge/issues/281), [#400](https://github.com/pyralisxc/CardForge/issues/400), and [#394](https://github.com/pyralisxc/CardForge/issues/394) retain provider, capacity and verification follow-through. |
@@ -37,6 +39,107 @@ Use this as a route to the owner and its evidence, not another release checklist
 ### Website Updates and release closeout
 
 The native [Updates page](../src/app/updates/page.tsx) uses the [website release model](../src/features/roadmap/model/websiteRelease.ts) and [store](../src/features/roadmap/server/websiteReleaseStore.ts): Preview can display typed working notes, while released entries record a source SHA and approved candidate and have separate publication guards. These human-edited notes are not automatically synchronized with [#409](https://github.com/pyralisxc/CardForge/issues/409) or proof that an exact Preview is accepted. Reuse the existing working notes for a concise public-facing summary and link back to #409 for release obligations; [#598](https://github.com/pyralisxc/CardForge/issues/598) owns the website release lifecycle; do not maintain a second checklist here. Read the current native records and reconcile drift deliberately before release; never infer a published milestone from an unreleased draft.
+
+## Screen and interaction checklist
+
+Use this alongside the [lifecycle index](#lifecycle-index). The index follows work and names its source owners; this checklist follows what a person can see and use. It is a reusable walkthrough, not a running status log or a second roadmap. Leave the boxes unchecked in the repository. Record actual results in the relevant PR or issue, with the exact revision, account role, viewport or device, and real versus simulated provider evidence.
+
+The initial inventory comes from the homepage and guest Desk, Library, and Profile observed on hosted Preview at `1db49f9`, plus the matching source and lifecycle guide for deeper and role-gated paths. Source entries and proposed changes are not hosted acceptance. Check the deployed candidate before assuming publication configuration, provider screens, permission-gated controls, or later proposals are visible.
+
+### Public site
+
+- [ ] Shared header, mobile navigation, announcement when enabled, account/Desk entry, and footer.
+- [ ] Home: hero, interactive walkthrough (Open a Set, Design, Generate, Review the Set, Output), workflow steps, plan cards, founder, final action.
+- [ ] How it works/About: principles, present and future direction, contribution and beta.
+- [ ] Plans: Free, Creator, Designer and Business; expanded plan details and next actions.
+- [ ] Roadmap: milestones/release checklist, requests and voting, service-cost checkpoints.
+- [ ] Updates: releases, fixes and limits; Preview working notes only where enabled.
+- [ ] Contributor Program: overview, expectations, eligibility and enrollment entry.
+- [ ] Founder: story, current priorities, support options and what support funds.
+- [ ] Contact: support/business form, validation, submission receipt or delivery error.
+- [ ] Plugin Downloads and Accessibility.
+- [ ] Privacy, Terms, Creator Pass Terms, Supporter Terms, Refunds and Contributor Terms.
+- [ ] Owner-published additional pages for the active Edition; missing/unavailable page.
+
+### Shared workspace and Desk
+
+- [ ] Desk, Library and Profile navigation; top/bottom rails; contextual Actions and shortcuts; notifications and deep links.
+- [ ] Desktop inspector and phone sheet: opening, scrolling, closing and returning focus.
+- [ ] Desk overview: empty/populated/filtered states, Set stacks, search, source and Update filters, saved views, Add from Library.
+- [ ] Spatial interaction: pan, zoom, Fit Work/selection, grid/snap, minimap where shown, drag, stacking, selecting and bringing forward.
+- [ ] New Set chooser: blank, start with Design, open existing work, use a published starter.
+- [ ] Set view: empty/populated/filtered; Cards, Templates, Direction, Updates, Needs work and card search; return to the same Desk stack.
+- [ ] Context actions for one or several objects: Details, rename, duplicate, tag, move, remove from Desk, or Trash only where applicable.
+- [ ] Focused card: front/back, ordered navigation, selection, edit entry and back to the Set.
+
+### Focused Creator tools
+
+- [ ] Card Edit: inline fields and All fields, validation, Save & Done, unchanged Done, Cancel, return to the exact card.
+- [ ] Design: front/back where applicable, canvas/zoom/fit, selection, layers/groups and lock, element properties, text/variables, artwork/assets/styles/fonts and Library picker.
+- [ ] Design commitment: undo/redo, Template versus card scope, affected fields/cards, Save and unsaved-close behavior.
+- [ ] Generate: front/back Template choice, starter/paste/import, mapping, validation, preview, Add Cards and resulting Set.
+- [ ] Revise existing: exact targets, ambiguity, preview, apply and Undo.
+- [ ] Set Updates: exact comparison, Keep mine/Use update/Defer, explicit result and return.
+- [ ] Output: Set/selected cards and faces, preview, detail/layout options, applicable watermark and warnings.
+- [ ] Output routes currently represented: native Print or Save PDF, individual images/PNG ZIP, print PNGs, PNG spritesheets and Tabletop Simulator.
+- [ ] Output work states: preparing, cancel, retry, ready/download, failure and return. Browser print and a readable delivered file are checked separately from app progress.
+
+### Library and storage
+
+- [ ] Personal Library: collections, search, filters, saved views, gallery/list/expanded presentation.
+- [ ] Personal Set: direct Open versus Details; Cards/Templates, Direction and Updates, shared editing tools.
+- [ ] Personal Template/asset: preview, scope, source and reuse actions.
+- [ ] Pipeline catalog: browse/filter, exact item, preview and attribution, plan-appropriate access.
+- [ ] Resource picker: preview, use/apply or editable copy where supported, and return to the originating tool.
+- [ ] Published and Campaigns collections where role and availability allow.
+- [ ] Save status, browser-storage protection, Save & move and its named destination.
+- [ ] Locations & connections: browser storage, local folders, Google Drive and AI drafts/copies where available; connected, disconnected and unavailable states.
+- [ ] Open/import a saved .cardforge file: picker, preview, merge/replace where offered, and return to that exact Set. Download an editable Set and reopen independently of finished output.
+- [ ] Reconnect, save/update, copy and move: choose the exact destination, handle conflict or interruption and confirm where the Set ended up.
+- [ ] Remove from Desk, remove card with Undo and Trash/recover the exact stored copy: separate consequences with scope and partial outcomes visible.
+
+### Profile, Contributor and Owner
+
+- [ ] Account entry: sign-in/sign-up, verification/recovery where offered, sign-out, return and guest-work adoption or explicit recovery.
+- [ ] Profile overview and saving preferences; Storage & connections; Email & identity; Sign-in & security; Plan, billing & usage.
+- [ ] Access and provider screens: upgrade, checkout, success/cancel return, billing portal, assisted-work usage and unavailable states.
+- [ ] AI draft handoff: exact draft, open/apply in Studio, resume, expiry and recovery where offered.
+- [ ] Contributor: enrollment/access and permission messaging; eligible Set/Template/media submission and receipt.
+- [ ] Contributor: Pipeline item/specific revision, History, feedback, notification, review/vote, My Published, revise/resubmit and eligible Trash/restore.
+- [ ] Owner Profile: Overview, Growth & People, Governance; scoped access, plans/usage and applicable operational controls.
+- [ ] Owner Library → Pipeline: queue, exact review, publication decisions, program/routing, Content Health, eligible Trash/restore/hold/purge.
+- [ ] Authorized Library → Campaigns: content/media, review/approval, delivery status and results; provider sending only where enabled.
+- [ ] Owner website editing on public pages: contextual copy/media, navigation/announcement, pages and sections, Edition draft/preview, Save, Activate and public readback.
+- [ ] Roadmap editing where authorized: item content, dates/prices where supported, status and cost/checkpoints. Profile's summary is not an editing surface.
+- [ ] Owner legal/release controls where exposed; protected Owner entry and no-access state, not a fourth workspace tab.
+
+### Contextual action design
+
+These are interaction recommendations, not statements of what already ships. Give each surface one job. Show one primary action for the current task, then secondary actions where they apply. Share action meaning, permissions, target, outcome and recovery through the existing owner; do not force every surface into the same layout. Prefer a short verb with the object or destination when needed. Pair unfamiliar icons with labels; preserve accessible names and familiar accelerators.
+
+| Moment | Lead action and where it belongs | What the person should see next |
+| --- | --- | --- |
+| Arrive without work | Desk **New Set**; Library **Open Set** or use a starter. Show creation actions beside empty-state guidance, not in a second independent flow. | Work opens in the right context, or shows the missing input and how to recover. |
+| Browse and select | Desk places and arranges work; Library opens like a file picker. Use **Details** for inspection and an explicit selection mode for batch actions. Shared Actions lists relevant commands, including Desk-only spatial ones. | Exact item opens or the selection count and target are visible. Back restores filters, scroll and focus. |
+| Enter or edit work | **Edit card** changes fields; **Design Template** changes layout/field behavior; **Generate cards** adds cards; revision mode names existing targets. | The active Set/card/Template stays apparent. Commit, Cancel and Undo return to the same context. |
+| Save or organize copies | Show **Saved in browser** when true. Reuse **Save**, **Copy**, **Move** and **Delete** from Desk, Library and Locations where supported. Locations shows named contents and manages copies; Library/file opening should not change the default save folder. | Show the exact location and truthful outcome. Move retains the source until destination is confirmed. Delete targets named copies; multiple-copy selection belongs in one confirmation where supported. Reconnect the affected location, then resume. |
+| Deliver finished output | **Output** starts with one file-type choice, then compatible layout/detail options, then one action such as **Print or Save PDF** or **Download PNGs**. Keep advanced choices in context. | A single progress/cancel/retry path returns to the same Set with settings intact. Editable Set download stays separate. |
+| Sign in or upgrade | Profile or the gated action explains the missing access and links into the existing identity or billing flow. | Return to the original task; a provider redirect alone does not confirm access. |
+| Contribute or publish | **Submit revision** in authoring, **Review revision** in Pipeline, **Publish** only in the authorized decision context. Owner site editing and Roadmap editing stay with their public surfaces. | Name the exact revision, audience and outcome. A saved draft, recorded vote and live publication remain distinct. |
+
+### First ownership and retirement audit
+
+| Candidate | Keep, consolidate, or consider retiring | Proof before removing |
+| --- | --- | --- |
+| Desk/Library rails and Quick actions | [Shared shell](../src/features/app-shell/environment/components/EnvironmentShell.tsx) already takes contextual actions and separate spatial content. Consolidate rail behavior and action presentation there; do not flatten Desk camera/gesture commands into Library. | Check 320/390 px, enlarged text, both rails, keyboard traversal, touch, and return to the same object. Retire duplicate presentations only after parity. |
+| Library Set and details | Keep direct Open and a separate Details affordance. Reuse the existing focused editor; prioritize action and scope before secondary metadata. Do not remove identical-looking Templates by appearance: establish Set ownership and references first. | Open/edit/save, resume from both surfaces, and confirm card-content edits are distinguishable from Template changes. |
+| Locations and file opening | [Folder lifecycle](../src/features/project/client/localProjectFolder.ts) owns identity and permissions. Consider retiring repeated open/save entry paths that require promoting a folder or reselecting the same object; keep move/delete in Locations and reuse the actual action owners. | A stays the default while a Set from B opens; read-only B can open but cannot write; reconnect returns to that exact folder. Prove save/reopen and partial multi-copy outcomes with the appropriate real provider. |
+| Output | [Current Output panel](../src/features/card-generator/components/ExportControlsPanel.tsx) exposes separate format sections. Consolidate presentation into the file-type flow. The old standalone PDF/press writer retirement is tracked in [#832](https://github.com/pyralisxc/CardForge/pull/832); do not remove native print or shared page/duplex geometry and PNG checks. | Inspect delivered files, actual PDF printing, cancel/retry and the illustrated Arcane 1,000-card front/back benchmark when the output path changes. |
+| Public social placeholders | The observed header/footer have focusable “coming soon” buttons that do not open a destination. Consider replacing with quiet text or omitting until real, without removing actual navigation. | No lost destination, no dead tab stop, keyboard and mobile navigation still work. |
+| Resize handles, minimap and other input alternatives | A pointer-only affordance with a button role is not useful keyboard coverage. Consolidate on a proven accessible control if one supplies the same function; retain a usable alternative to dragging and any distinct keyboard/screen-reader path. Keep skip links, focus visibility/recovery and reduced-motion behavior. | With keyboard, touch/single-pointer and a representative screen reader, complete the same action with the same scope, labels, feedback and recovery. Check visible-label/accessible-name alignment. If the replacement lacks parity, keep and fix the original or supply the missing path first. |
+| Owner entry points | Maintain native Owner controls as intentional functionality. Prefer contextual editing and protected Profile/Library groups; review legacy ingress only if navigation, role access and deep links are covered. | Test as authorized and unauthorized users; confirm draft, activation and live readback. Do not remove a working Owner editing path just because it is gated. |
+
+**Maintenance:** Update checklist rows when a surface is added, moved, or removed. Link to the existing lifecycle or owner instead of copying its policy. Record concrete consolidation work in its existing issue/PR; do not keep a second backlog here. Only retire a surface when the remaining path covers the same user job, role, scope, supported input methods and recovery, or when the product explicitly decides to drop the job. Walk ordinary use plus one realistic interruption at the affected boundaries; prioritize the complete journey over individual button tests.
 
 ## Planning differences that affect the foundation milestone
 
@@ -139,10 +242,10 @@ Test definitions for navigation, editor handoff, import durability and output in
 Editable package download is not rendered output. Within rendered output, the exact action owns its validation gate:
 
 - **Ordinary PNG ZIP:** the [ZIP actions](../src/features/card-generator/hooks/useCardZipExportActions.ts) use their ordinary rendering/delivery path, not the production bundle's full readiness gate.
-- **Press candidate and production PNG:** those same actions explicitly refuse export when the [production preflight](../src/features/card-generator/lib/printProductionPreflight.ts) reports `productionPrepared: false`.
-- **PDF:** [PDF delivery](../src/features/card-generator/components/SaveAsPdfButton.tsx) blocks on critical [export-quality validation](../src/features/card-generator/lib/printValidation.ts) issues. Physical-output PDF computes full preflight later for reporting and source-detail warnings; it does not use that report's readiness boolean as the same universal blocking gate.
+- **Print PNG:** the [production preflight](../src/features/card-generator/lib/printProductionPreflight.ts) blocks an unprepared export and reports measured source-artwork detail.
+- **PDF:** [browser print](../src/features/card-generator/components/NativePrintButton.tsx) prepares the shared card preview and physical sheet or card-page layout, then hands it to the browser print dialog. It does not receive the saved PDF or certify printer-specific output. The professional print history and future supplier-specific boundary remain in [#406](https://github.com/pyralisxc/CardForge/issues/406).
 
-Output density does not restore missing source-image detail. Production-prepared RGB/converted output is not independent press certification or certified PDF/X. See the [preflight test definitions](../tests/product/unit/print-production-preflight.test.ts) for those distinctions; they were not executed in this documentation pass. Neither handler inspection nor a browser download establishes correct output bytes, duplex placement, actual printing or supplier acceptance.
+Output density does not restore missing source-image detail. Production-prepared PNG is not independent press certification or certified PDF/X. See the [preflight test definitions](../tests/product/unit/print-production-preflight.test.ts) for those distinctions; they were not executed in this documentation pass. Neither handler inspection nor a browser download establishes correct output bytes, duplex placement, actual printing or supplier acceptance.
 
 ## Journey: duplicate, save, export, and reopen work
 

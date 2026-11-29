@@ -1,9 +1,26 @@
 import { buildSync } from 'esbuild';
 import { expect, test } from '@playwright/test';
-import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
+
+async function chooseOutputFile(page: import('@playwright/test').Page, name: 'PNG' | 'PDF' | 'JPEG') {
+  const control = page.getByRole('combobox', { name: 'File type', exact: true });
+  if ((await control.textContent())?.trim() !== name) {
+    await control.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  }
+}
+async function choosePngLayout(page: import('@playwright/test').Page, name: 'Individual images' | 'Print images with bleed' | 'Spritesheets' | 'Tabletop Simulator') {
+  await chooseOutputFile(page, 'PNG');
+  const control = page.getByRole('combobox', { name: 'Layout', exact: true });
+  if ((await control.textContent())?.trim() !== name) {
+    await control.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  }
+}
+
 const bundle = buildSync({ entryPoints: ['tests/product/fixtures/outputHandoff.tsx'], bundle: true, platform: 'browser', format: 'iife', write: false, outfile: '/tmp/cardforge-output-handoff-fixture.js', define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' } }).outputFiles.find((file) => file.path.endsWith('.js'))!.text;
 const workbenchBundle = buildSync({ entryPoints: ['tests/product/fixtures/outputHandoffWorkbench.tsx'], bundle: true, platform: 'browser', format: 'iife', write: false, outfile: '/tmp/cardforge-output-workbench-fixture.js', define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' } }).outputFiles.find((file) => file.path.endsWith('.js'))!.text;
 const id = 'a2393740-a748-42cc-a942-1aa7c16641db';
@@ -16,6 +33,7 @@ async function mount(page: import('@playwright/test').Page, accept: boolean, hol
  await page.route('**/*', async (route) => {
   const url = new URL(route.request().url());
   if (url.pathname === '/proof') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body></body></html>' });
+  if (url.pathname === '/api/account/entitlement') return route.fulfill({ json: await page.evaluate(() => (window as unknown as { outputEntitlement: unknown }).outputEntitlement) });
   if (url.pathname === '/__synthetic-asset') return route.fulfill({ status: 200, contentType: 'image/webp', body: Buffer.from([1, 2, 4]) });
   if (url.pathname === `/api/studio-documents/${id}/installation`) return rejectAck ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fulfill({ json: { ok: true, lastInstalledRevision: 2 } });
   if (url.pathname === `/api/studio-documents/${id}`) { requests++; if (hold) await gate; if (staleAfter && requests > staleAfter) return route.fulfill({ status: 409, json: { error: 'stale' } }); if (malformedAfter && requests > malformedAfter) return route.fulfill({ status: 200, contentType: 'text/html', body: '<html>sign in</html>' }); const doc = await page.evaluate(() => (window as unknown as { outputDocument: unknown }).outputDocument); return route.fulfill({ json: { document: { id: initialFault === 'wrong-id' ? '20000000-0000-4000-8000-000000000002' : id, revision: 2, creationSource: initialFault === 'source' ? 'unknown' : source, document: doc }, assets: assetProof ? [{ id: createHash('sha256').update(Buffer.from([1, 2, 3])).digest('hex'), kind: 'image', mimeType: 'image/webp', size: 3, signedUrl: 'http://localhost/__synthetic-asset' }] : [], watermark: initialFault === 'watermark' ? { required: false } : { required: false, canExportClean: true }, outputIntent: { ...intent, layout: 'sheet' } } }); }
@@ -23,16 +41,17 @@ async function mount(page: import('@playwright/test').Page, accept: boolean, hol
   return route.abort();
  });
  const params = new URLSearchParams({ document: id, outputRef: '10000000-0000-4000-8000-000000000001' }); if (revision !== null) params.set('revision', revision); if (assetProof) params.set('assetProof', createHash('sha256').update(Buffer.from([1, 2, 3])).digest('hex')); if (seedLocal) params.set('seedLocal', '1');
- await page.goto(`http://localhost/proof?${params}`); await page.addScriptTag({ content: bundle });
+ await page.goto(`http://localhost/proof?${params}`); await page.evaluate(() => { window.print = () => { (window as unknown as { printRequests: number }).printRequests = 1; }; }); await page.addScriptTag({ content: bundle });
  return { requests: () => requests, release };
 }
 test('explicit confirmation imports ordered exact source and does not request a PDF until clicked', async ({ page }) => {
  let downloads = 0; page.on('download', () => downloads++); const state = await mount(page, true);
   await expect(page.getByTestId('selected')).toHaveText('scale-card-2,scale-card-1'); await expect(page.getByTestId('settings')).toHaveText('scale-set-100|A4 (210×297 mm)|7|2|false|same-page|virtual|150'); expect(state.requests()).toBe(1); expect(downloads).toBe(0);
- const download = page.waitForEvent('download'); await page.getByRole('button', { name: /PDF/i }).click(); const file = await download;
- const bytes = await readFile((await file.path())!); const pdf = await PDFDocument.load(bytes); expect(pdf.getPageCount()).toBe(1); expect(pdf.getPage(0).getWidth()).toBeCloseTo(210 * 72 / 25.4, 1); expect(pdf.getPage(0).getHeight()).toBeCloseTo(297 * 72 / 25.4, 1);
- const faces = pdf.context.enumerateIndirectObjects().filter(([, value]) => value instanceof PDFRawStream && String(value.dict.get(PDFName.of('Subtype'))) === '/Image' && value.dict.has(PDFName.of('SMask')));
- expect(faces).toHaveLength(3); for (const [, value] of faces) { const image = value as PDFRawStream; expect(String(image.dict.get(PDFName.of('Width')))).toBe('744'); expect(String(image.dict.get(PDFName.of('Height')))).toBe('1040'); }
+ await page.getByRole('button', { name: /PDF/i }).click();
+
+ await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
+ const pdf = await PDFDocument.load(await page.pdf({ printBackground: true, preferCSSPageSize: true })); expect(pdf.getPageCount()).toBe(1); expect(Math.abs(pdf.getPage(0).getWidth() - 210 * 72 / 25.4)).toBeLessThan(0.5); expect(Math.abs(pdf.getPage(0).getHeight() - 297 * 72 / 25.4)).toBeLessThan(0.5);
+ expect(downloads).toBe(0);
  expect(state.requests()).toBe(3);
 });
 test('@golden @preview cancel leaves workspace untouched and concurrent local work aborts import', async ({ page }) => {
@@ -130,14 +149,14 @@ test('@golden actual Workbench applies exact selection and settings before the e
  await page.goto(`http://localhost/proof?${params}`); await page.addScriptTag({ content: workbenchBundle });
  await page.evaluate(() => { window.print = () => { (window as unknown as { printRequests: number }).printRequests = 1; }; });
  await expect(page.getByText('Prepared selection: 2 cards, in the requested order.')).toBeVisible();
- expect(downloads).toBe(0); await expect(page.getByLabel(/Margins/)).toHaveValue('7'); await expect(page.getByLabel(/Card spacing/)).toHaveValue('2');
+ expect(downloads).toBe(0); await page.getByText('Paper and duplex settings', { exact: true }).click(); await expect(page.getByLabel(/Margins/)).toHaveValue('7'); await expect(page.getByLabel(/Card spacing/)).toHaveValue('2');
  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
  await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
  const pdf = await PDFDocument.load(await page.pdf({ printBackground: true, preferCSSPageSize: true })); expect(pdf.getPageCount()).toBe(1); expect(pdf.getPage(0).getWidth()).toBeCloseTo(210 * 72 / 25.4, 0);
- const zipDownload = page.waitForEvent('download'); await page.getByRole('button', { name: /Download PNG set/ }).click();
+ const zipDownload = page.waitForEvent('download'); await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /Download PNG set/ }).click();
  const zip = await JSZip.loadAsync(await readFile((await (await zipDownload).path())!));
  expect(Object.keys(zip.files).filter((name) => name.endsWith('.png'))).toEqual(['digital-output-images/001_Scale_Card_0002_front.png', 'digital-output-images/001_Scale_Card_0002_back.png', 'digital-output-images/002_Scale_Card_0001_front.png']);
- stale = true; const beforeBlockedZip = downloads; await page.getByRole('button', { name: /Download PNG set/ }).click();
+ stale = true; const beforeBlockedZip = downloads; await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /Download PNG set/ }).click();
  await expect(page.getByRole('region', { name: 'Notifications (F8)' }).getByText(/source or account access could not be revalidated/i)).toBeVisible(); expect(downloads).toBe(beforeBlockedZip);
  const beforeReload = sourceRequests; await page.reload(); await page.addScriptTag({ content: workbenchBundle });
  await expect(page.getByRole('alert').filter({ hasText: 'This prepared Output is not active' })).toBeVisible();
@@ -246,10 +265,10 @@ test('@golden @preview actual Desk bootstraps exact prepared Output before a loc
  let downloads = 0; page.on('download', () => downloads++);
  const source = await mountDesk(page);
  await expect(page.getByText('Prepared selection: 2 cards, in the requested order.')).toBeVisible();
- await expect(page.getByLabel(/Margins/)).toHaveValue('7'); await expect(page.getByLabel(/Card spacing/)).toHaveValue('2');
+ await page.getByText('Paper and duplex settings', { exact: true }).click(); await expect(page.getByLabel(/Margins/)).toHaveValue('7'); await expect(page.getByLabel(/Card spacing/)).toHaveValue('2');
  expect(source.requests()).toBe(1); expect(downloads).toBe(0);
  expect(new URL(page.url()).searchParams.get('outputRef')).toBe('10000000-0000-4000-8000-000000000001');
- const download = page.waitForEvent('download'); await page.getByRole('button', { name: /Download PNG set/ }).click();
+ const download = page.waitForEvent('download'); await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /Download PNG set/ }).click();
  const zip = await JSZip.loadAsync(await readFile((await (await download).path())!));
  expect(Object.keys(zip.files).filter(name => name.endsWith('.png'))).toEqual(['digital-output-images/001_CHARLIE_front.png', 'digital-output-images/001_CHARLIE_back.png', 'digital-output-images/002_ALPHA_front.png']);
  await page.reload(); await page.addScriptTag({ content: deskBundle });
@@ -268,12 +287,12 @@ test('Desk retries the same prepared Output after browser workspace confirmation
  await page.evaluate(() => (window as unknown as { restoreOutputRead: () => void }).restoreOutputRead());
  await retry.click();
  await expect(page.getByText('Prepared selection: 2 cards, in the requested order.')).toBeVisible();
- await expect(page.getByLabel(/Margins/)).toHaveValue('7');
+ await page.getByText('Paper and duplex settings', { exact: true }).click(); await expect(page.getByLabel(/Margins/)).toHaveValue('7');
  expect(new URL(page.url()).searchParams.get('focus')).toBe('set:scale-set-100');
  expect(new URL(page.url()).searchParams.get('outputRef')).toBe('10000000-0000-4000-8000-000000000001');
  expect(source.requests()).toBe(1); expect(source.acknowledgements()).toBe(1); expect(downloads).toBe(0);
  const download = page.waitForEvent('download');
- await page.getByRole('button', { name: /Download PNG set/ }).click();
+ await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /Download PNG set/ }).click();
  const zip = await JSZip.loadAsync(await readFile((await (await download).path())!));
  expect(Object.keys(zip.files).filter(name => name.endsWith('.png'))).toEqual(['digital-output-images/001_CHARLIE_front.png', 'digital-output-images/001_CHARLIE_back.png', 'digital-output-images/002_ALPHA_front.png']);
 });
@@ -318,8 +337,8 @@ test('@golden acknowledged GPT Output survives the actual account focus-key tran
   completedLifecycle = lifecycle;
   expect(lifecycle.mounts).toBe(1); expect(lifecycle.unmounts).toBe(0);
   expect(new URL(page.url()).searchParams.get('focus')).toBe('set:scale-set-100');
-  await expect(page.getByLabel(/Margins/)).toHaveValue('7');
-  const download = page.waitForEvent('download'); await page.getByRole('button', { name: /Download PNG set/ }).click();
+  await page.getByText('Paper and duplex settings', { exact: true }).click(); await expect(page.getByLabel(/Margins/)).toHaveValue('7');
+  const download = page.waitForEvent('download'); await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /Download PNG set/ }).click();
   const zip = await JSZip.loadAsync(await readFile((await (await download).path())!));
   expect(Object.keys(zip.files).filter(name => name.endsWith('.png'))).toEqual(['digital-output-images/001_CHARLIE_front.png', 'digital-output-images/001_CHARLIE_back.png', 'digital-output-images/002_ALPHA_front.png']);
   expect(source.acknowledgements()).toBe(1); expect(source.confirmations()).toBe(1);

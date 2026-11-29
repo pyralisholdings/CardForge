@@ -7,6 +7,23 @@ import { openScaleSet, seedGuestScaleWorkspace } from './helpers/projectScaleBro
 import { createProjectScaleFixture } from '../../fixtures/projectScale';
 import { buildCardForgeProjectSnapshot, encodeCardForgeProjectPackage } from '@/features/project/lib/projectPackageCodec';
 
+
+async function chooseOutputFile(page: import('@playwright/test').Page, name: 'PNG' | 'PDF' | 'JPEG') {
+  const control = page.getByRole('combobox', { name: 'File type', exact: true });
+  if ((await control.textContent())?.trim() !== name) {
+    await control.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  }
+}
+async function choosePngLayout(page: import('@playwright/test').Page, name: 'Individual images' | 'Print images with bleed' | 'Spritesheets' | 'Tabletop Simulator') {
+  await chooseOutputFile(page, 'PNG');
+  const control = page.getByRole('combobox', { name: 'Layout', exact: true });
+  if ((await control.textContent())?.trim() !== name) {
+    await control.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  }
+}
+
 test('@golden gives an empty Set one creation next step before output controls', async ({ page }, testInfo) => {
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 0 });
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
@@ -24,6 +41,38 @@ test('@golden gives an empty Set one creation next step before output controls',
   await page.screenshot({ path: testInfo.outputPath('empty-set-output.png') });
 });
 
+test('@golden exports both sides as JPEGs from compact Output', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, staleToolTemplate: true, exportSample: true });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await openScaleSet(page, 100);
+  await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
+  await chooseOutputFile(page, 'JPEG');
+  await page.getByRole('combobox', { name: 'Image detail', exact: true }).click();
+  await page.getByRole('option', { name: 'Standard', exact: true }).click();
+  const action = page.getByRole('button', { name: /^Download JPEG ZIP/ });
+  const box = await action.boundingBox();
+  expect(box).not.toBeNull(); expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x + box!.width).toBeLessThanOrEqual(391);
+  const pending = page.waitForEvent('download'); await action.click();
+  const zip = await JSZip.loadAsync(await readFile(await (await pending).path()));
+  const files = Object.values(zip.files).filter(file => file.name.endsWith('.jpg'));
+  expect(files).toHaveLength(4);
+  expect(files.filter(file => file.name.endsWith('_front.jpg'))).toHaveLength(2);
+  expect(files.filter(file => file.name.endsWith('_back.jpg'))).toHaveLength(2);
+  for (const file of files) expect(await sharp(await file.async('nodebuffer')).metadata()).toMatchObject({ format: 'jpeg', width: 744, height: 1040 });
+  const front = await files.find(file => file.name.includes('001_') && file.name.endsWith('_front.jpg'))!.async('nodebuffer');
+  const back = await files.find(file => file.name.includes('001_') && file.name.endsWith('_back.jpg'))!.async('nodebuffer');
+  expect(front.equals(back)).toBe(false);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('button[data-artifact-id="scale-card-1"]').press('Enter');
+  await page.getByTestId('single-card-export-trigger').click();
+  const single = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Download front as JPEG', exact: true }).click();
+  expect((await readFile(await (await single).path())).equals(front)).toBe(true);
+});
+
 test('starts new work at Standard and retains a chosen raster quality on reload', async ({ page }) => {
   const document = createProjectScaleFixture(100);
   document.storedCards = document.storedCards.slice(0, 1);
@@ -34,16 +83,17 @@ test('starts new work at Standard and retains a chosen raster quality on reload'
     name: 'quality.cardforge', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes),
   });
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  const quality = page.getByRole('combobox', { name: 'Raster quality', exact: true });
+  await choosePngLayout(page, 'Individual images');
+  const quality = page.getByRole('combobox', { name: 'Image detail', exact: true });
   await expect(quality).toHaveText('Standard');
-  await expect(page.getByText(/Approximately 300 PPI for the finished face at this template's intended size/)).toBeVisible();
+  await expect(page.getByText(/approximately 300 PPI at its intended size/)).toBeVisible();
   await quality.click();
   await page.getByRole('option', { name: 'High detail', exact: true }).click();
   await expect(quality).toHaveText('High detail');
-  await expect(page.getByText(/Approximately 900 PPI for the finished face at this template's intended size/)).toBeVisible();
+  await expect(page.getByText(/approximately 900 PPI at its intended size/)).toBeVisible();
   await quality.click();
   await page.getByRole('option', { name: 'Maximum', exact: true }).click();
-  await expect(page.getByText(/Approximately 1800 PPI for the finished face at this template's intended size/)).toBeVisible();
+  await expect(page.getByText(/approximately 1800 PPI at its intended size/)).toBeVisible();
   await quality.click();
   await page.getByRole('option', { name: 'High detail', exact: true }).click();
   await expect.poll(() => page.evaluate(async () => {
@@ -61,11 +111,12 @@ test('starts new work at Standard and retains a chosen raster quality on reload'
     return values.some((value) => value && JSON.parse(JSON.parse(value).value).state.exportDpi === 300);
   })).toBe(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await choosePngLayout(page, 'Individual images');
   await expect(quality).toHaveText('High detail');
-  await expect(page.getByText(/Approximately 900 PPI for the finished face at this template's intended size/)).toBeVisible();
+  await expect(page.getByText(/approximately 900 PPI at its intended size/)).toBeVisible();
   await quality.click();
   await page.getByRole('option', { name: 'Standard', exact: true }).click();
-  await expect(page.getByText(/Approximately 300 PPI for the finished face at this template's intended size/)).toBeVisible();
+  await expect(page.getByText(/approximately 300 PPI at its intended size/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download color-managed press candidate ZIP', exact: true })).toHaveCount(0);
 });
 
@@ -91,7 +142,7 @@ test('does not download a success artifact when authored artwork fails to load',
   }
   await page.getByRole('button', { name: 'Back to Set', exact: true }).click();
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect(page.getByText('Browser print could not be prepared', { exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Browser print: export failed.' })).toBeVisible();
   expect(downloads).toBe(0);
@@ -103,6 +154,25 @@ test('@golden @preview downloads actual card PNG, Set ZIP, PDF and Tabletop shee
     window.print = () => { (window as unknown as { printRequests: number }).printRequests = 1; };
   });
   await seedGuestScaleWorkspace(page, 100, { staleToolTemplate: true, cardLimit: 2, exportSample: true, lowResolutionArtwork: true });
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('cardforge-browser-storage');
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    for (const scope of ['guest', 'local']) {
+      const key = `project-workspace:${scope}:workspace`;
+      const value = await new Promise<string>((resolve, reject) => {
+        const request = db.transaction('key-value').objectStore('key-value').get(key);
+        request.onsuccess = () => resolve(request.result as string); request.onerror = () => reject(request.error);
+      });
+      const record = JSON.parse(value), data = JSON.parse(record.value); data.state.exportMode = 'virtual'; record.value = JSON.stringify(data);
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction('key-value', 'readwrite'); transaction.objectStore('key-value').put(JSON.stringify(record), key);
+        transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
+      });
+    }
+    db.close();
+  });
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /^Select 100 Card Scale Set/ }).press('Enter');
   await page.locator('button[data-artifact-id="scale-card-1"]').press('Enter');
@@ -132,22 +202,18 @@ test('@golden @preview downloads actual card PNG, Set ZIP, PDF and Tabletop shee
   await testInfo.attach('authored-cinzel-export-front', { body: png, contentType: 'image/png' });
   await page.getByRole('button', { name: 'Back to Set', exact: true }).click();
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  const printPanel = page.locator('details').filter({ has: page.getByText('Print or save PDF', { exact: true }) });
-  await expect(printPanel).toHaveAttribute('open', '');
-  await expect(printPanel.getByRole('button', { name: 'Print or save PDF', exact: true })).toBeVisible();
-  const upsell = page.getByRole('button', { name: 'Get watermark-free downloads', exact: true });
-  if (await upsell.isVisible()) expect((await printPanel.boundingBox())!.y).toBeLessThan((await upsell.boundingBox())!.y);
+  await expect(page.getByRole('button', { name: 'Print or save PDF', exact: true })).toBeVisible();
+  const upsell = page.getByText('Watermark-free downloads', { exact: true });
+  if (await upsell.isVisible()) expect((await page.getByRole('button', { name: 'Print or save PDF', exact: true }).boundingBox())!.y).toBeLessThan((await upsell.boundingBox())!.y);
   const zipDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const pngSetFile = await zipDownload;
   const zip = await JSZip.loadAsync(await save(pngSetFile));
   const images = Object.values(zip.files).filter((file) => file.name.endsWith('.png'));
   expect(images).toHaveLength(4);
   for (const file of images) expect(pngSize(await file.async('nodebuffer'))).toEqual(pngSize(png));
-  await page.getByRole('combobox', { name: 'Individual image profile', exact: true }).click();
-  await page.getByRole('option', { name: 'Digital images', exact: true }).click();
   const productionDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Download print production PNG ZIP/ }).click();
+  await choosePngLayout(page, 'Print images with bleed'); await page.getByRole('button', { name: /^Download print PNG ZIP/ }).click();
   const productionZip = await JSZip.loadAsync(await save(await productionDownload));
   const preflightEntry = Object.values(productionZip.files).find((file) => file.name.endsWith('cardforge-print-preflight.json'))!;
   const preflight = JSON.parse(await preflightEntry.async('string'));
@@ -158,14 +224,14 @@ test('@golden @preview downloads actual card PNG, Set ZIP, PDF and Tabletop shee
   expect(preflight.sourceImageDetail.images.every((image: { naturalWidth: number }) => image.naturalWidth === 64)).toBe(true);
   expect(preflight.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'resolution.source_below_300_ppi' })]));
   expect(preflight.pressReady).toBe(false);
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   const printDocument = await PDFDocument.load(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
   expect(printDocument.getPageCount()).toBe(2);
   expect(printDocument.getPages()[0].getWidth()).toBeGreaterThan(500);
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   const tabletopDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Export .* TTS ZIP$/ }).click();
+  await choosePngLayout(page, 'Tabletop Simulator'); await page.getByRole('button', { name: 'Download Tabletop Simulator ZIP' }).click();
   const tabletop = await JSZip.loadAsync(await save(await tabletopDownload));
   const sheets = Object.values(tabletop.files).filter((file) => file.name.endsWith('.png'));
   expect(sheets).toHaveLength(2);
@@ -321,7 +387,7 @@ test('keeps export progress and one download when leaving and reopening Output',
   };
   await openOutput();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const status = page.getByRole('status').filter({ hasText: /PNG set · 100 Card Scale Set:.*(?:Rendering|Finalizing)/ });
   await expect(status).toBeVisible();
   await rail.getByRole('button', { name: 'Done', exact: true }).click();
@@ -329,11 +395,13 @@ test('keeps export progress and one download when leaving and reopening Output',
   await expect(status).toBeVisible();
   await openOutput();
   await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeDisabled();
+  await expect(page.getByRole('region', { name: /Output/ }).getByText(/PNG set .* export running/)).toBeVisible();
+  await expect(page.getByRole('region', { name: /Output/ }).getByRole('button', { name: 'Cancel export', exact: true })).toBeVisible();
   const artifact = await download;
   expect(await artifact.failure()).toBeNull();
   await expect(page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set: previously prepared output ready on this device' })).toContainText('Download requested. Check your browser downloads.');
   await expect(page.getByRole('button', { name: 'Save again', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeEnabled();
+  await choosePngLayout(page, 'Individual images'); await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeEnabled();
 });
 
 test('cancels a PNG set after a face, discards its partial ZIP, and retries', async ({ page }, testInfo) => {
@@ -344,6 +412,8 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   await page.getByRole('button', { name: 'Output', exact: true }).click();
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
+  await choosePngLayout(page, 'Individual images');
+  await page.getByRole('combobox', { name: 'Image detail' }).click(); await page.getByRole('option', { name: 'Standard', exact: true }).click();
   await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
   await expect(status).toContainText(/Rendering [1-7] of 8/);
@@ -359,8 +429,15 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
     for await (const name of (directory as FileSystemDirectoryHandle & { keys(): AsyncIterableIterator<string> }).keys()) names.push(name);
     return names;
   })).toEqual([]);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'File type' })).toHaveText('PNG');
+  await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toHaveText('Individual images');
+  await expect(page.getByRole('combobox', { name: 'Image detail' })).toHaveText('Standard');
+  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const download = await pending;
   const file = testInfo.outputPath('retried-arc.zip');
   await download.saveAs(file);
@@ -392,7 +469,7 @@ test('reports a blocked PNG renderer and allows a retry', async ({ page }) => {
   await page.getByRole('button', { name: 'Output', exact: true }).click();
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
-  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
   await expect(status).toContainText('The isolated card renderer could not start.', { timeout: 30_000 });
   await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
@@ -400,7 +477,7 @@ test('reports a blocked PNG renderer and allows a retry', async ({ page }) => {
   expect(downloads).toBe(0);
   await page.evaluate(() => { (window as unknown as { blockCardPngFrame: boolean }).blockCardPngFrame = false; });
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   expect(await (await pending).failure()).toBeNull();
   expect(downloads).toBe(1);
   await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
@@ -424,7 +501,7 @@ test('recovers an interrupted PNG export when the browser refuses cleanup', asyn
   });
   let downloads = 0;
   page.on('download', () => { downloads++; });
-  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
   await expect(status).toContainText(/Rendering [1-7] of 8/);
   await status.getByRole('button', { name: 'Cancel export', exact: true }).click();
@@ -438,7 +515,7 @@ test('recovers an interrupted PNG export when the browser refuses cleanup', asyn
   await recovered.getByRole('button', { name: 'Remove interrupted output', exact: true }).click();
   await expect(recovered).toHaveCount(0);
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   expect(await (await pending).failure()).toBeNull();
 });
 
@@ -447,7 +524,7 @@ test('browser print does not claim a saved PDF or retain a prepared copy', async
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, staleToolTemplate: true, exportSample: true });
   await page.goto('/account', { waitUntil: 'domcontentloaded' }); await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   await expect(page.getByRole('status').filter({ hasText: 'Browser print: browser print requested' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
@@ -472,7 +549,7 @@ test('browser print remains available while another tab is preparing an output',
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   await other.evaluate(() => (window as unknown as { releaseOutputLock: () => void }).releaseOutputLock());
   await other.close();
@@ -491,7 +568,7 @@ test('browser print fails closed if clean account access cannot be verified', as
   await page.getByRole('button', { name: 'Output', exact: true }).click();
   await expect(page.getByText('This output has no CardForge watermark.')).toBeVisible();
   allowAccess = false;
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect(page.locator('[role="status"][aria-live="polite"]').filter({ hasText: 'Clean download access could not be verified' })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBeUndefined();
 });
@@ -502,9 +579,9 @@ test('browser print supports more than ten PDF pages in one job', async ({ page 
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 6, staleToolTemplate: true, exportSample: true });
   await page.goto('/account', { waitUntil: 'domcontentloaded' }); await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('combobox', { name: 'PDF layout', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Layout', exact: true }).click();
   await page.getByRole('option', { name: 'One face per card-sized page', exact: true }).click();
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   const pdf = await PDFDocument.load(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
   expect(pdf.getPageCount()).toBe(12);
@@ -526,14 +603,20 @@ test('exports a general PNG grid without a reserved game slot', async ({ page })
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByLabel('Columns', { exact: true }).fill('2');
+  await choosePngLayout(page, 'Spritesheets'); await page.getByLabel('Columns', { exact: true }).fill('2');
   await page.getByLabel('Rows', { exact: true }).fill('2');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'File type' })).toHaveText('PNG');
+  await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toHaveText('Spritesheets');
+  await expect(page.getByLabel('Columns', { exact: true })).toHaveValue('2');
+  await expect(page.getByLabel('Rows', { exact: true })).toHaveValue('2');
   await page.getByText('Preview grid', { exact: true }).click();
   await expect(page.getByText(/Showing up to the first 16 slots on the first sheet\. Empty slots/)).toBeVisible();
   await page.getByRole('button', { name: 'Preview backs', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Preview backs', exact: true })).toBeVisible();
   const pending = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download PNG spritesheets', exact: true }).click();
+  await choosePngLayout(page, 'Spritesheets'); await page.getByRole('button', { name: 'Download PNG spritesheets', exact: true }).click();
   const stream = await (await pending).createReadStream();
   if (!stream) throw new Error('Spritesheet ZIP was unavailable.');
   const chunks: Buffer[] = []; for await (const chunk of stream) chunks.push(Buffer.from(chunk));
@@ -568,7 +651,7 @@ test('does not download a clean spritesheet if current access cannot be verified
   await page.getByRole('button', { name: 'Output', exact: true }).click();
   await expect(page.getByText('This output has no CardForge watermark.')).toBeVisible();
   let downloads = 0; page.on('download', () => { downloads += 1; }); allowAccess = false;
-  await page.getByRole('button', { name: 'Download PNG spritesheets', exact: true }).click();
+  await choosePngLayout(page, 'Spritesheets'); await page.getByRole('button', { name: 'Download PNG spritesheets', exact: true }).click();
   await expect(page.locator('[role="status"][aria-live="polite"]').filter({ hasText: 'Clean download access could not be verified' })).toBeVisible();
   expect(downloads).toBe(0);
 });
@@ -580,11 +663,11 @@ test('prints card-sized PDF pages from the shared preview', async ({ page }, tes
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('combobox', { name: 'PDF layout', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Layout', exact: true }).click();
   await page.getByRole('option', { name: 'One face per card-sized page', exact: true }).click();
   await page.getByText('Preview card pages (4 pages)', { exact: true }).click();
   await expect(page.getByText('Showing the first 2 pages.', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   const view = page.locator('[data-cardforge-native-print]');
   await expect(view.locator('[data-cardforge-print-sheet]')).toHaveCount(4);
@@ -605,7 +688,7 @@ test('prepares a browser print view and releases it after printing', async ({ pa
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   await expect(page.getByRole('status').filter({ hasText: 'Browser print: browser print requested' })).toBeVisible();
   const view = page.locator('[data-cardforge-native-print]');
@@ -627,9 +710,9 @@ test('places nine cards on each side of a tight Letter browser print sheet', asy
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.locator('#pdfMargin').fill('3');
+  await page.getByText('Paper and duplex settings', { exact: true }).click(); await page.locator('#pdfMargin').fill('3');
   await page.locator('#pdfCardSpacing').fill('4');
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   const sheets = page.locator('[data-cardforge-print-sheet]');
   await expect(sheets).toHaveCount(2);
@@ -657,7 +740,7 @@ test('can remove a browser print view after returning to Output', async ({ page 
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Output', exact: true }).click();

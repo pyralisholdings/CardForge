@@ -9,7 +9,6 @@ import { validateCleanOutputAccess } from '../lib/outputCleanAccess';
 
 import {
   getExportProfile,
-  getPressCandidateDpi,
   getRasterExportQualityOption,
   type ExportMode,
 } from '@/features/card-generator/lib/printValidation';
@@ -31,19 +30,15 @@ import {
   getZipExportFileName,
   type TabletopSimulatorExportQuality,
 } from '@/features/card-generator/lib/zipExport';
-import { getCardFaceTemplate, getTemplateProductionGeometryMm, hasCardBacking } from '@/domain/rendering';
+import { hasCardBacking } from '@/domain/rendering';
 import type { DisplayCard } from '@/domain/rendering';
 import { trackExportCompleted, trackExportFailed, trackExportStarted } from '@/features/analytics/client/tracking';
 import { useBrandPresentation } from '@/features/brand-presentation/client';
 import { resolveCardExportWatermark } from '@/features/card-generator/lib/cardPreviewExport';
 import { createPrintProductionPreflight, type PrintProductionPreflightReport } from '@/features/card-generator/lib/printProductionPreflight';
-import { PRESS_COLOR_REFERENCE } from '../lib/pressColorProfile';
-import { MAX_PDF_PAGES_PER_FILE, MAX_TOTAL_PDF_EXPORT_CARDS } from '../lib/pdfExportLimits';
-import { packPdfPageGroups } from '../lib/pdfProductionLayout';
-import type { PressRasterFace } from '../lib/pressPdfCandidate';
 
 type ToastFn = ReturnType<typeof useToast>['toast'];
-export type ZipExportKind = 'png-set' | 'print-png-set' | 'press-candidate' | 'tabletop-simulator' | 'spritesheet';
+export type ZipExportKind = 'png-set' | 'jpeg-set' | 'print-png-set' | 'tabletop-simulator' | 'spritesheet';
 
 function printPngArtworkReview(report: PrintProductionPreflightReport, cards: DisplayCard[], setName?: string): PrintPngArtworkReview {
   const warnings = report.issues.filter(issue => issue.code === 'resolution.source_below_300_ppi');
@@ -88,126 +83,19 @@ export function useCardZipExportActions({
   const brand = useBrandPresentation();
   const exportWatermark = resolveCardExportWatermark(canExportClean, brand);
 
-  const handleExportPressCandidate = useCallback(async () => {
-    if (!generatedDisplayCards.length) return;
-    if (generatedDisplayCards.length > MAX_TOTAL_PDF_EXPORT_CARDS) {
-      toast({ title: 'PDF export size limit reached', description: `Export at most ${MAX_TOTAL_PDF_EXPORT_CARDS} cards per download; split this Set into smaller export batches.`, variant: 'destructive' });
-      return;
-    }
-    const pressDpi = getPressCandidateDpi(exportDpi);
-    let preflight = createPrintProductionPreflight(generatedDisplayCards, pressDpi, undefined, PRESS_COLOR_REFERENCE.id);
-    if (!preflight.productionPrepared) {
-      toast({ title: 'Press candidate preflight blocked', description: preflight.issues.find((issue) => issue.severity === 'blocker')?.message, variant: 'destructive' });
-      return;
-    }
-    const items = createCardZipExportItems(generatedDisplayCards);
-    const activity = outputActivity?.begin(`Press candidate${setName ? ` · ${setName}` : ''}`, { retained: true });
-    if (outputActivity && !activity) return;
-    setZipExportKind('press-candidate'); setIsZipExporting(true); setZipProgress({ done: 0, total: items.length }); activity?.progress(0, items.length);
-    trackExportStarted('pdf', generatedDisplayCards.length);
-    const scope = getProjectPersistenceScope();
-    const fileName = `cardforge-press-candidate${canExportClean ? '' : '-watermarked'}.zip`;
-    let stage: OutputStage | null = null;
-    let published = false;
-    try {
-      await beforeExport?.();
-      if (activity && (!activity.isCurrent() || scope !== getProjectPersistenceScope())) throw new Error('The active workspace changed. Start the export again.');
-      const [zipModule, { createCardFaceExportRenderer }, { createPressPdfCandidate, compositeWhiteRgb }, { loadPressColorProfiles }] = await Promise.all([
-        import('@zip.js/zip.js'), import('../lib/cardPreviewExport'), import('../lib/pressPdfCandidate'), import('../lib/pressColorProfile'),
-      ]);
-      if (activity) stage = await createOutputStage(scope, `Press candidate${setName ? ` · ${setName}` : ''}`, fileName, Boolean(beforeExport), activity.isCurrent, canExportClean);
-      const blobWriter = stage ? null : new zipModule.BlobWriter('application/zip');
-      const zip = new zipModule.ZipWriter(stage ? stage.writable : blobWriter!);
-      const profiles = await loadPressColorProfiles();
-      const renderer = createCardFaceExportRenderer(getExportProfile('physical', pressDpi), richTextHighlightColor, exportWatermark);
-      const createdAt = new Date().toISOString();
-      const cardGroups = generatedDisplayCards.map((_, cardIndex) => items.filter((item) => item.cardIndex === cardIndex));
-      const parts = packPdfPageGroups(cardGroups, MAX_PDF_PAGES_PER_FILE);
-      const partCount = parts.length;
-      let done = 0;
-      try {
-        for (let part = 0; part < partCount; part++) {
-          const partItems = parts[part];
-          async function* renderedFaces(): AsyncGenerator<PressRasterFace> {
-            for (const item of partItems) {
-              const canvas = await renderer.renderProductionToCanvas(item.card, item.face);
-              const context = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-              if (!context) throw new Error('The browser cannot read the rendered production pixels. Retry in a supported browser.');
-              const { width: widthPx, height: heightPx } = canvas;
-              let rgb: Uint8Array;
-              try { rgb = compositeWhiteRgb(context.getImageData(0, 0, widthPx, heightPx).data); }
-              finally { canvas.width = 0; canvas.height = 0; }
-              setZipProgress({ done: ++done, total: items.length }); activity?.progress(done, items.length);
-              yield { uniqueId: item.card.uniqueId, cardIndex: item.cardIndex, face: item.face,
-                widthPx, heightPx, rgb,
-                geometry: getTemplateProductionGeometryMm(getCardFaceTemplate(item.card, item.face)) };
-            }
-          }
-          const result = await createPressPdfCandidate(renderedFaces(), profiles, {
-            title: `CardForge press candidate${partCount > 1 ? ` · part ${part + 1}` : ''}`, createdAt,
-          });
-          const name = partCount > 1 ? `candidate-part-${String(part + 1).padStart(3, '0')}` : 'candidate';
-          await zip.add(`${name}.pdf`, new zipModule.Uint8ArrayReader(result.pdf), { level: 0 });
-          await zip.add(`${name}-report.json`, new zipModule.TextReader(JSON.stringify({ ...result.report, watermarkApplied: !canExportClean }, null, 2)), { level: 0 });
-        }
-        preflight = createPrintProductionPreflight(generatedDisplayCards, pressDpi, renderer.getSourceImageDetails(), PRESS_COLOR_REFERENCE.id);
-      } finally { renderer.cleanup(); }
-      if (!preflight.productionPrepared) throw new Error('The rendered production preflight failed. No candidate was exported.');
-      await zip.add('cardforge-print-preflight.json', new zipModule.TextReader(JSON.stringify(preflight, null, 2)), { level: 0 });
-      await zip.add('profiles/sRGB.icc', new zipModule.Uint8ArrayReader(profiles.source), { level: 0 });
-      await zip.add('profiles/FOGRA39L_coated.icc', new zipModule.Uint8ArrayReader(profiles.output), { level: 0 });
-      await zip.add('profiles/NOTICE.txt', new zipModule.Uint8ArrayReader(profiles.notice), { level: 0 });
-      await zip.add('README.txt', new zipModule.TextReader([
-        'CardForge color-managed press candidate — independent validation pending',
-        'PDF/X-4 is a declared target, not a conformance certificate. Press ready: no.',
-        'One available card face per bleed-bearing page, front followed by its available back. This is not an imposed duplex sheet.',
-        'TrimBox/BleedBox and report geometry use the canonical Template format; edge-extended bleed still requires artwork review.',
-        'Canonical rendered pixels are composited onto white paper, tagged sRGB and paired with an embedded FOGRA39L coated-offset reference OutputIntent.',
-        'This is color-managed RGB, not preconverted CMYK. FOGRA39L is an older reference condition, not PSO Coated v3, universal card-stock calibration or a printer guarantee.',
-        'No fonts, selectable text, alpha masks, attachments or actions are embedded in the PDFs. Existing PNG, digital PDF and imposed sheet PDF exports are unchanged.',
-        'Reports bind exact PDF/RGB/profile hashes, physical boxes and page order. Inspect the exact PDF with independent PDF/X prepress validation, then obtain representative professional-workflow acceptance.',
-        'Complete profile redistribution notices are retained under profiles/.',
-        ...(canExportClean ? [] : ['This Free export retains the CardForge watermark.']),
-      ].join('\n')), { level: 0 });
-      activity?.stage('Finishing press package');
-      const result = await zip.close();
-      await beforeExport?.();
-      if (activity && (!activity.isCurrent() || scope !== getProjectPersistenceScope())) throw new Error('The active workspace changed. Start the export again.');
-      if (stage && activity) {
-        const prepared = await publishReadyOutput(stage, activity.isCurrent, beforeExport); published = true;
-        if (!prepared.ok) { activity.hold(prepared.output, 'The source could not be revalidated. Remove this prepared copy before trying again.'); throw prepared.error; }
-        if (!activity.complete(prepared.output, beforeExport)) throw new Error('The active workspace changed. Start the export again.');
-      } else if (result instanceof Blob) { requestOutputDownload(result, fileName); activity?.finish('requested'); }
-      else throw new Error('The press package was incomplete.');
-      trackExportCompleted('pdf', generatedDisplayCards.length);
-      toast({ title: 'Press candidate download requested', description: `${items.length} color-managed faces were generated with hashes, geometry and pending-validation reports. Check your browser downloads. Press ready: not yet.` });
-    } catch (error) {
-      trackExportFailed('pdf', 'press_candidate', generatedDisplayCards.length);
-      activity?.finish('failed', error instanceof Error ? error.message : 'Retry from Output.');
-      toast({ title: 'Press candidate export failed', description: error instanceof Error ? error.message : 'The candidate could not be built. Your Set is unchanged; retry after resolving the export failure.', variant: 'destructive' });
-    } finally {
-      try { if (stage && !published) await stage.abort(); }
-      catch {
-        const remaining = await readReadyOutput(scope).catch(() => null);
-        if (remaining?.partial && activity?.isCurrent()) activity.hold(remaining, 'The browser could not clear it automatically.');
-        else activity?.finish('failed', 'The interrupted output could not be cleared. Reload Output to check it; your Set is unchanged.');
-      }
-      setIsZipExporting(false); setZipProgress(null); setZipExportKind(null);
-    }
-  }, [beforeExport, canExportClean, exportDpi, exportWatermark, generatedDisplayCards, outputActivity, richTextHighlightColor, setName, toast]);
-
-  const handleExportAllAsZip = useCallback(async () => {
+  const handleExportAllAsZip = useCallback(async (format: 'png' | 'jpeg' = 'png') => {
     if (generatedDisplayCards.length === 0) return;
     const exportItems = createCardZipExportItems(generatedDisplayCards);
     const exportCopy = createZipExportCopy(exportMode, exportItems.length);
-    const activity = outputActivity?.begin(`PNG set${setName ? ` · ${setName}` : ''}`, { retained: true, cancellable: true });
+    const formatLabel = format === 'png' ? 'PNG' : 'JPEG';
+    const activity = outputActivity?.begin(`${formatLabel} set${setName ? ` · ${setName}` : ''}`, { retained: true, cancellable: true });
     if (outputActivity && !activity) return;
-    setZipExportKind('png-set');
+    setZipExportKind(format === 'png' ? 'png-set' : 'jpeg-set');
     setIsZipExporting(true);
     setZipProgress({ done: 0, total: exportItems.length }); activity?.progress(0, exportItems.length);
-    trackExportStarted('png_set', generatedDisplayCards.length);
+    trackExportStarted(format === 'png' ? 'png_set' : 'image', generatedDisplayCards.length);
     const scope = getProjectPersistenceScope();
-    const fileNamePrefix = `${exportCopy.fileNamePrefix}${canExportClean ? '' : '-watermarked'}`;
+    const fileNamePrefix = `${format === 'png' ? exportCopy.fileNamePrefix : `cardforge-${exportMode === 'physical' ? 'physical' : 'digital'}-jpeg-faces`}${canExportClean ? '' : '-watermarked'}`;
     const fileName = `${fileNamePrefix}.zip`;
     let stage: OutputStage | null = null;
     let published = false;
@@ -222,14 +110,14 @@ export function useCardZipExportActions({
       const exportProfile = getExportProfile(exportMode, exportDpi);
       const zipModule = await import('@zip.js/zip.js');
       const { createCardFaceExportRenderer } = await import('@/features/card-generator/lib/cardPreviewExport');
-      if (activity) stage = await createOutputStage(scope, `PNG set${setName ? ` · ${setName}` : ''}`, fileName, Boolean(beforeExport), activity.isCurrent, canExportClean);
+      if (activity) stage = await createOutputStage(scope, `${formatLabel} set${setName ? ` · ${setName}` : ''}`, fileName, Boolean(beforeExport), activity.isCurrent, canExportClean);
       // Browsers without device staging retain the existing in-memory ZIP
       // fallback rather than inheriting the prepared-output session cap.
       if (stage?.destination === 'memory') { await stage.abort(); stage = null; }
       activity?.signal.throwIfAborted();
       const blobWriter = stage ? null : new zipModule.BlobWriter('application/zip');
       const zip = new zipModule.ZipWriter(stage ? stage.writable : blobWriter!);
-      const renderer = createCardFaceExportRenderer(exportProfile, richTextHighlightColor, exportWatermark, { isolatePng: true });
+      const renderer = createCardFaceExportRenderer(exportProfile, richTextHighlightColor, exportWatermark, { isolatedFormat: format });
 
       try {
         for (let i = 0; i < exportItems.length; i++) {
@@ -237,7 +125,7 @@ export function useCardZipExportActions({
           const exportItem = exportItems[i];
           const blob = await renderer.renderToBlob(exportItem.card, exportItem.face, activity?.signal);
           activity?.signal.throwIfAborted();
-          await zip.add(`${exportCopy.folderName}/${getZipExportFileName(exportItem)}`, new zipModule.BlobReader(blob), { level: 0, signal: activity?.signal });
+          await zip.add(`${format === 'png' ? exportCopy.folderName : 'jpeg-card-faces'}/${getZipExportFileName(exportItem).replace(/\.png$/u, format === 'png' ? '.png' : '.jpg')}`, new zipModule.BlobReader(blob), { level: 0, signal: activity?.signal });
           setZipProgress({ done: i + 1, total: exportItems.length }); activity?.progress(i + 1, exportItems.length);
         }
       } finally {
@@ -263,11 +151,11 @@ export function useCardZipExportActions({
           throw new Error('The active workspace changed. Start the export again.');
         }
       } else if (content instanceof Blob) { requestOutputDownload(content, fileName); activity?.finish('requested'); }
-      else throw new Error('The PNG ZIP was incomplete.');
-      trackExportCompleted('png_set', generatedDisplayCards.length);
+      else throw new Error(`The ${formatLabel} ZIP was incomplete.`);
+      trackExportCompleted(format === 'png' ? 'png_set' : 'image', generatedDisplayCards.length);
       toast({
         title: 'ZIP download requested',
-        description: `${exportItems.length} ${exportCopy.outputLabel} generated for ${fileName} using ${getRasterExportQualityOption(exportDpi).label.toLowerCase()} raster quality${canExportClean ? '' : ' with the CardForge watermark'}. Check browser downloads.`,
+        description: `${exportItems.length} ${format === 'png' ? exportCopy.outputLabel : 'JPEG faces'} generated for ${fileName} using ${getRasterExportQualityOption(exportDpi).label.toLowerCase()} raster quality${canExportClean ? '' : ' with the CardForge watermark'}. Check browser downloads.`,
       });
     } catch (err) {
       if (activity?.signal.aborted) cancelled = true;
@@ -290,7 +178,7 @@ export function useCardZipExportActions({
       setZipExportKind(null);
       if (cancelled) activity?.finish('cancelled', 'Export cancelled. No download was requested.');
       else if (failed) {
-        trackExportFailed('png_set', 'render_or_archive', generatedDisplayCards.length);
+        trackExportFailed(format === 'png' ? 'png_set' : 'image', 'render_or_archive', generatedDisplayCards.length);
         const message = failure instanceof Error ? failure.message : 'Retry from Output.';
         if (!heldPartial) activity?.finish('failed', message);
         toast({ title: 'Export Failed', description: message, variant: 'destructive' });
@@ -579,7 +467,6 @@ export function useCardZipExportActions({
   }, [beforeExport, canExportClean, exportDpi, exportWatermark, generatedDisplayCards, outputActivity, richTextHighlightColor, setName, toast]);
 
   return {
-    handleExportPressCandidate,
     handleExportAllAsZip,
     handleExportPrintPngSet,
     handleExportTabletopSimulatorSpritesheets,

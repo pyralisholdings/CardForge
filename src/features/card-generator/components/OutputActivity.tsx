@@ -6,9 +6,11 @@ import { createReadyHandoffGuard, prepareReadyOutputHandoff } from '../lib/outpu
 import { readReadyOutput, removeReadyOutput, ReadyOutputUnavailableError, type ReadyOutput } from '../lib/outputReadyStorage';
 
 export type PrintPngArtworkReview = { setName?: string; warningCount: number; examples: { label?: string; ppi: number }[] };
+export type OutputFormChoices = { fileType: 'pdf' | 'png' | 'jpeg'; pngLayout: 'individual' | 'print' | 'spritesheet' | 'tabletop'; pdfLayout: 'sheets' | 'cards'; tabletopQuality: 'standard' | 'high-detail'; spriteColumns: number; spriteRows: number };
+export const DEFAULT_OUTPUT_FORM_CHOICES: OutputFormChoices = { fileType: 'pdf', pngLayout: 'individual', pdfLayout: 'sheets', tabletopQuality: 'standard', spriteColumns: 4, spriteRows: 4 };
 type Activity = { name: string; phase: 'restoring' | 'running' | 'checking' | 'removing' | 'ready' | 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed'; done?: number; total?: number; unit?: 'faces'; detail?: string; printPngArtworkReview?: PrintPngArtworkReview; persistence?: 'device' | 'session'; canSaveAgain?: boolean; unavailable?: boolean; partial?: boolean; canCancel?: boolean };
 type Handle = { signal: AbortSignal; stopAcceptingCancellation: () => void; isCurrent: () => boolean; progress: (done: number, total: number, unit?: 'faces') => void; stage: (detail: string) => void; hold: (output: ReadyOutput, detail: string) => void; finish: (phase: 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed', detail?: string, printPngArtworkReview?: PrintPngArtworkReview) => void; complete: (output: ReadyOutput, validate?: () => Promise<void>) => boolean };
-type OutputActivity = { activity: Activity | null; begin: (name: string, options?: { retained?: boolean; cancellable?: boolean }) => Handle | null; cancel: () => void; dismiss: () => void; saveAgain: () => Promise<void>; remove: () => Promise<void>; saving: boolean };
+type OutputActivity = { activity: Activity | null; formChoices: ReadonlyMap<string, OutputFormChoices>; updateFormChoices: (setId: string, update: Partial<OutputFormChoices>) => void; begin: (name: string, options?: { retained?: boolean; cancellable?: boolean }) => Handle | null; cancel: () => void; dismiss: () => void; saveAgain: () => Promise<void>; remove: () => Promise<void>; saving: boolean };
 const Context = createContext<OutputActivity | null>(null);
 
 /** Requests a browser download; browsers do not confirm the resulting disk save. */
@@ -23,6 +25,7 @@ export const requestOutputDownload = (blob: Blob, fileName: string) => {
 /** One Output-owned prepared artifact per workspace; no authored Project data. */
 export function OutputActivityProvider({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<Activity | null>(null);
+  const [formChoices, setFormChoices] = useState<ReadonlyMap<string, OutputFormChoices>>(() => new Map());
   const [saving, setSaving] = useState(false);
   const active = useRef(false);
   const cancellation = useRef<AbortController | null>(null);
@@ -40,6 +43,7 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     const load = () => {
       const next = getProjectPersistenceScope();
+      setFormChoices(new Map());
       scope.current = next; ++version.current; const epoch = ++loadVersion.current;
       cancellation.current?.abort(); cancellation.current = null;
       active.current = false; handoff.current.invalidate(); restoring.current = true; ready.current = null;
@@ -158,7 +162,10 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
       }
     } finally { if (handoff.current.finish(token)) setSaving(false); }
   }, [saving]);
-  const value = useMemo(() => ({ activity, begin, cancel, dismiss, saveAgain, remove, saving }), [activity, begin, cancel, dismiss, saveAgain, remove, saving]);
+  const updateFormChoices = useCallback((setId: string, update: Partial<OutputFormChoices>) => {
+    setFormChoices(previous => new Map(previous).set(setId, { ...(previous.get(setId) ?? DEFAULT_OUTPUT_FORM_CHOICES), ...update }));
+  }, []);
+  const value = useMemo(() => ({ activity, formChoices, updateFormChoices, begin, cancel, dismiss, saveAgain, remove, saving }), [activity, formChoices, updateFormChoices, begin, cancel, dismiss, saveAgain, remove, saving]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
