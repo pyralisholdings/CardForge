@@ -192,8 +192,8 @@ export const getAccountLibraryEnvironmentActions = (
       supportedObjectKinds: [item.kind],
       supportedSources: sources,
       revisionPolicy: item.references.driveFileId ? 'conflict-safe' : 'none',
-      requiredPermission: item.references.localSetId || item.references.localTemplateId ? 'guest' : 'member',
-      scope: 'object', hierarchy: 'overflow', availability: !disabledReason && !item.references.localSetId && !item.references.driveFileId ? { kind: 'disabled', reason: 'Manage local-folder files in your file manager.' } : availability, commitment: 'destructive', automation: human(item.references.driveFileId && !item.references.localSetId && !item.references.localTemplateId ? 'provider' : 'cardforge'), result: 'tool-opened',
+      requiredPermission: item.references.localSetId || item.references.localTemplateId || item.references.localFolderCopy ? 'guest' : 'member',
+      scope: 'object', hierarchy: 'overflow', availability: !disabledReason && !item.references.localSetId && !item.references.driveFileId && !item.references.localFolderCopy ? { kind: 'disabled', reason: 'Manage local-folder files in your file manager.' } : availability, commitment: 'destructive', automation: human(item.references.driveFileId && !item.references.localSetId && !item.references.localTemplateId ? 'provider' : 'cardforge'), result: 'tool-opened',
     });
   }
 

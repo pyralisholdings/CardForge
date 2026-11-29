@@ -394,7 +394,7 @@ test.describe('Desk desktop spatial interaction', () => {
     await page.getByRole('menuitem', { name: 'Trash' }).click();
     await expect(page.getByRole('menu')).toBeHidden();
     await expect(page.getByRole('alertdialog')).toContainText('Trash “100 Card Scale Set”?');
-    await page.getByRole('button', { name: 'Permanently delete device copy' }).click();
+    await page.getByRole('button', { name: 'Delete selected copies' }).click();
     await expect(setObject).toHaveCount(0);
 
     await page.reload({ waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
