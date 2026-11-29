@@ -47,6 +47,7 @@ import { readApiError } from '@/infrastructure/http/clientResponses';
 import { observeProviderBoundaryResponse } from '@/features/analytics/client/tracking';
 import { ProjectBinaryAssetImage } from '@/features/project/client/binary-assets';
 import { assertUploadRecoverySupport, createUploadAttempt, lookupUploadAttempt, readUploadAttempt, removeUploadAttempt, saveUploadAttempt, withUploadAttemptLock, type PipelineUploadAttempt } from '@/features/pipeline/client/uploadAttempts';
+import { ContributorMediaCorrection } from './ContributorMediaCorrection';
 
 interface PipelineUploadPlanResponse {
   upload: PipelineUploadPlan;
@@ -348,6 +349,7 @@ export function PipelineSubmissionPanel({
 
   return (
     <div data-pipeline-contribution-panel className="min-w-0 border border-[var(--cf-border)] bg-[var(--cf-surface-inset)] p-4">
+        <ContributorMediaCorrection contributorId={contributorId} onCreated={onSubmitted} />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-serif text-xl text-[var(--cf-text-strong)]">Submit to the Pipeline</h3>

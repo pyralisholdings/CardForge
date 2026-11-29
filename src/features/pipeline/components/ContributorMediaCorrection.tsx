@@ -1,0 +1,118 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { z } from 'zod/v4';
+import { readApiError } from '@/infrastructure/http/clientResponses';
+import { getPipelineUploadTransportBlob, PIPELINE_UPLOAD_HARD_MAX_MB } from '../lib/pipelineUploadPolicy';
+import { contributorMediaRevisionBase } from '../lib/contributorDraftContract';
+import { assertUploadRecoverySupport, correctionFileDigest, readCorrectionAttempt, removeCorrectionAttempt,
+  saveCorrectionAttempt, withCorrectionAttemptLock, type PipelineCorrectionAttempt } from '../client/uploadAttempts';
+
+type Base = z.infer<typeof contributorMediaRevisionBase>;
+const receiptSchema = z.object({ state: z.enum(['absent', 'pending', 'uploaded', 'owned', 'cleanup_pending', 'discarded']), submissionId: z.uuid().nullable() }).strict();
+const planSchema = z.object({ storagePath: z.string(), lineageId: z.uuid(), objectExists: z.boolean(), signedUrl: z.string().nullable() }).strict();
+
+/** A saved exact attempt is observed before any upload or repeat create. */
+export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
+  contributorId: string; base?: Base; onCreated: () => Promise<void> | void;
+}) {
+  const [attempt, setAttempt] = useState<PipelineCorrectionAttempt | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    try {
+      assertUploadRecoverySupport();
+      if (!globalThis.crypto?.subtle || typeof globalThis.crypto.randomUUID !== 'function') throw new Error('Safe correction recovery requires browser cryptography. Use an up-to-date supported browser.');
+    } catch (err) {
+      if (alive) { setError(err instanceof Error ? err.message : 'Safe correction recovery is unavailable.'); setReady(true); }
+      return () => { alive = false; };
+    }
+    void readCorrectionAttempt(contributorId).then(value => { if (alive) { setAttempt(value); setReady(true); } })
+      .catch(err => { if (alive) { setError(err instanceof Error ? err.message : 'Correction recovery is unavailable.'); setReady(true); } });
+    return () => { alive = false; };
+  }, [contributorId]);
+  if (!base && !attempt && !error) return null;
+  const otherAttempt = Boolean(base && attempt && attempt.parentSubmissionId !== base.parentSubmissionId);
+  const run = async () => {
+    setBusy(true); setError('');
+    try {
+      await withCorrectionAttemptLock(contributorId, async () => {
+        let saved = await readCorrectionAttempt(contributorId);
+        if (!saved) {
+          if (!base || !file) throw new Error('Choose the corrected source file.');
+          if (!file.size || file.size > PIPELINE_UPLOAD_HARD_MAX_MB * 1024 * 1024) throw new Error('Choose a nonempty file no larger than 50 MB.');
+          saved = { contributorId, ...base, attemptId: crypto.randomUUID(), fileName: file.name,
+            fileSizeBytes: file.size, mimeType: file.type || 'application/octet-stream', fileSha256: await correctionFileDigest(file) };
+          await saveCorrectionAttempt(saved); setAttempt(saved);
+        }
+        if (base && saved.parentSubmissionId !== base.parentSubmissionId) throw new Error('Finish the saved correction for the other revision first.');
+        const endpoint = `/api/pipeline/${encodeURIComponent(saved.parentSubmissionId)}/correction`;
+        const call = async (body: unknown) => {
+          const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pipeline-Contributor': contributorId }, body: JSON.stringify(body) });
+          if (!response.ok) throw await readApiError(response, 'The correction outcome could not be confirmed. Keep this saved attempt.');
+          return response.json();
+        };
+        const read = receiptSchema.safeParse((await call({ action: 'read', attemptId: saved.attemptId })).receipt);
+        if (!read.success || (read.data.state === 'owned' ? read.data.submissionId !== saved.attemptId : read.data.submissionId !== null)) throw new Error('The exact correction receipt could not be verified.');
+        if (read.data.state === 'cleanup_pending') throw new Error('Cleanup remains unconfirmed. Keep this saved attempt; do not repeat deletion.');
+        if (read.data.state === 'discarded') {
+          await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null); return;
+        }
+        if (read.data.state !== 'owned') {
+          if (read.data.state !== 'uploaded') {
+            const { contributorId: _actor, ...request } = saved;
+            const plan = planSchema.safeParse((await call({ action: 'prepare', ...request })).upload);
+            if (!plan.success || !new RegExp(`^pipeline-revision-v1/${saved.attemptId}/source\\.(png|jpg|webp|cfsvg|woff2?|ttf|otf|cardforge)$`, 'u').test(plan.data.storagePath)) throw new Error('The exact private upload plan could not be verified.');
+            if (!plan.data.objectExists) {
+              if (!file || file.name !== saved.fileName || file.size !== saved.fileSizeBytes || (file.type || 'application/octet-stream') !== saved.mimeType
+                || await correctionFileDigest(file) !== saved.fileSha256) throw new Error('Reselect the same corrected file to continue this saved attempt.');
+              if (!plan.data.signedUrl) throw new Error('The upload authority could not be confirmed.');
+              const form = new FormData(); form.append('cacheControl', '3600'); form.append('', getPipelineUploadTransportBlob(file), file.name);
+              const upload = await fetch(plan.data.signedUrl, { method: 'PUT', headers: { 'x-upsert': 'false' }, body: form });
+              if (!upload.ok) throw new Error('The upload could not be confirmed. Check this saved attempt before retrying.');
+            }
+          }
+          const created = await call({ action: 'create', attemptId: saved.attemptId });
+          if (created.submissionId !== saved.attemptId) throw new Error('The exact correction draft receipt could not be verified.');
+        }
+        await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null);
+        await onCreated();
+      });
+    } catch (err) { setError(err instanceof Error ? err.message : 'The correction outcome could not be confirmed.'); }
+    finally { setBusy(false); }
+  };
+  const discard = async () => {
+    setBusy(true); setError('');
+    try {
+      await withCorrectionAttemptLock(contributorId, async () => {
+        const saved = await readCorrectionAttempt(contributorId); if (!saved) return;
+        const endpoint = `/api/pipeline/${encodeURIComponent(saved.parentSubmissionId)}/correction`;
+        const call = async (action: string) => {
+          const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pipeline-Contributor': contributorId },
+            body: JSON.stringify({ action, attemptId: saved.attemptId }) });
+          if (!response.ok) throw await readApiError(response, 'Cleanup is unconfirmed. Keep this saved attempt.');
+          return response.json();
+        };
+        const result = receiptSchema.safeParse((await call('read')).receipt);
+        if (!result.success) throw new Error('The exact cleanup receipt is unavailable.');
+        if (result.data.state === 'owned') throw new Error('A correction draft already exists. Reopen the draft instead.');
+        if (result.data.state === 'absent') throw new Error('The upload reservation is not yet confirmed. Continue this saved attempt before discarding it.');
+        if (result.data.state === 'cleanup_pending') throw new Error('Cleanup remains unconfirmed. Do not repeat deletion.');
+        if (result.data.state !== 'discarded' && (await call('discard')).discarded !== true) throw new Error('Cleanup is unconfirmed. Keep this saved attempt.');
+        await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null);
+      });
+    } catch (err) { setError(err instanceof Error ? err.message : 'Cleanup is unconfirmed.'); }
+    finally { setBusy(false); }
+  };
+  return <section aria-label="Correct source file" className="space-y-2 border border-[var(--cf-border-subtle)] p-3 text-sm">
+    <h3>{attempt ? 'Continue saved correction' : 'Correct this source'}</h3>
+    <p>{otherAttempt ? 'Finish the saved correction for another revision first.' : 'The reviewed revision and its feedback stay in History. The corrected file becomes a private draft.'}</p>
+    <input type="file" aria-label="Corrected source file" onChange={event => setFile(event.target.files?.[0] ?? null)} disabled={busy || otherAttempt} />
+    <button type="button" disabled={!ready || busy || otherAttempt || Boolean(error && !attempt && !base)} onClick={() => void run()}>{busy ? 'Checking correction…' : attempt ? 'Continue correction' : 'Create correction draft'}</button>
+    {attempt && !otherAttempt ? <button type="button" disabled={busy} onClick={() => void discard()}>Discard unfinished upload</button> : null}
+    {error ? <p role="alert">{error}</p> : null}
+  </section>;
+}

@@ -8,7 +8,9 @@ export const isPipelineUploadToken = (value: unknown): value is string =>
 
 type UploadCommand = 'cardforge_reserve_pipeline_upload' | 'cardforge_prepare_pipeline_upload_submission'
   | 'cardforge_commit_pipeline_upload_submission' | 'cardforge_claim_pipeline_upload_cleanup'
-  | 'cardforge_finalize_pipeline_upload_cleanup' | 'cardforge_reserve_pipeline_media_correction_upload';
+  | 'cardforge_finalize_pipeline_upload_cleanup' | 'cardforge_reserve_pipeline_media_correction_upload'
+  | 'cardforge_create_media_author_revision_draft' | 'cardforge_submit_media_author_revision_draft'
+  | 'cardforge_read_media_correction_upload' | 'cardforge_claim_media_correction_cleanup' | 'cardforge_finalize_media_correction_cleanup';
 
 /** Native lineage authority, not a retry loop. Unreadable outcomes retain bytes. */
 export async function runPipelineUploadCommand(command: UploadCommand, args: Record<string, unknown>): Promise<unknown> {

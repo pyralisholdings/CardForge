@@ -7,6 +7,7 @@ import {
   readSourceReviewEvidence,
   changeOwnedPipelineSubmissionLifecycle,
   finalizeContributorTemplateSubmission,
+  submitContributorMediaCorrectionDraft,
   saveContributorPipelineMetadata,
   getCurrentPipelineRequestAccess,
   permanentlyDeletePipelineSubmission,
@@ -129,6 +130,10 @@ export async function POST(
       });
       revalidateCardForgeCatalog();
       return createNoStoreJsonResponse({ lifecycle });
+    }
+    if (body.action === 'submit_media_correction') {
+      requirePipelineRequestScope(access, 'assets.submit');
+      return createNoStoreJsonResponse(await submitContributorMediaCorrectionDraft(access.user.id, { submissionId }));
     }
     requirePipelineRequestScope(access, 'library.submit');
     return contributorDraftResponse(await finalizeContributorTemplateSubmission(access.user.id, { submissionId, metadata: body }));

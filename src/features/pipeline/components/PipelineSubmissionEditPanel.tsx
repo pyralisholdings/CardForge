@@ -22,6 +22,8 @@ import { contributorDraftReceipt, contributorTemplateRevisionBase } from '../lib
 import { EditSubmissionForm } from './PipelineSubmissionRows';
 import { ContributorReviewFeedback } from './ContributorReviewFeedback';
 import { ContributorRevisionContinue } from './ContributorRevisionContinue';
+import { ContributorMediaCorrection } from './ContributorMediaCorrection';
+import { PIPELINE_CORRECTION_STORAGE_BUCKET } from '../lib/pipelineUploadPolicy';
 
 export function PipelineSubmissionEditPanel({
   submission,
@@ -55,6 +57,7 @@ export function PipelineSubmissionEditPanel({
   const [requestedStudioDestination, setRequestedStudioDestination] = useState(submission.requestedStudioDestination ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const governedDraft = submission.assetType === 'templates' && submission.status === 'draft' && (submission.baseRevisionNumber ?? 0) > 0;
+  const mediaDraft = submission.status === 'draft' && submission.sourceStorageBucket === PIPELINE_CORRECTION_STORAGE_BUCKET;
 
   const destinationOptions = getPipelineStudioDestinationOptions(submission.assetType).map((value) => ({
     value,
@@ -65,6 +68,18 @@ export function PipelineSubmissionEditPanel({
     setIsSaving(true);
     let rejected = false;
     try {
+      if (submitDraft && mediaDraft) {
+        const response = await fetch(`/api/pipeline/${submission.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'submit_media_correction' }) });
+        const result = await response.clone().json().catch(() => null);
+        if (!response.ok || result?.submissionId !== submission.id || result.submitted !== true) {
+          rejected = response.status >= 400 && response.status < 500;
+          throw new Error(await readApiErrorMessage(response, 'The exact submission outcome could not be confirmed.'));
+        }
+        await onUpdated();
+        toast({ title: 'Correction submitted', description: 'The exact revision is ready for review.' });
+        return;
+      }
       const response = await fetch(`/api/pipeline/${submission.id}`, {
         method: submitDraft ? 'POST' : 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -113,7 +128,8 @@ export function PipelineSubmissionEditPanel({
 
   if (submission.editorialReviewStatus && submission.editorialReviewStatus !== 'pending') return <>
     <ContributorReviewFeedback submissionId={submission.id} renderNext={(feedback) => feedback.revisionBase && savedTemplates && onContinueRevision
-      ? <ContributorRevisionContinue templates={savedTemplates} revisionBase={feedback.revisionBase} onContinue={onContinueRevision} renderRecovery={renderRevisionRecovery} /> : null} />
+      ? <ContributorRevisionContinue templates={savedTemplates} revisionBase={feedback.revisionBase} onContinue={onContinueRevision} renderRecovery={renderRevisionRecovery} />
+      : feedback.mediaRevisionBase ? <ContributorMediaCorrection contributorId={submission.contributorId} base={feedback.mediaRevisionBase} onCreated={onUpdated} /> : null} />
     <p>This reviewed revision is preserved. Continue changes in a new revision of your saved work.</p>
   </>;
 
@@ -122,6 +138,14 @@ export function PipelineSubmissionEditPanel({
     <p>This revision keeps the published Template’s source, rights and classification. Continue design changes in your saved Template before submitting.</p>
     <p>{name}</p>
     <p>{description || 'No description on the published Template.'}</p>
+    <button type="button" disabled={isSaving} onClick={() => void save(true)}>Submit correction for review</button>
+    <button type="button" disabled={isSaving} onClick={onCancel}>Cancel</button>
+  </section>;
+
+  if (mediaDraft) return <section className="space-y-3">
+    <h3>Review your correction</h3>
+    <p>The corrected file is private until submission. The reviewed revision and its feedback stay in History.</p>
+    <a href={`/api/pipeline/${submission.id}/source`} target="_blank" rel="noreferrer">Open the exact corrected source</a>
     <button type="button" disabled={isSaving} onClick={() => void save(true)}>Submit correction for review</button>
     <button type="button" disabled={isSaving} onClick={onCancel}>Cancel</button>
   </section>;

@@ -10,7 +10,7 @@ import { getVisibleRegistryAccessTiers } from '../lib/registryContentAssets';
 import type { PipelineEngagement } from '../lib/pipelineEngagement';
 import type { PipelineSubmission } from '../lib/pipelineProgram';
 
-export const readPipelineEngagement = async (submissionId: string): Promise<PipelineEngagement> => {
+export const getCurrentPipelineViewer = async (): Promise<PipelineEngagementViewer> => {
   const access = await getCurrentCardforgeUserAccess();
   const entitlement = await resolveCardforgeEntitlementForAccess(access);
   // Panel reads must never enroll or update a Contributor profile.
@@ -20,8 +20,11 @@ export const readPipelineEngagement = async (submissionId: string): Promise<Pipe
     active: access.ownerAccess.isOwner || profile?.status === 'active',
     scopes: resolveContributorScopes({ isOwner: access.ownerAccess.isOwner, profileStatus: profile?.status ?? null, canDraftCampaigns: false }),
   };
-  return readPipelineEngagementForViewer(submissionId, { userId: access.user?.id ?? null, accessMode: entitlement.accessMode, isOwner: access.ownerAccess.isOwner, contribution });
+  return { userId: access.user?.id ?? null, accessMode: entitlement.accessMode, isOwner: access.ownerAccess.isOwner, contribution };
 };
+
+export const readPipelineEngagement = async (submissionId: string): Promise<PipelineEngagement> =>
+  readPipelineEngagementForViewer(submissionId, await getCurrentPipelineViewer());
 
 export interface PipelineEngagementViewer {
   userId: string | null; accessMode: import('../lib/registryContentAssets').RegistryViewerAccess;

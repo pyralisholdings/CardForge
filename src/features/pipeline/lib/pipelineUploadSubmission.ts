@@ -378,7 +378,7 @@ const downloadUploadedObject = async (storagePath: string): Promise<Blob> => {
   return data;
 };
 
-const assertUploadedSetPackage = async (data: Blob): Promise<void> => {
+export const assertUploadedSetPackage = async (data: Blob): Promise<void> => {
   try {
     const snapshot = await decodeCardForgeProjectPackage(data);
     const document = hydrateCardForgeProjectSnapshot(snapshot);

@@ -55,8 +55,11 @@ import type { PipelineProgramView } from '@/features/pipeline/lib/pipelineProgra
 import { isRepositoryStyle } from '@/features/pipeline/lib/registryContentValidation';
 import type { AppearanceStylePreset, TCGCardTemplate } from '@/domain/templates';
 
-const getFontPreviewFormat = (url: string): string => {
-  const extension = url.split('?')[0]?.split('.').pop()?.toLowerCase();
+const getFontPreviewFormat = (url: string, mimeType?: string | null): string => {
+  if (mimeType === 'font/woff2') return 'woff2';
+  if (mimeType === 'font/woff' || mimeType === 'application/font-woff') return 'woff';
+  if (mimeType === 'font/ttf' || mimeType === 'application/x-font-ttf') return 'truetype';
+  const extension = /[?&]format=(woff2?|ttf|otf)(?:&|$)/u.exec(url)?.[1] ?? url.split('?')[0]?.split('.').pop()?.toLowerCase();
   if (extension === 'woff2') return 'woff2';
   if (extension === 'woff') return 'woff';
   if (extension === 'ttf') return 'truetype';
@@ -460,7 +463,7 @@ function AssetPreview({
           <style>{[
             '@font-face {',
             `  font-family: "${fontFamily}";`,
-            `  src: url("${fontUrl.replace(/"/g, '\\"')}") format("${getFontPreviewFormat(fontUrl)}");`,
+            `  src: url("${fontUrl.replace(/"/g, '\\"')}") format("${getFontPreviewFormat(fontUrl, submission.sourceMimeType)}");`,
             '  font-weight: 100 900;',
             '  font-style: normal;',
             '  font-display: swap;',

@@ -8,8 +8,10 @@ import { revalidateCardForgeCatalog } from './catalogCache';
 import { z } from 'zod/v4';
 import { getPipelineContributorSummary } from '../lib/pipelineStore';
 import { runPipelineUploadCommand, isPipelineUploadToken } from '../lib/pipelineUploadCommitments';
-import { uploadIdentity, validatePipelineUploadDescriptor } from '../lib/pipelineUploadSubmission';
+import { assertUploadedSetPackage, uploadIdentity, validatePipelineUploadDescriptor, validateUploadedAssetBytes } from '../lib/pipelineUploadSubmission';
 import { PIPELINE_CORRECTION_STORAGE_BUCKET } from '../lib/pipelineUploadPolicy';
+import { isContributorUploadAssetType } from '../lib/pipelineItems';
+import { createHash } from 'node:crypto';
 
 type Viewer = Awaited<ReturnType<typeof resolvePipelineAgentViewer>>;
 const invalid = () => new PipelineStoreError('Provide one exact supported Contributor draft request.', 400);
@@ -17,8 +19,41 @@ const invalid = () => new PipelineStoreError('Provide one exact supported Contri
 const mediaCorrectionUploadInput = z.object({
   parentSubmissionId: z.uuid(), attemptId: z.uuid(), reviewedAt: z.iso.datetime({ offset: true }),
   parentContentVersion: z.string().regex(/^[a-f0-9]{32}$/u),
-  fileName: z.string(), fileSizeBytes: z.number(), mimeType: z.string(),
+  fileName: z.string(), fileSizeBytes: z.number(), mimeType: z.string(), fileSha256: z.string().regex(/^[a-f0-9]{64}$/u),
 }).strict();
+
+export async function readContributorMediaCorrectionAttempt(actorUserId: string, input: unknown) {
+  const parsed = z.object({ parentSubmissionId: z.uuid(), attemptId: z.uuid() }).strict().safeParse(input);
+  if (!parsed.success) throw invalid();
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
+  const value = await runPipelineUploadCommand('cardforge_read_media_correction_upload', {
+    p_actor: viewer.userId, p_parent_id: parsed.data.parentSubmissionId, p_attempt_id: parsed.data.attemptId,
+  });
+  const receipt = z.object({ state: z.enum(['absent','pending','uploaded','owned','cleanup_pending','discarded']), submissionId: z.uuid().nullable() }).strict().safeParse(value);
+  if (!receipt.success || (receipt.data.state === 'owned' ? receipt.data.submissionId !== parsed.data.attemptId : receipt.data.submissionId !== null)) {
+    throw new PipelineStoreError('The exact correction receipt could not be confirmed.', 503);
+  }
+  return receipt.data;
+}
+
+/** Claim the existing upload cleanup before deleting; uncertain deletion is never replayed. */
+export async function discardContributorMediaCorrectionUpload(actorUserId: string, input: unknown) {
+  const parsed = z.object({ parentSubmissionId: z.uuid(), attemptId: z.uuid() }).strict().safeParse(input); if (!parsed.success) throw invalid();
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
+  const claim = await runPipelineUploadCommand('cardforge_claim_media_correction_cleanup', {
+    p_actor: viewer.userId, p_parent_id: parsed.data.parentSubmissionId, p_attempt_id: parsed.data.attemptId,
+  }) as { token?: unknown; storagePath?: unknown };
+  if (!isPipelineUploadToken(claim.token) || typeof claim.storagePath !== 'string'
+    || !new RegExp(`^pipeline-revision-v1/${parsed.data.attemptId}/source\\.(png|jpg|webp|cfsvg|woff2?|ttf|otf|cardforge)$`, 'u').test(claim.storagePath)) {
+    throw new PipelineStoreError('The exact cleanup claim could not be confirmed. No deletion was attempted.', 503);
+  }
+  const db = getSupabaseServerClient(); if (!db) throw new PipelineStoreError('Cleanup is unconfirmed. Retain the exact attempt.', 503);
+  const removed = await db.storage.from(PIPELINE_CORRECTION_STORAGE_BUCKET).remove([claim.storagePath]).catch(() => ({ error: true }));
+  if (removed.error) throw new PipelineStoreError('Cleanup is unconfirmed. Retain the exact attempt and do not repeat deletion.', 503);
+  const done = await runPipelineUploadCommand('cardforge_finalize_media_correction_cleanup', { p_attempt_id: parsed.data.attemptId, p_token: claim.token });
+  if (done !== true) throw new PipelineStoreError('Cleanup is unconfirmed. Retain the exact attempt.', 503);
+  return { discarded: true };
+}
 
 /** Reserve one exact private correction source using the existing upload authority.
  * An observed object is never overwritten; the caller must reconcile its bytes. */
@@ -38,7 +73,7 @@ export async function prepareContributorMediaCorrectionUpload(actorUserId: strin
   const reserved = await runPipelineUploadCommand('cardforge_reserve_pipeline_media_correction_upload', {
     p_actor: viewer.userId, p_attempt_id: parsed.data.attemptId, p_parent_id: parent.id,
     p_reviewed_at: parsed.data.reviewedAt, p_parent_version: parsed.data.parentContentVersion,
-    p_descriptor: uploadIdentity(descriptor),
+    p_descriptor: uploadIdentity(descriptor), p_expected_sha256: parsed.data.fileSha256,
   }) as { storagePath?: unknown; lineageId?: unknown; objectExists?: unknown };
   const extension = descriptor.extension === 'svg' ? 'cfsvg' : descriptor.extension;
   const expectedPath = `pipeline-revision-v1/${parsed.data.attemptId}/source.${extension}`;
@@ -52,6 +87,71 @@ export async function prepareContributorMediaCorrectionUpload(actorUserId: strin
     .createSignedUploadUrl(expectedPath, { upsert: false });
   if (uploadError || !data?.signedUrl) throw new PipelineStoreError('The private upload could not be prepared. Keep the exact attempt for retry.', 503);
   return { storagePath: expectedPath, lineageId: reserved.lineageId, objectExists: false as const, signedUrl: data.signedUrl };
+}
+
+/** Validate the exact private object before atomically retaining its parent and creating a draft. */
+export async function createContributorMediaCorrectionDraft(actorUserId: string, input: unknown) {
+  const parsed = z.object({ attemptId: z.uuid(), parentSubmissionId: z.uuid().optional() }).strict().safeParse(input); if (!parsed.success) throw invalid();
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
+  const db = getSupabaseServerClient(); if (!db) throw new PipelineStoreError('Pipeline storage is unavailable.', 503);
+  const { data: attempt, error } = await db.from('cardforge_pipeline_revision_uploads')
+    .select('id,contributor_id,parent_submission_id,storage_path,descriptor,expected_sha256').eq('id', parsed.data.attemptId)
+    .eq('contributor_id', viewer.userId).maybeSingle();
+  if (error) throw new PipelineStoreError('The exact upload receipt is unavailable; retain the attempt.', 503);
+  if (!attempt || attempt.contributor_id !== viewer.userId
+    || parsed.data.parentSubmissionId && attempt.parent_submission_id !== parsed.data.parentSubmissionId) throw new PipelineStoreError('The exact upload was not found.', 404);
+  const { data: parent, error: parentError } = await db.from('cardforge_contributor_asset_submissions')
+    .select('id,contributor_id,asset_type,requested_studio_destination').eq('id', attempt.parent_submission_id).maybeSingle();
+  if (parentError) throw new PipelineStoreError('The exact reviewed revision is unavailable.', 503);
+  if (!parent || parent.contributor_id !== viewer.userId || !attempt.descriptor || typeof attempt.descriptor !== 'object') {
+    throw new PipelineStoreError('The exact upload identity could not be confirmed.', 409);
+  }
+  const stored = attempt.descriptor as Record<string, unknown>;
+  const summary = await getPipelineContributorSummary(viewer.userId);
+  const descriptor = validatePipelineUploadDescriptor({ assetType: parent.asset_type, studioDestination: parent.requested_studio_destination,
+    fileName: stored.fileName, fileSizeBytes: stored.fileSizeBytes, mimeType: stored.mimeType, maxFileSizeMb: summary.maxSubmissionFileSizeMb });
+  const identity = uploadIdentity(descriptor);
+  if (Object.keys(stored).length !== Object.keys(identity).length
+    || Object.entries(identity).some(([key, value]) => stored[key] !== value)
+    || attempt.storage_path !== `pipeline-revision-v1/${parsed.data.attemptId}/source.${identity.transportExtension}`) {
+    throw new PipelineStoreError('The exact upload identity could not be confirmed.', 409);
+  }
+  const { data: blob, error: downloadError } = await db.storage.from(PIPELINE_CORRECTION_STORAGE_BUCKET).download(attempt.storage_path);
+  if (downloadError || !blob) throw new PipelineStoreError('The private upload is incomplete or unavailable. Keep the exact attempt for retry.', 503);
+  if (blob.size !== descriptor.fileSizeBytes) throw new PipelineStoreError('The private upload size does not match the reservation.', 409);
+  if (descriptor.assetType === 'sets') await assertUploadedSetPackage(blob);
+  else await validateUploadedAssetBytes(descriptor, blob);
+  const digest = createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex');
+  if (digest !== attempt.expected_sha256) throw new PipelineStoreError('The uploaded bytes do not match the saved correction attempt.', 409);
+  const candidateId = await runPipelineUploadCommand('cardforge_create_media_author_revision_draft', {
+    p_actor: viewer.userId, p_attempt_id: parsed.data.attemptId, p_source_sha256: digest,
+  });
+  if (candidateId !== parsed.data.attemptId) throw new PipelineStoreError('The exact draft receipt could not be confirmed.', 503);
+  return { submissionId: candidateId, sourceSha256: digest };
+}
+
+/** Resubmission revalidates source bytes and the native transaction rechecks the retained parent. */
+export async function submitContributorMediaCorrectionDraft(actorUserId: string, input: unknown) {
+  const parsed = contributorDraftExactInput.safeParse(input); if (!parsed.success) throw invalid();
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
+  const db = getSupabaseServerClient(); if (!db) throw new PipelineStoreError('Pipeline is unavailable.', 503);
+  const { data: draft, error } = await db.from('cardforge_contributor_asset_submissions')
+    .select('id,contributor_id,status,source_storage_bucket').eq('id', parsed.data.submissionId).maybeSingle();
+  if (error) throw new PipelineStoreError('The exact draft is unavailable.', 503);
+  if (!draft || draft.contributor_id !== viewer.userId || draft.source_storage_bucket !== PIPELINE_CORRECTION_STORAGE_BUCKET) {
+    throw new PipelineStoreError('The exact authorized draft was not found.', 404);
+  }
+  if (draft.status === 'draft') {
+    const summary = await getPipelineContributorSummary(viewer.userId);
+    if (summary.remainingSubmissions <= 0) throw new PipelineStoreError('Your monthly submission allowance is exhausted.', 409);
+  }
+  await createContributorMediaCorrectionDraft(actorUserId, { attemptId: parsed.data.submissionId });
+  const result = await runPipelineUploadCommand('cardforge_submit_media_author_revision_draft', {
+    p_actor: viewer.userId, p_submission_id: parsed.data.submissionId,
+  });
+  if (result !== parsed.data.submissionId) throw new PipelineStoreError('The exact submission receipt could not be confirmed.', 503);
+  revalidateCardForgeCatalog();
+  return { submissionId: result, submitted: true };
 }
 export async function getContributorReviewFeedback(actorUserId: string, input: unknown) {
   const parsed = contributorDraftExactInput.safeParse(input); if (!parsed.success) throw invalid();
@@ -71,6 +171,7 @@ export async function getContributorReviewFeedback(actorUserId: string, input: u
   }
   const reviewStatus = history ? history.reviewStatus : row.editorial_review_status ?? 'pending';
   let revisionBase = null;
+  let mediaRevisionBase = null;
   if (row.asset_type === 'templates' && ['submitted', 'voting', 'publish_candidate'].includes(row.status)
     && !row.trashed_at && !row.published_at && !row.owner_status_override
     && !history && row.editorial_review_status === 'revise' && row.editorial_reviewed_at && row.target_registry_asset_id) {
@@ -79,10 +180,17 @@ export async function getContributorReviewFeedback(actorUserId: string, input: u
     revisionBase = { parentSubmissionId: row.id, assetId: row.target_registry_asset_id,
       reviewedAt: row.editorial_reviewed_at, parentContentVersion: version.data };
   }
+  if (isContributorUploadAssetType(row.asset_type) && ['submitted', 'voting', 'publish_candidate'].includes(row.status)
+    && !row.trashed_at && !row.published_at && !row.owner_status_override
+    && !history && row.editorial_review_status === 'revise' && row.editorial_reviewed_at && row.lineage_id) {
+    const version = await db.rpc('cardforge_media_parent_content_version', { p_submission_id: row.id });
+    if (version.error || typeof version.data !== 'string') throw new PipelineStoreError('The exact reviewed revision is unavailable.', 503);
+    mediaRevisionBase = { parentSubmissionId: row.id, reviewedAt: row.editorial_reviewed_at, parentContentVersion: version.data };
+  }
   const result = contributorReviewFeedback.safeParse({ submissionId: row.id, lineageId: row.lineage_id ?? null,
     revisionNumber: row.revision_number ?? null, reviewStatus,
     authorNote: history ? history.authorNote : reviewStatus === 'pending' ? null : row.author_review_note || null,
-    reviewedAt: history ? history.reviewedAt : row.editorial_reviewed_at ?? null, revisionBase });
+    reviewedAt: history ? history.reviewedAt : row.editorial_reviewed_at ?? null, revisionBase, ...(mediaRevisionBase ? { mediaRevisionBase } : {}) });
   if (!result.success) throw new PipelineStoreError('Exact review feedback could not be verified.', 503);
   return result.data;
 }
