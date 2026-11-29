@@ -92,6 +92,26 @@ it('saves changed Roadmap text directly through the existing form', async () => 
   expect(props.onSaved).toHaveBeenCalledWith(saved);
 });
 
+it('submits only the edited Roadmap description through the existing form', async () => {
+  const item = { id: 'item', itemType: 'feature', title: 'A  title with  spacing', description: 'Original description', visibleMonth: '2026-11', monthlyCostCents: null, updatedAt: '2026-11-27T00:00:00Z' } as RoadmapItem;
+  const saved = { ...item, description: 'Changed description' };
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ publication: { value: saved, receipt: { committed: true, message: 'Saved' } } }) });
+  vi.stubGlobal('fetch', fetchMock);
+  const props = { item, onSaved: vi.fn() };
+  let tree = render(OwnerRoadmapItemEditor, props);
+  await click(button(tree, 'Edit details'));
+  tree = render(OwnerRoadmapItemEditor, props);
+  expect(nodes(tree).find(node => node.type === 'button' && node.props.type === 'submit')!.props.disabled).toBe(true);
+  input(nodes(tree).find(node => node.type === 'textarea')!, 'Changed description');
+  tree = render(OwnerRoadmapItemEditor, props);
+  await (tree.props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault: () => {} });
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body).toMatchObject({ description: 'Changed description', expectedUpdatedAt: item.updatedAt });
+  expect(body).not.toHaveProperty('title');
+  expect(body).not.toHaveProperty('visibleMonth');
+  expect(props.onSaved).toHaveBeenCalledWith(saved);
+});
+
 it('saves an incomplete checkpoint without submitting unchanged expense fields', async () => {
   const item = { id: 'cost', itemType: 'roi_checkpoint', title: 'Original', description: '', visibleMonth: '2026-11', monthlyCostCents: 2000, expenseProvider: 'Provider', expensePlan: 'Plan', expenseSourceUrl: null, expenseVerifiedAt: null, expenseState: null, updatedAt: '2026-11-27T00:00:00Z' } as RoadmapItem;
   const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ item }) }).mockResolvedValueOnce({ ok: true, json: async () => ({ publication: { value: item, receipt: { committed: true, message: 'Saved' } } }) });

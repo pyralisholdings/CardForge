@@ -49,11 +49,20 @@ export const updateRoadmapItemDetails = async (input: {
   if (typeof input.itemId !== 'string' || !input.itemId) throw new RoadmapStoreError('Roadmap item is required.', 400);
   if (typeof input.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(input.expectedUpdatedAt))) throw new RoadmapStoreError('Reload the current roadmap item before saving.', 409);
   if (input.itemType !== 'feature' && input.itemType !== 'shipped_update' && input.itemType !== 'roi_checkpoint') throw new RoadmapStoreError('Roadmap item type is required.', 400);
-  const normalized = normalizeRoadmapSuggestion(input.title, await getRoadmapSettings());
-  if (!normalized.ok) throw new RoadmapStoreError(normalized.message, 400);
-  if (typeof input.description !== 'string' || input.description.length > 420) throw new RoadmapStoreError('Description must be 420 characters or fewer.', 400);
-  if (typeof input.visibleMonth !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.visibleMonth)) throw new RoadmapStoreError('Choose a valid month.', 400);
-  const values: Record<string, unknown> = { title: normalized.value, description: input.description.trim() || null, visible_month: input.visibleMonth };
+  const values: Record<string, unknown> = {};
+  if (input.title !== undefined) {
+    const normalized = normalizeRoadmapSuggestion(input.title, await getRoadmapSettings());
+    if (!normalized.ok) throw new RoadmapStoreError(normalized.message, 400);
+    values.title = normalized.value;
+  }
+  if (input.description !== undefined) {
+    if (typeof input.description !== 'string' || input.description.length > 420) throw new RoadmapStoreError('Description must be 420 characters or fewer.', 400);
+    values.description = input.description.trim() || null;
+  }
+  if (input.visibleMonth !== undefined) {
+    if (typeof input.visibleMonth !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.visibleMonth)) throw new RoadmapStoreError('Choose a valid month.', 400);
+    values.visible_month = input.visibleMonth;
+  }
   if (input.itemType === 'roi_checkpoint') {
     if (input.monthlyCostCents !== undefined) {
       if (!Number.isSafeInteger(input.monthlyCostCents) || (input.monthlyCostCents as number) <= 0) throw new RoadmapStoreError('Enter a positive monthly cost in cents.', 400);
@@ -81,6 +90,7 @@ export const updateRoadmapItemDetails = async (input: {
       values.expense_state = input.expenseState;
     }
   }
+  if (Object.keys(values).length === 0) throw new RoadmapStoreError('Change a Roadmap detail before saving.', 400);
   const supabase = getSupabaseServerClient();
   if (!supabase) throw new RoadmapStoreError('Roadmap database is not configured yet.', 503);
   const { data, error } = await supabase.from('cardforge_roadmap_items').update(values)
