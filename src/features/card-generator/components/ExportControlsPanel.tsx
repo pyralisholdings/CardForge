@@ -497,7 +497,7 @@ export function ExportControlsPanel({
                     <p className="text-xs text-muted-foreground">{rasterQuality.description}</p>
                     {rasterDimensions ? (
                       <p className="text-xs text-muted-foreground">
-                        {rasterDimensions.widthPx} × {rasterDimensions.heightPx} pixels per face for the first template;
+                        {rasterDimensions.widthPx} × {rasterDimensions.heightPx} pixels across the trimmed face of the first template;
                         approximately {rasterDimensions.effectivePixelsPerInch} PPI at its intended size. A larger
                         export cannot restore detail missing from original artwork.
                       </p>
