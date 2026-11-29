@@ -32,11 +32,14 @@ export async function GET(request?: Request) {
       return createNoStoreJsonResponse({ sharedTrash });
     }
     const access = await timing.track('contributor_access', getCurrentPipelineRequestAccess);
-    requirePipelineRequestScope(access, 'assets.review');
+    const ownOnly = !access.isOwner && !access.scopes?.includes('assets.review');
+    if (ownOnly && !access.scopes?.includes('assets.submit') && !access.scopes?.includes('library.submit')) {
+      requirePipelineRequestScope(access, 'assets.review');
+    }
     const program = await timing.track('library_program', () => getPipelineLibraryProgramView(
       access.user.id,
       getPipelineContributorIds(access.user.id),
-      { includeRegistryRecipePayloads: access.isOwner, trash: request ? new URL(request.url).searchParams.get('trash') ?? 'active' : 'active' },
+      { includeRegistryRecipePayloads: access.isOwner, trash: request ? new URL(request.url).searchParams.get('trash') ?? 'active' : 'active', ownOnly },
     ));
     const response = createNoStoreJsonResponse({
       ownerAccess: access.ownerAccess,

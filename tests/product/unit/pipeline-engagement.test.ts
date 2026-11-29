@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({ access: vi.fn(), entitlement: vi.fn(), capabilities: vi.fn(), policy: vi.fn(), heartVisible: vi.fn(), hearts: vi.fn(), database: vi.fn(), row: {} as Record<string, unknown>, publication: [] as unknown[], votes: [] as unknown[], databaseError: null as unknown, selections: [] as string[], activeScopes: ['assets.review'] as string[] }));
 vi.mock('@/features/account/server', () => ({ getCurrentCardforgeUserAccess: f.access, resolveCardforgeEntitlementForAccess: f.entitlement }));
-vi.mock('@/features/contributor-access/server', () => ({ getContributorProfileCapabilities: async () => ({ status: (await f.capabilities()).active ? 'active' : 'inactive' }), resolveContributorScopes: () => f.activeScopes, hasContributionScope: (scopes: string[], scope: string) => scopes.includes(scope) }));
+vi.mock('@/features/contributor-access/server', () => ({ readContributorCapabilities: f.capabilities, hasContributionScope: (scopes: string[], scope: string) => scopes.includes(scope) }));
 vi.mock('@/features/pipeline/lib/pipelineStore', () => ({ getPipelineVotePolicy: f.policy }));
 vi.mock('@/features/pipeline/lib/pipelineHearts', () => ({ isPipelineLineageId: (value: unknown) => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value), getViewerVisiblePipelineLineageIds: f.heartVisible, getPipelineHeartMetrics: f.hearts }));
 vi.mock('@/infrastructure/database/supabaseServer', () => ({ getSupabaseServerClient: f.database }));

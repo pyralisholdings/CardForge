@@ -54,7 +54,8 @@ async function snapshot(submissionId: string, viewer: Viewer) {
   if (error) throw new PipelineStoreError('Exact Contributor draft is unavailable.', 503);
   if (!row || row.id !== submissionId || (!viewer.isOwner && row.contributor_id !== viewer.userId)) throw new PipelineStoreError('This exact authorized draft was not found; no sibling was substituted.', 404);
   const governedDraft = row.author_resubmission_parent_id != null && row.template_review_context != null;
-  const canSaveMetadata = !governedDraft && hasContributionScope(viewer.contribution.scopes, 'assets.submit') && !['published', 'rejected'].includes(row.status) && row.media_presentation == null && row.editorial_review_status === 'pending' && row.editorial_reviewed_at == null;
+  const metadataScope = row.asset_type === 'templates' ? 'library.submit' : 'assets.submit';
+  const canSaveMetadata = !governedDraft && hasContributionScope(viewer.contribution.scopes, metadataScope) && !['published', 'rejected'].includes(row.status) && row.media_presentation == null && row.editorial_review_status === 'pending' && row.editorial_reviewed_at == null;
   const canFinalize = hasContributionScope(viewer.contribution.scopes, 'library.submit') && row.contributor_id === viewer.userId && row.status === 'draft' && row.asset_type === 'templates';
   const parsed = contributorDraftSnapshot.safeParse({ submissionId: row.id, contributorId: row.contributor_id, lineageId: row.lineage_id ?? null, revisionNumber: row.revision_number ?? null, assetType: row.asset_type, status: row.status,
     metadata: { name: row.name, description: row.description ?? '', previewUrl: row.preview_url ?? '', sourceNotes: row.source_notes ?? '', specialtyTags: row.specialty_tags ?? [], useCaseTags: row.use_case_tags ?? [],
@@ -70,9 +71,10 @@ export async function getContributorPipelineDraft(actorUserId: string, input: un
 }
 async function change(actorUserId: string, input: unknown, finalize: boolean) {
   const parsed = contributorDraftWriteInput.safeParse(input); if (!parsed.success) throw invalid();
-  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, finalize ? 'library.submit' : 'assets.submit');
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, finalize ? 'library.submit' : undefined);
   // Exact private read and eligibility precede any write; native owners recheck at mutation.
   const before = await snapshot(parsed.data.submissionId, viewer);
+  if (!finalize) requireScope(viewer, before.assetType === 'templates' ? 'library.submit' : 'assets.submit');
   if (finalize && before.contributorId !== viewer.userId) throw new PipelineStoreError('Only the original draft owner can submit this Template.', 403);
   if (!(finalize ? before.canFinalize : before.canSaveMetadata)) throw new PipelineStoreError(before.unavailableReason ?? 'This exact action is not permitted for this draft.', 409);
   let receipt: ContributorDraftReceipt;

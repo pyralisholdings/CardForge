@@ -37,7 +37,14 @@ export async function listAgentPipelineSubmissions(actorUserId: string, input: u
     return { ...page, items: page.items.map(row => project(row, row.ownedByViewer)) };
   }
   if (scope === 'all' && !viewer.isOwner) throw new PipelineStoreError('Owner access is required for all submissions.', 403);
-  requireScope(viewer, scope === 'own' ? 'assets.submit' : 'assets.review');
+  if (scope === 'own') {
+    if (!viewer.contribution.active || !(['assets.submit', 'library.submit'] as const)
+      .some(lane => hasContributionScope(viewer.contribution.scopes, lane))) {
+      throw new PipelineStoreError('Your account does not have permission for this Pipeline action.', 403);
+    }
+  } else {
+    requireScope(viewer, 'assets.review');
+  }
   const { settings } = await fetchContributorSettings();
   const page = await fetchPipelineSubmissionPage({ currentUserId: viewer.userId, profiles: [], includeRegistryRecipePayloads: false,
     allowSelfVoting: settings.allowContributorSelfVoting, query: { ...query, scope } });

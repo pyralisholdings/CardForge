@@ -17,7 +17,6 @@ it('browser metadata Save uses the shared actor-derived command and retains comm
   f.save.mockResolvedValue({ snapshot: null, receipt });
   const response = await PATCH(request('PATCH'), params);
   expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ updated: true, receipt: { outcome: 'committed', metadataCommitted: true } });
-  expect(f.scope).toHaveBeenCalledWith(expect.anything(), 'assets.submit');
   expect(f.save).toHaveBeenCalledExactlyOnceWith('author', { submissionId: id, metadata: { name: 'Exact authored metadata' } });
 });
 it('browser finalization returns retained metadata without a false submitted Boolean', async () => {
@@ -32,9 +31,10 @@ it('browser uncertain finalization is nonretryable and preserves its partial rec
   expect(response.status).toBe(503); expect(await response.json()).toMatchObject({ error: { retryable: false, nextAction: expect.stringContaining('do not replay automatically') }, receipt: { outcome: 'uncertain', submitted: null } });
   expect(f.finalize).toHaveBeenCalledOnce();
 });
-it('denies browser scope before any metadata/finalization command', async () => {
+it('returns a denial from the shared exact-type metadata command and gates finalization', async () => {
+  f.save.mockRejectedValue(new PipelineStoreError('Not permitted', 403));
   f.scope.mockImplementation(() => { throw new PipelineStoreError('Not permitted', 403); });
   expect((await PATCH(request('PATCH'), params)).status).toBe(403);
   expect((await POST(request('POST'), params)).status).toBe(403);
-  expect(f.save).not.toHaveBeenCalled(); expect(f.finalize).not.toHaveBeenCalled();
+  expect(f.save).toHaveBeenCalledOnce(); expect(f.finalize).not.toHaveBeenCalled();
 });

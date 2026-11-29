@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { projectPipelineProgramForViewer } from '@/features/pipeline/lib/pipelineProgramView';
 import type { PipelineProgramView } from '@/features/pipeline/lib/pipelineProgram';
 
-const boundary = vi.hoisted(() => ({ program: null as unknown, isOwner: false }));
+const boundary = vi.hoisted(() => ({ program: null as unknown, isOwner: false, scopes: ['assets.review'] as string[], read: vi.fn() }));
 vi.mock('@/features/pipeline/server', async () => ({
   PipelineStoreError: class extends Error {},
-  getCurrentPipelineRequestAccess: async () => ({ user: { id: 'author' }, isOwner: boundary.isOwner, isContributor: true, ownerAccess: {} }),
-  getPipelineLibraryProgramView: async () => boundary.program,
+  getCurrentPipelineRequestAccess: async () => ({ user: { id: 'author' }, isOwner: boundary.isOwner, isContributor: true, ownerAccess: {}, scopes: boundary.scopes }),
+  getPipelineLibraryProgramView: (...args: unknown[]) => { boundary.read(...args); return boundary.program; },
   getPipelineContributorIds: (id: string) => [id],
   projectPipelineProgramForViewer: (await import('@/features/pipeline/lib/pipelineProgramView')).projectPipelineProgramForViewer,
   requirePipelineRequestScope: () => {},
@@ -33,5 +33,12 @@ describe('Pipeline review privacy', () => {
     expect(visible.submissions[0].sourceUrl).toBe('private');
     expect(visible.submissions[1].sourceUrl).toBeNull();
     expect(projectPipelineProgramForViewer(full, { currentUserId: 'owner', isOwner: true })).toBe(full);
+  });
+  it('requests the own-only projection for a Template submitter without review access', async () => {
+    boundary.isOwner = false; boundary.scopes = ['library.submit'];
+    boundary.program = { submissions: [], votingQueue: [], contributions: [] };
+    boundary.read.mockClear();
+    expect((await GET(new Request('https://example.test/api/pipeline/library'))).status).toBe(200);
+    expect(boundary.read).toHaveBeenCalledWith('author', ['author'], expect.objectContaining({ ownOnly: true }));
   });
 });

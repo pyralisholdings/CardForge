@@ -101,13 +101,21 @@ it('does not infer metadata commit after an unconfirmed update', async () => {
 });
 for (const condition of ['inactive', 'scope', 'other', 'published', 'presentation', 'reviewed', 'forged'] as const) it(`denies ${condition} metadata access before any write`, async () => {
   if (condition === 'inactive') f.contribution.mockResolvedValue({ active: false, scopes: ['assets.submit'] });
-  if (condition === 'scope') f.contribution.mockResolvedValue({ active: true, scopes: ['library.submit'] });
+  if (condition === 'scope') f.contribution.mockResolvedValue({ active: true, scopes: ['assets.submit'] });
   if (condition === 'other') f.row.contributor_id = 'someone-else';
   if (condition === 'published') f.row.status = 'published';
   if (condition === 'presentation') f.row.media_presentation = { inherited: true };
   if (condition === 'reviewed') { f.row.editorial_review_status = 'revise'; f.row.editorial_reviewed_at = '2026-11-26T12:00:00Z'; }
   await expect(saveContributorPipelineMetadata('author', { submissionId: id, metadata, ...(condition === 'forged' ? { actorId: 'other' } : {}) })).rejects.toThrow();
   expect(f.writes).toEqual([]); expect(f.rpc).not.toHaveBeenCalled();
+});
+it('allows Template-only metadata saves but denies the media lane on the same Template', async () => {
+  f.contribution.mockResolvedValue({ active: true, scopes: ['library.submit'] });
+  expect((await saveContributorPipelineMetadata('author', { submissionId: id, metadata })).receipt.outcome).toBe('committed');
+  f.writes = [];
+  f.contribution.mockResolvedValue({ active: true, scopes: ['assets.submit'] });
+  await expect(saveContributorPipelineMetadata('author', { submissionId: id, metadata })).rejects.toThrow();
+  expect(f.writes).toEqual([]);
 });
 it('denies another Contributor private draft read', async () => {
   f.row.contributor_id = 'other'; await expect(getContributorPipelineDraft('author', { submissionId: id })).rejects.toMatchObject({ status: 404 });

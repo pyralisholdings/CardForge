@@ -1,5 +1,5 @@
 import { getCurrentCardforgeUserAccess, resolveCardforgeEntitlementForAccess } from '@/features/account/server';
-import { getContributorProfileCapabilities, resolveContributorScopes, hasContributionScope } from '@/features/contributor-access/server';
+import { readContributorCapabilities, hasContributionScope } from '@/features/contributor-access/server';
 import { getSupabaseServerClient } from '@/infrastructure/database/supabaseServer';
 import { getPipelineVotePolicy } from '../lib/pipelineStore';
 import { PipelineStoreError } from '../lib/pipelineStoreError';
@@ -14,12 +14,9 @@ export const readPipelineEngagement = async (submissionId: string): Promise<Pipe
   const access = await getCurrentCardforgeUserAccess();
   const entitlement = await resolveCardforgeEntitlementForAccess(access);
   // Panel reads must never enroll or update a Contributor profile.
-  const profile = access.user && entitlement.authorities.contributor && !access.ownerAccess.isOwner
-    ? await getContributorProfileCapabilities(access.user.id) : null;
-  const contribution = {
-    active: access.ownerAccess.isOwner || profile?.status === 'active',
-    scopes: resolveContributorScopes({ isOwner: access.ownerAccess.isOwner, profileStatus: profile?.status ?? null, canDraftCampaigns: false }),
-  };
+  const contribution = access.user
+    ? await readContributorCapabilities({ user: access.user, entitlement, isOwner: access.ownerAccess.isOwner })
+    : { active: false, scopes: [] };
   return readPipelineEngagementForViewer(submissionId, { userId: access.user?.id ?? null, accessMode: entitlement.accessMode, isOwner: access.ownerAccess.isOwner, contribution });
 };
 

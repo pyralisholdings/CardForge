@@ -104,6 +104,18 @@ describe('canonical agent Pipeline actions', () => {
     await expect(listAgentPipelineSubmissions('oauth-actor', { scope: 'review' })).rejects.toMatchObject({ status: 403 }); expect(f.rpc).not.toHaveBeenCalled();
   });
 
+  it('allows either submit lane to list only its own submissions, without granting the review queue', async () => {
+    for (const lane of ['assets.submit', 'library.submit']) {
+      f.capabilities.mockResolvedValue({ active: true, scopes: [lane] });
+      f.rpc.mockResolvedValue({ data: [{ submission_id: null, total_count: 0 }], error: null });
+      await listAgentPipelineSubmissions('oauth-actor', { scope: 'own' });
+      expect(f.rpc).toHaveBeenLastCalledWith('cardforge_list_contributor_asset_submission_ids', expect.objectContaining({ p_current_user_id: 'resolved-viewer', p_scope: 'own' }));
+      await expect(listAgentPipelineSubmissions('oauth-actor', { scope: 'review' })).rejects.toMatchObject({ status: 403 });
+    }
+    f.capabilities.mockResolvedValue({ active: false, scopes: ['library.submit'] });
+    await expect(listAgentPipelineSubmissions('oauth-actor', { scope: 'own' })).rejects.toMatchObject({ status: 403 });
+  });
+
 });
 
 it('agent retains commit with invalidation false warning',async()=>{f.capabilities.mockResolvedValue({active:true,scopes:['assets.review']});f.invalidate.mockReturnValue(false);expect(await voteAgentPipelineRevision('oauth-actor',{submissionId:id,voteValue:'positive'})).toMatchObject({outcome:'committed',warnings:['catalog_invalidation_unavailable']});expect(f.commitVote).toHaveBeenCalledOnce();});

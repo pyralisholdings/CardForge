@@ -59,8 +59,6 @@ export async function PATCH(
 ) {
   try {
     const access = await getCurrentPipelineRequestAccess();
-    requirePipelineRequestScope(access, 'assets.submit');
-
     const { submissionId } = await params;
     const body = await request.json() as {
       name?: unknown;

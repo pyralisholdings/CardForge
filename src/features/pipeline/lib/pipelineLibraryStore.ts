@@ -46,7 +46,7 @@ const fetchAllPipelineSubmissions = async ({
 export const getPipelineLibraryProgramView = async (
   currentUserId: string,
   currentContributorIds: string[] = [currentUserId],
-  { includeRegistryRecipePayloads = false, trash = 'active' }: { includeRegistryRecipePayloads?: boolean; trash?: string } = {},
+  { includeRegistryRecipePayloads = false, trash = 'active', ownOnly = false }: { includeRegistryRecipePayloads?: boolean; trash?: string; ownOnly?: boolean } = {},
 ): Promise<PipelineProgramView> => {
   const context = await getPipelineProgramContext(currentUserId);
   const [submissionPage, votingPage, dependencyImpacts] = await Promise.all([
@@ -58,7 +58,7 @@ export const getPipelineLibraryProgramView = async (
       scope: 'own',
       trash,
     }),
-    fetchAllPipelineSubmissions({
+    ownOnly ? Promise.resolve({ submissions: [], total: 0, page: 1, pageSize: 50 }) : fetchAllPipelineSubmissions({
       currentUserId,
       profiles: context.profiles,
       includeRegistryRecipePayloads,
@@ -66,10 +66,11 @@ export const getPipelineLibraryProgramView = async (
       scope: 'review',
       trash,
     }),
-    readPipelineDependencyHealth(),
+    ownOnly ? Promise.resolve([]) : readPipelineDependencyHealth(),
   ]);
   return { dependencyImpacts, ...buildPipelineProgramView({
     ...context,
+    ...(ownOnly ? { profiles: context.profiles.filter(profile => profile.clerk_user_id === currentUserId), aggregate: undefined } : {}),
     currentUserId,
     currentContributorIds,
     submissions: submissionPage.submissions,
