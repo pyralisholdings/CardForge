@@ -963,7 +963,7 @@ function DeskContent({
         onDeleteCardsOpenChange={(open) => { if (!open) setPendingDeleteCards([]); }}
         onConfirmDeleteCards={() => { removeGeneratedCards(pendingDeleteCards.map((card) => card.uniqueId)); setPendingDeleteCards([]); setSelectedCardIds([]); }}
       />
-      {pendingDeleteWork ? <SetTrashDialog item={pendingDeleteWork} canUseDrive={isSignedIn && experience.capabilities.canUseProjectFiles} onClose={() => setPendingDeleteWork(null)} onCompleted={(target) => { if (target === 'device') resetToDesk(); projection.refresh(); }} /> : null}
+      {pendingDeleteWork ? <SetTrashDialog item={pendingDeleteWork} canUseDrive={isSignedIn && experience.capabilities.canUseProjectFiles} canUseFolder={experience.capabilities.canUseProjectFiles} onClose={() => setPendingDeleteWork(null)} onCompleted={(target) => { if (target === 'device') resetToDesk(); projection.refresh(); }} /> : null}
       </ArtifactScene>
       {!deskArrival.ready ? <div className={styles.environmentArrival} data-desk-arrival={deskArrival.phase} role="status" aria-live="polite" aria-label="Preparing CardForge Desk">
         <div className={styles.environmentArrivalContent}>

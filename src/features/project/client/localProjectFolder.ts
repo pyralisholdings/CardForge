@@ -3,6 +3,7 @@
 import {
   decodeProjectFile,
   decodeCardForgeProjectPackage,
+  inspectCardForgeProjectPackage,
   ProjectPackageError,
   writeCardForgeProjectPackage,
 } from '../lib/projectPackageCodec';
@@ -14,7 +15,8 @@ import { getProjectSourceConflict } from '../model/projectSourceConflict';
 import { getScopedProjectStorageNamespace } from '../persistence/projectPersistenceScope';
 import {
   readStructuredBrowserValue,
-  removeStructuredBrowserValue,
+  updateStructuredBrowserValue,
+  writeStructuredBrowserChanges,
   writeStructuredBrowserValue,
 } from '../persistence/structuredBrowserStorage';
 import { useProjectStore } from '../store/workspaceStore';
@@ -26,6 +28,7 @@ const LOCAL_PROJECT_FILE_NAME = `project${CARDFORGE_PROJECT_FILE_EXTENSION}`;
 const LOCAL_FOLDER_BINDING_KEY = 'local-project-folder-binding';
 const LOCAL_WORK_FOLDER_BINDING_KEY = 'local-work-folder-binding';
 const LOCAL_WORK_FOLDER_INDEX_KEY = 'local-work-folder-binding-index';
+const LOCAL_FOLDER_LIST_KEY = 'local-project-folder-list';
 /** No duplicate state: views reread the owner after a confirmed binding change. */
 export const LOCAL_PROJECT_FOLDER_CHANGE_EVENT = 'cardforge:local-folder-changed';
 const notifyLocalProjectFolderChange = () => {
@@ -65,6 +68,8 @@ export interface LocalProjectFolderBinding {
   fileName?: string;
   /** Selected directory whose individual packages have not yet been opened. */
   folderOnly?: boolean;
+  /** Identity of an explicitly remembered folder, independent of its Sets. */
+  localFolderId?: string;
 }
 
 const folderFileName = (binding?: LocalProjectFolderBinding | null): string => binding?.fileName ?? LOCAL_PROJECT_FILE_NAME;
@@ -102,10 +107,12 @@ export class LocalFolderOpenedUnlinkedError extends ProjectPackageError {
 }
 
 export class LocalFolderSavedSourceRetainedError extends ProjectPackageError {
-  constructor(readonly saved: LocalProjectFolderBinding, cause: unknown) {
+  constructor(readonly saved: LocalProjectFolderBinding, cause: unknown, readonly previous?: LocalProjectFolderBinding | null) {
     super(`The folder copy was saved, but the device Set was kept. ${cause instanceof Error ? cause.message : 'Review the device work before retrying.'}`);
   }
 }
+
+export class LocalFolderPermissionRequired extends ProjectPackageError {}
 
 export interface LocalProjectFolderStatus {
   supported: boolean;
@@ -118,6 +125,12 @@ export interface LocalProjectFolderStatus {
 export interface LocalProjectWorkBindingStatus extends LocalProjectFolderBinding {
   workId: string;
   permission: FileSystemPermissionState | 'unavailable';
+}
+
+export interface KnownLocalProjectFolder {
+  binding: LocalProjectFolderBinding;
+  primary: boolean;
+  readPermission: FileSystemPermissionState;
 }
 
 const assertFolderScope = (namespace: string) => {
@@ -181,7 +194,7 @@ const readAttachedBinding = async (namespace: string): Promise<LocalProjectFolde
 const requireWritePermission = async (handle: FileSystemDirectoryHandle): Promise<void> => {
   const permission = await getPermission(handle, true);
   if (permission !== 'granted') {
-    throw new ProjectPackageError('CardForge needs read/write permission for this project folder. Choose the folder again and allow access.');
+    throw new LocalFolderPermissionRequired('CardForge needs read/write permission for this project folder. Choose the folder again and allow access.');
   }
 };
 
@@ -273,7 +286,7 @@ const writeSnapshotToDirectory = async (
     }
     await persistBinding(binding, namespace);
   } catch (error) {
-    throw new LocalFolderSavedSourceRetainedError(binding, error);
+    throw new LocalFolderSavedSourceRetainedError(binding, error, existingBinding ?? null);
   }
   return binding;
 };
@@ -346,18 +359,30 @@ export const getLocalProjectFolderStatus = async (): Promise<LocalProjectFolderS
 };
 
 /** List the remembered directory without requesting permission or touching its files. */
-export const listLocalProjectFolderContents = async (binding: LocalProjectFolderBinding): Promise<Array<{ name: string; kind: 'file' | 'directory' }>> => {
+export const listLocalProjectFolderContents = async (binding: LocalProjectFolderBinding): Promise<Array<{ name: string; kind: 'file' | 'directory'; setNames?: string[]; lastKnownSetName?: string }>> => {
   const namespace = getScopedProjectStorageNamespace('project-assets');
-  const attached = await readAttachedBinding(namespace);
-  if (!attached || !await attached.handle.isSameEntry(binding.handle)) throw new ProjectPackageError('The selected project folder changed. Refresh before listing its contents.');
-  if (await getPermission(attached.handle, false, 'read') !== 'granted') throw new ProjectPackageError('Reconnect this folder to see its contents.');
-  const directory = attached.handle as FileSystemDirectoryHandle & { values?: () => AsyncIterable<FileSystemHandle> };
+  const known = await listKnownLocalProjectFolders();
+  if (!(await Promise.all(known.map((folder) => folder.binding.handle.isSameEntry(binding.handle)))).some(Boolean)) throw new ProjectPackageError('This folder is no longer connected. Choose it again to see its contents.');
+  if (await getPermission(binding.handle, false, 'read') !== 'granted') throw new ProjectPackageError('Reconnect this folder to see its contents.');
+  const directory = binding.handle as FileSystemDirectoryHandle & { values?: () => AsyncIterable<FileSystemHandle> };
   if (!directory.values) throw new ProjectPackageError('This browser cannot list the selected folder. Open it in your file manager.');
-  const entries: Array<{ name: string; kind: 'file' | 'directory' }> = [];
-  for await (const entry of directory.values()) entries.push({ name: entry.name, kind: entry.kind });
+  const remembered = (await Promise.all((await listLocalProjectWorkBindings()).map(async (work) => await binding.handle.isSameEntry(work.handle) ? work : null))).filter((work) => work !== null);
+  const entries: Array<{ name: string; kind: 'file' | 'directory'; setNames?: string[]; lastKnownSetName?: string }> = [];
+  for await (const entry of directory.values()) {
+    if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith(CARDFORGE_PROJECT_FILE_EXTENSION)) continue;
+    const matches = remembered.filter((work) => folderFileName(work) === entry.name && work.workName);
+    let setNames: string[] | undefined;
+    try { setNames = (await inspectCardForgeProjectPackage(await (await binding.handle.getFileHandle(entry.name)).getFile())).setNames; }
+    catch (error) {
+      if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError')) throw new LocalFolderPermissionRequired('Reconnect this folder to see its contents.');
+      /* Keep an unreadable filename available for explicit review, not a guessed Set. */
+    }
+    assertFolderScope(namespace);
+    entries.push({ name: entry.name, kind: entry.kind, ...(setNames ? { setNames } : {}), ...(matches.length === 1 ? { lastKnownSetName: matches[0]!.workName } : {}) });
+  }
   assertFolderScope(namespace);
-  const latest = await readAttachedBinding(namespace);
-  if (!latest || !await latest.handle.isSameEntry(binding.handle)) throw new ProjectPackageError('The selected project folder changed. Refresh before listing its contents.');
+  const latest = await listKnownLocalProjectFolders();
+  if (!(await Promise.all(latest.map((folder) => folder.binding.handle.isSameEntry(binding.handle)))).some(Boolean)) throw new ProjectPackageError('This folder was disconnected. Choose it again to see its contents.');
   assertFolderScope(namespace);
   return entries.toSorted((a, b) => a.name.localeCompare(b.name));
 };
@@ -393,7 +418,7 @@ export const saveCardSetToNewFolder = async ({ setId }: { setId: string }, optio
     const selected = await readAttachedBinding(namespace);
     assertFolderScope(namespace);
     if (!selected || !await selected.handle.isSameEntry(options.selectedFolder.handle)) throw new ProjectPackageError('The selected folder changed. The device Set remains unchanged.');
-    if (await getPermission(selected.handle, false) !== 'granted') throw new ProjectPackageError('Reconnect this folder to allow saving. The device Set remains unchanged.');
+    if (await getPermission(selected.handle, false) !== 'granted') throw new LocalFolderPermissionRequired('Reconnect this folder to allow saving. The device Set remains unchanged.');
     assertFolderScope(namespace);
   };
   await assertSelected();
@@ -421,6 +446,41 @@ export const saveCardSetToNewFolder = async ({ setId }: { setId: string }, optio
   });
 };
 
+/** Finish a move only while its verified file and saved link still identify the same copy. */
+export const finishVerifiedFolderMove = async (saved: LocalProjectFolderBinding, afterVerified: () => Promise<void>, previous?: LocalProjectFolderBinding | null, requireSelected = true): Promise<void> => {
+  if (!saved.workId || !saved.sourceRevision || !saved.portableWorkId) throw new ProjectPackageError('The saved folder copy needs review before completing this move. The browser Set remains available.');
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) throw new ProjectPackageError('This browser cannot safely coordinate a folder move between tabs. Both copies remain available.');
+  const namespace = getScopedProjectStorageNamespace('project-assets');
+  await serializeFolderSave(namespace, async () => {
+    const selected = await readAttachedBinding(namespace);
+    const current = await getLocalProjectWorkBinding(saved.workId!, namespace);
+    const index = await readWorkBindingIndex(namespace);
+    assertFolderScope(namespace);
+    if (requireSelected && (!selected || !await selected.handle.isSameEntry(saved.handle))) throw new ProjectPackageError('The selected folder changed. Review both copies before finishing the move.');
+    if (!requireSelected && !(await Promise.all((await listKnownLocalProjectFolders()).map((folder) => folder.binding.handle.isSameEntry(saved.handle)))).some(Boolean)) throw new ProjectPackageError('This folder is no longer connected. Review both copies before finishing the move.');
+    const matches = async (left: LocalProjectFolderBinding, right: LocalProjectFolderBinding) => {
+      const { handle: leftHandle, ...leftMetadata } = left;
+      const { handle: rightHandle, ...rightMetadata } = right;
+      return JSON.stringify(leftMetadata) === JSON.stringify(rightMetadata) && await leftHandle.isSameEntry(rightHandle);
+    };
+    const currentIsSaved = Boolean(current && await matches(current, saved));
+    const currentIsPrevious = Boolean(current && previous && await matches(current, previous));
+    if (current && !currentIsSaved && !currentIsPrevious) {
+      throw new ProjectPackageError('The saved folder link changed or could not be confirmed. Open the named folder file to review it; the browser Set remains available.');
+    }
+    await assertLocalProjectFolderRevisionCurrent(saved.handle, saved);
+    if (!currentIsSaved || !index.includes(saved.workId!)) {
+      await writeStructuredBrowserChanges([
+        { key: getWorkBindingStorageKey(saved.workId!, namespace), value: currentIsSaved ? current : saved },
+        { key: getWorkBindingIndexStorageKey(namespace), value: index.includes(saved.workId!) ? index : [...index, saved.workId!] },
+      ], () => assertFolderScope(namespace));
+      notifyLocalProjectFolderChange();
+    }
+    assertFolderScope(namespace);
+    await afterVerified();
+  });
+};
+
 export const getLocalProjectWorkBinding = async (workId: string, namespace = getScopedProjectStorageNamespace('project-assets')): Promise<LocalProjectFolderBinding | null> => {
   const binding = await readStructuredBrowserValue<LocalProjectFolderBinding>(getWorkBindingStorageKey(workId, namespace));
   if (binding && (!binding.handle || typeof binding.handle.getFileHandle !== 'function')) {
@@ -441,6 +501,110 @@ export const listLocalProjectWorkBindings = async (): Promise<LocalProjectWorkBi
   }));
   assertFolderScope(namespace);
   return bindings.flatMap((binding) => binding ? [binding] : []);
+};
+
+/** Delete only the presented, verified Set file; never delete a folder or backup. */
+export const deleteLocalProjectFolderCopy = async (presented: LocalProjectWorkBindingStatus): Promise<void> => {
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) throw new ProjectPackageError('This browser cannot safely coordinate removal between tabs. The folder file was left unchanged.');
+  const namespace = getScopedProjectStorageNamespace('project-assets');
+  await serializeFolderSave(namespace, async () => {
+    const current = await getLocalProjectWorkBinding(presented.workId, namespace);
+    assertFolderScope(namespace);
+    const { permission: _permission, handle: expectedHandle, ...expectedMetadata } = presented;
+    if (!current) throw new ProjectPackageError('This folder link is unavailable. Refresh before deleting.');
+    const { handle: currentHandle, ...currentMetadata } = current;
+    if (JSON.stringify(currentMetadata) !== JSON.stringify(expectedMetadata) || !await currentHandle.isSameEntry(expectedHandle)) throw new ProjectPackageError('This folder link changed. Review the current copy before deleting.');
+    if (!current.verifiedSetScope || !current.portableWorkId || !current.sourceRevision) throw new ProjectPackageError('CardForge cannot confirm this file is a Set rather than a workspace backup. It was left unchanged.');
+    if (await getPermission(currentHandle, false) !== 'granted') throw new LocalFolderPermissionRequired('Reconnect this folder before deleting its Set file.');
+    const fileName = folderFileName(current);
+    const decoded = await decodeProjectFile(await (await currentHandle.getFileHandle(fileName)).getFile());
+    assertFolderScope(namespace);
+    if (decoded.format !== 'cardforge-package' || decoded.sourceRevision !== current.sourceRevision || decoded.document.cardSets.length !== 1 || decoded.document.cardSets[0]?.id !== current.portableWorkId) throw new ProjectPackageError('The folder file changed or contains different work. It was left unchanged.');
+    const index = await readWorkBindingIndex(namespace);
+    const attached = await readStructuredBrowserValue<LocalProjectFolderBinding | { workId: string }>(getBindingStorageKey(namespace));
+    assertFolderScope(namespace);
+    await assertLocalProjectFolderRevisionCurrent(currentHandle, current);
+    assertFolderScope(namespace);
+    try { await currentHandle.removeEntry(fileName); }
+    catch { throw new ProjectPackageError('CardForge could not confirm whether the folder file was removed. Check the folder before trying again.'); }
+    try {
+      await writeStructuredBrowserChanges([
+        { key: getWorkBindingStorageKey(presented.workId, namespace), remove: true },
+        { key: getWorkBindingIndexStorageKey(namespace), value: index.filter((id) => id !== presented.workId) },
+        ...(attached && 'workId' in attached && attached.workId === presented.workId ? [{ key: getBindingStorageKey(namespace), value: { handle: currentHandle, folderName: current.folderName, sourceRevision: null, lastSavedAt: null, folderOnly: true } }] : []),
+      ], () => assertFolderScope(namespace));
+      notifyLocalProjectFolderChange();
+    } catch { throw new ProjectPackageError('The folder file was removed, but its browser link could not be cleared. Refresh the location before another action.'); }
+  });
+};
+
+/** Authorized folder handles are owned here; listing never asks for permission. */
+export const listKnownLocalProjectFolders = async (): Promise<KnownLocalProjectFolder[]> => {
+  const namespace = getScopedProjectStorageNamespace('project-assets');
+  if (!isLocalProjectFolderSupported()) return [];
+  const raw = await readStructuredBrowserValue<unknown>(`${namespace}:${LOCAL_FOLDER_LIST_KEY}`);
+  if (raw !== null && (!Array.isArray(raw) || !raw.every((entry) => entry && typeof entry === 'object' && 'handle' in entry && 'folderName' in entry))) {
+    throw new ProjectPackageError('Saved folder locations could not be read. Existing files and links were left unchanged.');
+  }
+  const primary = await readAttachedBinding(namespace);
+  const workBindings = await listLocalProjectWorkBindings();
+  const candidates = [...(primary ? [primary] : []), ...((raw ?? []) as LocalProjectFolderBinding[]), ...workBindings];
+  const unique: LocalProjectFolderBinding[] = [];
+  for (const candidate of candidates) {
+    if (!(await Promise.all(unique.map((entry) => entry.handle.isSameEntry(candidate.handle)))).some(Boolean)) unique.push(candidate);
+  }
+  const result = await Promise.all(unique.map(async (binding) => ({
+    binding,
+    primary: Boolean(primary && await primary.handle.isSameEntry(binding.handle)),
+    readPermission: await getPermission(binding.handle, false, 'read'),
+  })));
+  assertFolderScope(namespace);
+  return result;
+};
+
+/** Add a folder without opening a package or replacing any work. */
+export const chooseAdditionalLocalProjectFolder = async (): Promise<LocalProjectFolderBinding> => {
+  const namespace = getScopedProjectStorageNamespace('project-assets');
+  const handle = await chooseDirectory('read');
+  return await serializeFolderSave(namespace, async () => {
+  assertFolderScope(namespace);
+  if (await getPermission(handle, false, 'read') !== 'granted') throw new ProjectPackageError('This folder did not grant read access. Choose it again; existing work was left unchanged.');
+  const known = await listKnownLocalProjectFolders();
+  const existing = (await Promise.all(known.map(async (folder) => await folder.binding.handle.isSameEntry(handle) ? folder.binding : null))).find(Boolean);
+  const saved = await readStructuredBrowserValue<LocalProjectFolderBinding[]>(`${namespace}:${LOCAL_FOLDER_LIST_KEY}`);
+  const registered = (await Promise.all((saved ?? []).map(async (folder) => await folder.handle.isSameEntry(handle) ? folder : null))).find(Boolean);
+  const binding: LocalProjectFolderBinding = registered ?? { handle, folderName: handle.name, sourceRevision: null, lastSavedAt: null, folderOnly: true, localFolderId: globalThis.crypto.randomUUID() };
+  if (!registered) {
+    await updateStructuredBrowserValue<LocalProjectFolderBinding[]>(`${namespace}:${LOCAL_FOLDER_LIST_KEY}`, (current) => {
+      assertFolderScope(namespace);
+      if (current !== null && !Array.isArray(current)) throw new ProjectPackageError('Saved folder locations could not be read. Existing files and links were left unchanged.');
+      return [...(current ?? []), binding];
+    });
+  }
+  assertFolderScope(namespace);
+  if (!known.some((folder) => folder.primary)) await persistBinding(binding, namespace);
+  notifyLocalProjectFolderChange();
+  return existing ?? binding;
+  });
+};
+
+/** Changing the primary folder does not change any per-Set binding. */
+export const selectPrimaryLocalProjectFolder = async (binding: LocalProjectFolderBinding): Promise<void> => {
+  const namespace = getScopedProjectStorageNamespace('project-assets');
+  return await serializeFolderSave(namespace, async () => {
+  const known = await listKnownLocalProjectFolders();
+  if (!(await Promise.all(known.map((folder) => folder.binding.handle.isSameEntry(binding.handle)))).some(Boolean)) throw new ProjectPackageError('This folder is no longer connected. Choose it again before making it primary.');
+  const previous = await readAttachedBinding(namespace);
+  const stored = await readStructuredBrowserValue<LocalProjectFolderBinding[]>(`${namespace}:${LOCAL_FOLDER_LIST_KEY}`);
+  if (stored !== null && !Array.isArray(stored)) throw new ProjectPackageError('Saved folder locations could not be read. Existing files and links were left unchanged.');
+  const previousRemembered = previous && (await Promise.all((stored ?? []).map((folder) => folder.handle.isSameEntry(previous.handle)))).some(Boolean);
+  assertFolderScope(namespace);
+  await writeStructuredBrowserChanges([
+    { key: `${namespace}:${LOCAL_FOLDER_LIST_KEY}`, value: previous && !previousRemembered ? [...(stored ?? []), previous] : (stored ?? []) },
+    { key: `${namespace}:${LOCAL_FOLDER_BINDING_KEY}`, value: { handle: binding.handle, folderName: binding.folderName, sourceRevision: null, lastSavedAt: null, folderOnly: true, localFolderId: binding.localFolderId } },
+  ], () => assertFolderScope(namespace));
+  notifyLocalProjectFolderChange();
+  });
 };
 
 const activeFolderSaves = new Map<string, Promise<unknown>>();
@@ -472,6 +636,7 @@ export const saveCardSetToAttachedFolder = async (setId: string, expectedBinding
     assertFolderScope(namespace);
     if (expectedBinding && (!binding?.handle || binding.sourceRevision !== expectedBinding.sourceRevision
       || binding.workId !== expectedBinding.workId || binding.packageScope !== expectedBinding.packageScope || binding.verifiedSetScope !== expectedBinding.verifiedSetScope || binding.portableWorkId !== expectedBinding.portableWorkId
+      || JSON.stringify(binding.identities ?? null) !== JSON.stringify(expectedBinding.identities ?? null)
       || folderFileName(binding) !== folderFileName(expectedBinding) || !await binding.handle.isSameEntry(expectedBinding.handle))) {
       throw new ProjectPackageError('The linked folder changed or is unavailable. Check its location before saving; browser work was left unchanged.');
     }
@@ -483,6 +648,7 @@ export const saveCardSetToAttachedFolder = async (setId: string, expectedBinding
       const attached = await readAttachedBinding(namespace);
       assertFolderScope(namespace);
       if (!current || current.sourceRevision !== binding.sourceRevision || current.workId !== binding.workId || current.packageScope !== binding.packageScope || current.verifiedSetScope !== binding.verifiedSetScope || current.portableWorkId !== binding.portableWorkId || folderFileName(current) !== folderFileName(binding)
+        || JSON.stringify(current.identities ?? null) !== JSON.stringify(binding.identities ?? null)
         || !await current.handle.isSameEntry(binding.handle)
         || (options.requireSelected && (!attached || !await attached.handle.isSameEntry(binding.handle)))) {
         throw new ProjectPackageError('The selected folder link changed. The device Set remains available; check the folder before retrying.');
@@ -809,23 +975,41 @@ export const reconnectAttachedProjectFolder = async (presentedHandle?: FileSyste
   });
 };
 
-export const disconnectLocalProjectFolder = async (): Promise<void> => {
+/** Request access to the folder the creator actually selected, without changing primary. */
+export const reconnectKnownLocalProjectFolder = async (presented: LocalProjectFolderBinding): Promise<void> => {
+  const namespace = getScopedProjectStorageNamespace('project-assets');
+  await requireWritePermission(presented.handle);
+  await serializeFolderSave(namespace, async () => {
+    assertFolderScope(namespace);
+    const known = await listKnownLocalProjectFolders();
+    if (!(await Promise.all(known.map((folder) => folder.binding.handle.isSameEntry(presented.handle)))).some(Boolean)) throw new ProjectPackageError('This folder is no longer connected. Review the location before trying again.');
+    assertFolderScope(namespace);
+    notifyLocalProjectFolderChange();
+  });
+};
+
+export const disconnectLocalProjectFolder = async (presented?: LocalProjectFolderBinding): Promise<void> => {
   const namespace = getScopedProjectStorageNamespace('project-assets');
   return await serializeFolderSave(namespace, async () => {
   const attached = await readAttachedBinding(namespace);
   assertFolderScope(namespace);
   if (!attached) return;
+  if (presented && !await attached.handle.isSameEntry(presented.handle)) throw new ProjectPackageError('The primary folder changed. Review the current folder before disconnecting; existing links were left unchanged.');
   const bindings = await listLocalProjectWorkBindings();
   const matching = await Promise.all(bindings.map(async (binding) => ({
     workId: binding.workId,
     matches: await attached.handle.isSameEntry(binding.handle),
   })));
+  const registered = await readStructuredBrowserValue<LocalProjectFolderBinding[]>(`${namespace}:${LOCAL_FOLDER_LIST_KEY}`);
+  if (registered !== null && !Array.isArray(registered)) throw new ProjectPackageError('Saved folder locations could not be read. Existing files and links were left unchanged.');
+  const remainingFolders = (await Promise.all((registered ?? []).map(async (folder) => await attached.handle.isSameEntry(folder.handle) ? null : folder))).filter((folder): folder is LocalProjectFolderBinding => folder !== null);
   assertFolderScope(namespace);
-  for (const binding of matching) {
-    if (binding.matches) await removeStructuredBrowserValue(getWorkBindingStorageKey(binding.workId, namespace));
-  }
-  await writeStructuredBrowserValue(getWorkBindingIndexStorageKey(namespace), matching.filter((binding) => !binding.matches).map((binding) => binding.workId));
-  await removeStructuredBrowserValue(getBindingStorageKey(namespace));
+  await writeStructuredBrowserChanges([
+    ...matching.filter((binding) => binding.matches).map((binding) => ({ key: getWorkBindingStorageKey(binding.workId, namespace), remove: true })),
+    { key: getWorkBindingIndexStorageKey(namespace), value: matching.filter((binding) => !binding.matches).map((binding) => binding.workId) },
+    { key: `${namespace}:${LOCAL_FOLDER_LIST_KEY}`, value: remainingFolders },
+    { key: getBindingStorageKey(namespace), remove: true },
+  ], () => assertFolderScope(namespace));
   assertFolderScope(namespace);
   notifyLocalProjectFolderChange();
   });

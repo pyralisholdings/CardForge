@@ -14,7 +14,7 @@ import { createProjectScaleFixture } from '../../fixtures/projectScale';
 import { removeDeviceWorkAfterVerifiedCopy } from '@/features/project/client/workLocationTransfer';
 import { openTemplateTestSet } from '@/features/project/client/openTemplateTestSet';
 import { selectAllGeneratedDisplayCards } from '@/features/project/store/selectors';
-import { executeSetTrash } from '@/features/storage-management/lib/setTrashLifecycle';
+import { executeSetTrash, executeSetTrashCopies } from '@/features/storage-management/lib/setTrashLifecycle';
 import type { AccountLibraryItem } from '@/features/storage-management/model/accountLibrary';
 
 let counter = 0;
@@ -744,6 +744,17 @@ describe('atomic project apply', () => {
     await expect(executeSetTrash({ item, target: 'device', canUseDrive: false, scope })).resolves.toEqual({ kind: 'needs-attention', message: 'Disk full' });
     expect(useProjectStore.getState()).toBe(beforeState);
     expect(await raw.getItem('workspace')).toBe(beforeBytes);
+  });
+
+  it('reports each selected copy when one location cannot be confirmed', async () => {
+    await applyProjectDocumentToWorkspace(fixture(), 'replace');
+    await persistProjectWorkspaceNow();
+    const setId = useProjectStore.getState().cardSets[0]!.id;
+    const item = { references: { localSetId: setId, driveFileId: 'disposable-file' } } as AccountLibraryItem;
+    const outcome = await executeSetTrashCopies({ item, targets: ['device', 'drive'], canUseDrive: true, scope });
+    expect(outcome.removed).toEqual(['device']);
+    expect(outcome.failed).toEqual([{ target: 'drive', message: expect.stringContaining('confirm the Drive account and revisions') }]);
+    expect(useProjectStore.getState().cardSets.some((set) => set.id === setId)).toBe(false);
   });
 });
 

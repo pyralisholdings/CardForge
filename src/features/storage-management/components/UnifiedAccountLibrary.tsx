@@ -1190,6 +1190,6 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     localFolderSupported={projection.localFolderSupported}
     onChanged={projection.refresh}
   />
-      {pendingDeleteItem ? <SetTrashDialog item={pendingDeleteItem} canUseDrive={isSignedIn && experience.capabilities.canUseProjectFiles} onClose={() => setPendingDeleteItem(null)} onCompleted={() => { closeDetail(); projection.refresh(); }} /> : null}
+      {pendingDeleteItem ? <SetTrashDialog item={pendingDeleteItem} canUseDrive={isSignedIn && experience.capabilities.canUseProjectFiles} canUseFolder={experience.capabilities.canUseProjectFiles} onClose={() => setPendingDeleteItem(null)} onCompleted={() => { closeDetail(); projection.refresh(); }} /> : null}
   </>;
 }

@@ -598,6 +598,7 @@ export function useAccountLibraryProjection({
       sourceRevision: binding.sourceRevision,
       lastSavedAt: binding.lastSavedAt,
       permission: binding.permission,
+      copy: binding,
     })),
     personalAssets: (personalLibrary?.items ?? []).map((item) => ({
       id: item.id,
