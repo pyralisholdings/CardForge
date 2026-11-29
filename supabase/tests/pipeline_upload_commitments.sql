@@ -173,7 +173,8 @@ begin
    purge_after=now()-interval '1 day',trash_reason='expired' where id=child;
  select claim_token into claim from public.cardforge_claim_pipeline_revision_purge_target(child);
  if claim is null then raise exception 'private_revision_purge_not_claimed'; end if;
- delete from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=reservation->>'storagePath';
+ -- Simulate the processor's successful Storage step without modifying Storage
+ -- metadata; this transaction is rolled back and does not prove file deletion.
  if not public.cardforge_finalize_pipeline_revision_purge(child,claim) then raise exception 'private_revision_purge_blocked'; end if;
  if not exists(select 1 from public.cardforge_pipeline_revision_uploads where id=attempt and candidate_submission_id=child)
    then raise exception 'private_receipt_erased'; end if;
