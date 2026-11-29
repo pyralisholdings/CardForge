@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from 'next/dynamic';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   Boxes, Copy, ExternalLink, Grid2X2, Heart, LayoutList, Loader2, MoreHorizontal,
   PanelRightOpen, RefreshCcw, ThumbsDown, ThumbsUp, Trash2, UploadCloud,
@@ -58,6 +58,7 @@ export const describeLibraryBoundaryFailure = (failure: LibraryBoundaryFailure):
 };
 
 interface LibraryCollectionProps {
+  scrollRef?: RefObject<HTMLElement>;
   serverFiltered?: boolean;
   interactionDisabled?: boolean;
   activeFailure: LibraryBoundaryFailure | null;
@@ -83,6 +84,7 @@ interface LibraryCollectionProps {
   onDensityChange: (density: LibraryDensity) => void;
   onOpenContribution: () => void;
   onOpenDetail: (item: LibraryViewItem) => void;
+  onInspect?: (item: LibraryViewItem) => void;
   onPersonalAction: (actionId: string, item: AccountLibraryItem) => void;
   onPublishedAction: (actionId: string, item: Extract<LibraryViewItem, { scope: 'published' }>) => void;
   onRefresh: () => void;
@@ -104,10 +106,10 @@ interface LibraryCollectionProps {
 
 export function LibraryCollection({
   activeFailure, activeLoading, activeScope, onCampaignDirtyChange, onCampaignCloseBlockedChange, campaignNotice, campaignTargetId, canReview, canSubmit, cardsFor, density,
-  heartMetrics, voteMetrics, heartBlocked, heartMetricsFailed, heartMetricsLoading, heartingId, isSignedIn, isSelfVoteBlocked, onDensityChange, onOpenContribution, onOpenDetail, onPersonalAction,
+  heartMetrics, voteMetrics, heartBlocked, heartMetricsFailed, heartMetricsLoading, heartingId, isSignedIn, isSelfVoteBlocked, onDensityChange, onOpenContribution, onOpenDetail, onInspect, onPersonalAction,
   onPublishedAction, onRefresh, onSharedTypeChange, onToggleHeart, onVote, personalActions, publishedRevisionByLineage, projection,
   scopeDefinition, selection, sharedType, sharedTypes, templateFor, unfilteredScopeItemCount, viewItems, isVoteBlocked, isOwner,
-  serverFiltered = false, interactionDisabled = false,
+  serverFiltered = false, interactionDisabled = false, scrollRef,
 }: LibraryCollectionProps) {
   const [faces, setFaces] = useState<Record<string, CardFace>>({});
   const [viewName, setViewName] = useState('');
@@ -128,7 +130,7 @@ export function LibraryCollection({
     if (!saved) { setSaveFailed(true); return; }
     setViewName(''); setNamingScope(null);
   };
-  return <section className={styles.collection} aria-labelledby="library-collection-heading">
+  return <section ref={scrollRef} className={styles.collection} aria-labelledby="library-collection-heading">
     <div className={styles.collectionHeading}><div><h2 id="library-collection-heading">{scopeDefinition.label}</h2><p>{scopeDefinition.description}</p></div>{activeScope === 'campaigns' ? null : <span>{viewItems.length} {serverFiltered ? 'on this page' : 'shown'}</span>}</div>
     {activeScope === 'campaigns' ? isOwner
       ? <OwnerMarketingPanel onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialNotice={campaignNotice} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} />
@@ -179,6 +181,7 @@ export function LibraryCollection({
             <button id={`library-object-${item.id}`} type="button" className={styles.objectButton} onClick={() => onOpenDetail(item)}><span className={styles.visualSlot} data-card-face={face}><LibraryVisual item={item} cards={cards} template={templateFor(item)} face={face} /></span><span className={styles.objectCopy}><span className={styles.objectTopline}><small>{item.kindLabel}</small><small>{item.statusLabel}</small></span><strong>{item.name}</strong>{item.scope === 'personal' && item.personal.kind === 'template' ? <small className={styles.objectOwnership}>{item.personal.details.join(' · ')}</small> : null}{serverFiltered && displayedRevision ? <span>{getPipelineRevisionLabel(displayedRevision)}{pipelineItem?.pipeline.catalogPublication ? ' · Current publication' : ''}</span> : null}<span>{item.sourceLabel}</span><p>{item.summary}</p></span></button>
             {canFlip ? <button type="button" className={styles.objectFlip} onClick={() => setFaces((current) => ({ ...current, [item.id]: face === 'front' ? 'back' : 'front' }))} aria-label={`Show ${face === 'front' ? 'back' : 'front'} of ${item.name}`} title={`Show ${face === 'front' ? 'back' : 'front'}`}><RefreshCcw aria-hidden="true" /></button> : null}
             {item.scope === 'personal' ? <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className={styles.objectMenu} aria-label={`Actions for ${item.name}`}><MoreHorizontal aria-hidden="true" /></button></DropdownMenuTrigger><DropdownMenuContent align="end">
+              {item.personal.kind === 'set' && onInspect ? <DropdownMenuItem onSelect={() => onInspect(item)}>Details</DropdownMenuItem> : null}
               {personalActions(item.personal).map((action) => <Fragment key={action.id}>{action.commitment === 'destructive' ? <DropdownMenuSeparator /> : null}<DropdownMenuItem disabled={action.availability.kind === 'disabled'} title={action.availability.kind === 'disabled' ? action.availability.reason : undefined} className={action.commitment === 'destructive' ? 'text-destructive focus:text-destructive' : undefined} onSelect={() => onPersonalAction(action.id, item.personal)}>{action.id === 'library.send-pipeline' ? <UploadCloud aria-hidden="true" /> : action.id === 'library.duplicate' ? <Copy aria-hidden="true" /> : action.id === 'library.delete-copy' ? <Trash2 aria-hidden="true" /> : action.id === 'library.view-source' ? <ExternalLink aria-hidden="true" /> : null}{action.label}</DropdownMenuItem></Fragment>)}
             </DropdownMenuContent></DropdownMenu> : item.scope === 'published' ? <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className={styles.objectMenu} aria-label={`Actions for ${item.name}`}><MoreHorizontal aria-hidden="true" /></button></DropdownMenuTrigger><DropdownMenuContent align="end">
               {getSharedLibraryActions(item).map((action) => <DropdownMenuItem key={action.id} disabled={action.availability.kind === 'disabled'} title={action.availability.kind === 'disabled' ? action.availability.reason : undefined} onSelect={() => onPublishedAction(action.id, item)}>{action.id === 'library.copy-published-template' ? <Copy aria-hidden="true" /> : null}{action.label}</DropdownMenuItem>)}

@@ -130,6 +130,7 @@ export const installBrowserPerformanceObservers = async (page: Page) => {
 
 export const seedGuestScaleWorkspace = async (page: Page, cardCount: ProjectScale, options: {
   additionalSets?: number;
+  setName?: string;
   staleToolTemplate?: boolean;
   catalogToolTemplates?: boolean;
   templateContent?: boolean;
@@ -160,6 +161,7 @@ export const seedGuestScaleWorkspace = async (page: Page, cardCount: ProjectScal
     options.needsWorkFixture,
   );
   if (options.cardLimit !== undefined) state.storedCards = state.storedCards.slice(0, options.cardLimit);
+  if (options.setName && state.cardSets[0]) state.cardSets[0].name = options.setName;
   if (options.titleField) {
     for (const card of state.storedCards) {
       const title = card.data.cardName!;
