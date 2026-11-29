@@ -3,7 +3,8 @@
 import { createElement } from 'react';
 import { SVG_STRETCH_VIEW_FRAGMENT } from '@/domain/templates/vectorAssets';
 import { createRoot, type Root } from 'react-dom/client';
-import { toCanvas } from 'html-to-image';
+import { toCanvas, toSvg } from 'html-to-image';
+import { createIsolatedCardPngEncoder } from './isolatedCardPng';
 
 import { CardPreview, DEFAULT_RICH_TEXT_HIGHLIGHT_COLOR } from '@/features/card-rendering/client';
 import { getCardExportDimensionsPx, getCardFaceCanvas, getCardFaceTemplate, getCardPhysicalSizeMm, getCardPreviewLayout, getTemplateProductionGeometryMm } from '@/domain/rendering';
@@ -114,7 +115,7 @@ export interface MountedCardPreview {
 
 export interface CardFaceExportRenderer {
   getSourceImageDetails: () => SourceImageDetail[];
-  renderToBlob: (card: DisplayCard, face?: CardFace) => Promise<Blob>;
+  renderToBlob: (card: DisplayCard, face?: CardFace, signal?: AbortSignal) => Promise<Blob>;
   renderToCanvas: (card: DisplayCard, face?: CardFace) => Promise<HTMLCanvasElement>;
   renderProductionToBlob: (card: DisplayCard, face?: CardFace) => Promise<Blob>;
   renderProductionToCanvas: (card: DisplayCard, face?: CardFace) => Promise<HTMLCanvasElement>;
@@ -401,7 +402,9 @@ export function createCardFaceExportRenderer(
   exportProfile: ExportProfile,
   highlightColor = DEFAULT_RICH_TEXT_HIGHLIGHT_COLOR,
   watermark?: CardExportWatermark,
+  options?: { isolatePng?: boolean },
 ): CardFaceExportRenderer {
+  const isolatedPng = options?.isolatePng ? createIsolatedCardPngEncoder(watermark, getCardExportWatermarkPlacement) : undefined;
   const sourceDetails = new Map<string, SourceImageDetail>();
   const container = document.createElement('div');
   container.style.cssText = [
@@ -538,7 +541,16 @@ export function createCardFaceExportRenderer(
 
   return {
     getSourceImageDetails: () => [...sourceDetails.values()],
-    renderToBlob: async (card, face = 'front') => {
+    renderToBlob: async (card, face = 'front', signal) => {
+      if (isolatedPng) {
+        const { element, widthPx, heightPx } = await renderPreview(card, face);
+        signal?.throwIfAborted();
+        const svg = await toSvg(element, {
+          pixelRatio: exportProfile.canvasPixelRatio, width: widthPx, height: heightPx,
+          skipFonts: false, fetchRequestInit: { mode: 'cors' },
+        });
+        return isolatedPng.encode(svg, widthPx * exportProfile.canvasPixelRatio, heightPx * exportProfile.canvasPixelRatio, signal);
+      }
       const canvas = await renderToCanvas(card, face);
       try { return await canvasToPngBlob(canvas); }
       finally { canvas.width = 0; canvas.height = 0; }
@@ -551,6 +563,7 @@ export function createCardFaceExportRenderer(
     },
     renderProductionToCanvas,
     cleanup: () => {
+      isolatedPng?.cleanup();
       root.unmount();
       if (document.body.contains(container)) document.body.removeChild(container);
     },

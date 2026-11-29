@@ -214,13 +214,13 @@ export function useCardZipExportActions({
       activity?.signal.throwIfAborted();
       const blobWriter = stage ? null : new zipModule.BlobWriter('application/zip');
       const zip = new zipModule.ZipWriter(stage ? stage.writable : blobWriter!);
-      const renderer = createCardFaceExportRenderer(exportProfile, richTextHighlightColor, exportWatermark);
+      const renderer = createCardFaceExportRenderer(exportProfile, richTextHighlightColor, exportWatermark, { isolatePng: true });
 
       try {
         for (let i = 0; i < exportItems.length; i++) {
           activity?.signal.throwIfAborted();
           const exportItem = exportItems[i];
-          const blob = await renderer.renderToBlob(exportItem.card, exportItem.face);
+          const blob = await renderer.renderToBlob(exportItem.card, exportItem.face, activity?.signal);
           activity?.signal.throwIfAborted();
           await zip.add(`${exportCopy.folderName}/${getZipExportFileName(exportItem)}`, new zipModule.BlobReader(blob), { level: 0, signal: activity?.signal });
           setZipProgress({ done: i + 1, total: exportItems.length }); activity?.progress(i + 1, exportItems.length);

@@ -349,6 +349,7 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   await expect(status).toContainText(/Rendering [1-7] of 8/);
   await status.getByRole('button', { name: 'Cancel export', exact: true }).click();
   await expect(status).toContainText('Export cancelled. No download was requested.');
+  await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
   expect(downloads).toBe(0);
   await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
   expect(await page.evaluate(async () => {
@@ -367,6 +368,7 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   const zip = await JSZip.loadAsync(await readFile(file));
   expect(Object.keys(zip.files).filter(name => name.endsWith('.png'))).toHaveLength(8);
   expect(downloads).toBe(1);
+  await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
   await expect(status).toContainText('Download requested. Check your browser downloads.');
   await expect(status.getByRole('button', { name: 'Save again', exact: true })).toBeVisible();
 });
