@@ -163,6 +163,8 @@ grant execute on function public.cardforge_finalize_media_correction_cleanup(uui
 
 create function public.cardforge_guard_pipeline_revision_upload_source() returns trigger
 language plpgsql security invoker set search_path='' as $$
+declare a public.cardforge_pipeline_revision_uploads%rowtype;
+  l public.cardforge_pipeline_asset_lineages%rowtype; r public.cardforge_asset_registry%rowtype;
 begin
  if tg_op='UPDATE' and old.source_storage_bucket='cardforge-pipeline-correction-sources' then
    if row(new.id,new.lineage_id,new.contributor_id,new.asset_type,new.source_storage_bucket,new.source_storage_path,
@@ -170,16 +172,37 @@ begin
       is distinct from row(old.id,old.lineage_id,old.contributor_id,old.asset_type,old.source_storage_bucket,old.source_storage_path,
           old.source_url,old.source_file_size_bytes,old.source_mime_type,old.source_content_sha256,old.author_resubmission_parent_id)
    then raise exception 'pipeline_upload_identity_conflict'; end if;
+   -- A correction may be published only against its captured live base. The
+   -- current candidate itself is an idempotent already-published case. The
+   -- existing Owner override and automatic first-publication policy remain in charge.
+   if new.status='published' or new.owner_status_override='published' then
+     select * into a from public.cardforge_pipeline_revision_uploads where candidate_submission_id=new.id;
+     if not found or a.upload_state<>'owned' or a.lineage_id is distinct from new.lineage_id
+       then raise exception 'pipeline_upload_identity_conflict'; end if;
+     select * into l from public.cardforge_pipeline_asset_lineages where id=a.lineage_id for share nowait;
+     if not found or l.purge_state is not null or l.catalog_trashed_at is not null
+       then raise exception 'pipeline_upload_prior_commitment'; end if;
+     if l.registry_asset_id is not null then
+       select * into r from public.cardforge_asset_registry where asset_id=l.registry_asset_id for share nowait;
+     end if;
+     if r.contributor_submission_id is distinct from new.id then
+       if l.registry_asset_id is distinct from a.registry_asset_id
+         or (a.registry_asset_id is not null and (r.asset_id is null or r.status<>'published'
+           or public.cardforge_media_registry_content_version(a.registry_asset_id) is distinct from a.registry_version
+           or new.editorial_review_status is distinct from 'approved'))
+         then raise exception 'pipeline_upload_prior_commitment'; end if;
+     end if;
+   end if;
    return new;
  end if;
  if new.source_storage_bucket='cardforge-pipeline-correction-sources' then
-   if tg_op<>'INSERT' or not exists(select 1 from public.cardforge_pipeline_revision_uploads a
-      where a.id=new.id and a.lineage_id=new.lineage_id and a.parent_submission_id=new.author_resubmission_parent_id
-        and a.contributor_id=new.contributor_id and a.storage_path=new.source_storage_path
-        and new.asset_type=a.descriptor->>'assetType'
-        and new.source_url='/api/pipeline/'||new.id::text||'/source?format='||(a.descriptor->>'transportExtension')
-        and new.source_file_size_bytes=(a.descriptor->>'fileSizeBytes')::bigint
-        and new.source_mime_type=a.descriptor->>'mimeType')
+   if tg_op<>'INSERT' or not exists(select 1 from public.cardforge_pipeline_revision_uploads commitment
+      where commitment.id=new.id and commitment.lineage_id=new.lineage_id and commitment.parent_submission_id=new.author_resubmission_parent_id
+        and commitment.contributor_id=new.contributor_id and commitment.storage_path=new.source_storage_path
+        and new.asset_type=commitment.descriptor->>'assetType'
+        and new.source_url='/api/pipeline/'||new.id::text||'/source?format='||(commitment.descriptor->>'transportExtension')
+        and new.source_file_size_bytes=(commitment.descriptor->>'fileSizeBytes')::bigint
+        and new.source_mime_type=commitment.descriptor->>'mimeType')
      then raise exception 'pipeline_upload_identity_conflict'; end if;
  end if;
  return new;

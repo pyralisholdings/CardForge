@@ -222,5 +222,12 @@ begin
    then raise exception 'live_source_or_pointer_changed'; end if;
  if not exists(select 1 from public.cardforge_contributor_asset_submissions where id=child and status='submitted' and lineage_id=line and revision_number=3)
    then raise exception 'live_correction_wrong_revision'; end if;
+ update public.cardforge_asset_registry set metadata=coalesce(metadata,'{}'::jsonb)||'{"fixtureBaseChanged":true}'::jsonb where asset_id=asset;
+ begin
+   update public.cardforge_contributor_asset_submissions set status='published',owner_status_override='published',editorial_review_status='approved' where id=child;
+   raise exception 'live_correction_ignored_changed_base';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_prior_commitment' then raise; end if; end;
+ if not exists(select 1 from public.cardforge_asset_registry where asset_id=asset and contributor_submission_id=live_id and url='https://example.invalid/live.svg')
+   then raise exception 'live_correction_changed_pointer_on_conflict'; end if;
 end $$;
 rollback;
