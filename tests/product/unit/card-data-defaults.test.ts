@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { extractTemplateFieldDefinitions, normalizeTemplateFieldContracts, type TCGCardTemplate, type TemplateFieldDefinition } from '@/domain/templates';
 import { createBulkDisplayCards } from '@/features/card-generator/lib/bulkPreview';
+import { getArtifactWorkState } from '@/features/card-generator/lib/artifactWorkState';
 import { buildResolvedTextSegments } from '@/features/card-rendering/components/CardTextContent';
 import { buildStaticSegmentFieldKey } from '@/domain/rendering';
 import {
@@ -23,6 +24,22 @@ const requiredField: TemplateFieldDefinition = {
 };
 
 describe('card data defaults', () => {
+  it('requires a missing image unless the Template actually renders a fallback', () => {
+    const template: TCGCardTemplate = { id: 'required-image', name: 'Required image', aspectRatio: '63:88', fieldContracts: [{ key: 'Artwork', elementId: 'art', type: 'image', required: true }], freeformCanvas: { width: 630, height: 880, elements: [{ id: 'art', name: 'Art', type: 'image', x: 0, y: 0, width: 100, height: 100, zIndex: 0, imageSource: '{{Artwork}}' }] } };
+    const fields = extractTemplateFieldDefinitions(template);
+    expect(getMissingRequiredFieldLabels(fields, {}, template)).toEqual(['Artwork']);
+    const withFallback = { ...template, freeformCanvas: { ...template.freeformCanvas!, elements: [{ ...template.freeformCanvas!.elements[0], imageSource: 'https://example.test/fallback.png' }] } };
+    expect(getMissingRequiredFieldLabels(fields, {}, withFallback)).toEqual([]);
+    expect(getMissingRequiredFieldLabels(fields, { Artwork: '' }, withFallback)).toEqual([]);
+    expect(getMissingRequiredFieldLabels(fields, { Artwork: '', '__cardforgeImageField.Artwork.cleared': 'true' }, withFallback)).toEqual(['Artwork']);
+    expect(getArtifactWorkState({ uniqueId: 'one', template: withFallback, data: { Artwork: '' } }).needsWork).toBe(false);
+    expect(getArtifactWorkState({ uniqueId: 'one', template: withFallback, data: { Artwork: '', '__cardforgeImageField.Artwork.cleared': 'true' } }).needsWork).toBe(true);
+  });
+  it('does not insert a synthetic image when an optional image is omitted', () => {
+    const image = { ...requiredField, key: 'Artwork', label: 'Artwork', contentModel: 'image' as const, isImage: true, required: false };
+    expect(completeCardDataWithTemplateDefaults([image], {})).toEqual({});
+    expect(completeCardDataWithTemplateDefaults([{ ...image, defaultValue: 'https://example.test/art.png' }], {})).toEqual({ Artwork: 'https://example.test/art.png' });
+  });
   it('keeps an example as guidance rather than a card default through Template normalization', () => {
     const template: TCGCardTemplate = {
       id: 'example-only', name: 'Example only', aspectRatio: '63:88',

@@ -14,6 +14,20 @@ const card = (uniqueId: string, data: Record<string, string>): DisplayCard => ({
 });
 
 describe('bulk revision planning', () => {
+  it('reports clearing a legacy empty image whose Template fallback was visible', () => {
+    const imageTemplate: TCGCardTemplate = {
+      id: 'image-template', name: 'Image', aspectRatio: '63:88',
+      fieldContracts: [{ key: 'artwork', type: 'image', elementId: 'image' }],
+      freeformCanvas: { width: 100, height: 100, elements: [
+        { id: 'image', name: 'Image', type: 'image', x: 0, y: 0, width: 100, height: 100, zIndex: 1, imageSource: 'https://example.test/fallback.png' },
+      ] },
+    };
+    const existing = { ...card('one', { artwork: '' }), template: imageTemplate };
+    const incoming = { ...card('one', { artwork: '', '__cardforgeImageField.artwork.cleared': 'true' }), template: imageTemplate };
+    const plan = buildBulkRevisionPlan({ existing: [existing], incoming: [incoming], match: { kind: 'unique-id' } });
+    expect(plan.changedFields).toEqual(['artwork']);
+    expect(plan.revisions[0].data['__cardforgeImageField.artwork.cleared']).toBe('true');
+  });
   it('revises matched cards in place while preserving IDs, unspecified fields, and final count', () => {
     const plan = buildBulkRevisionPlan({
       existing: [card('ace-spades', { rank: 'Ace', suit: 'Spades', note: 'keep' }), card('king-hearts', { rank: 'King', suit: 'Hearts' })],
@@ -76,5 +90,20 @@ describe('bulk revision planning', () => {
       { name: 'One', artwork: 'project://image-a', note: 'keep-1' },
       { name: 'Two', artwork: 'project://image-b', note: 'keep-2' },
     ]);
+  });
+
+  it('reports a cleared image becoming visible without exposing its internal marker', () => {
+    const current = card('one', { artwork: 'project://image-a', note: 'keep', '__cardforgeImageField.artwork.cleared': 'true' });
+    const plan = buildBulkResourceRevisionPlan({ existing: [current], fieldKey: 'artwork', assignments: [{ targetId: 'one', value: 'project://image-a' }] });
+    expect(plan.changedFields).toEqual(['artwork']);
+    expect(plan.preservedFields).toEqual(['note']);
+    expect(plan.revisions[0].data).toMatchObject({ artwork: 'project://image-a', note: 'keep', '__cardforgeImageField.artwork.cleared': 'false' });
+    const unchanged = buildBulkResourceRevisionPlan({ existing: [plan.revisions[0]], fieldKey: 'artwork', assignments: [{ targetId: 'one', value: 'project://image-a' }] });
+    expect(unchanged.changedFields).toEqual([]);
+    expect(unchanged.preservedFields).toEqual(['note']);
+    const blankTemplate: TCGCardTemplate = { id: 'blank', name: 'Blank', aspectRatio: '63:88', fieldContracts: [{ key: 'artwork', type: 'image', elementId: 'image' }], freeformCanvas: { width: 100, height: 100, elements: [{ id: 'image', name: 'Image', type: 'image', x: 0, y: 0, width: 100, height: 100, zIndex: 1, imageSource: '{{artwork}}' }] } };
+    const blank = { ...card('blank-card', { artwork: '', '__cardforgeImageField.artwork.cleared': 'true' }), template: blankTemplate };
+    const stillBlank = buildBulkResourceRevisionPlan({ existing: [blank], fieldKey: 'artwork', assignments: [{ targetId: 'blank-card', value: '' }] });
+    expect(stillBlank.changedFields).toEqual([]);
   });
 });

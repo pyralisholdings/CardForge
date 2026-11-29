@@ -7,6 +7,7 @@ import {
   getCardFaceCanvas,
   getImageFieldKeyForElement,
   resolveImageElementOverrides,
+  setImageFieldValue,
   type DisplayCard,
 } from '@/domain/rendering';
 import { resolveFreeformImageUrl } from '@/features/card-rendering/model/elementStyles';
@@ -89,6 +90,46 @@ describe('explicit image field rendering contracts', () => {
 
     expect(artwork?.imageSource).toBe(fallbackArtwork);
     expect(artwork && resolveFreeformImageUrl(artwork, card.data)).toBe(fallbackArtwork);
+  });
+
+  it('retains legacy Template artwork for an existing empty image value', () => {
+    const card = displayCard({ artwork: '' });
+    const artwork = getCardFaceCanvas(card, 'front')?.elements.find((element) => element.id === 'artwork');
+    expect(artwork && resolveFreeformImageUrl(artwork, card.data)).toBe(fallbackArtwork);
+  });
+
+  it('renders a scoped authored default for absent and legacy-empty image values', () => {
+    const bound = { ...template, fieldContracts: [{ ...template.fieldContracts![0], defaultValue: fallbackArtwork }], freeformCanvas: { ...template.freeformCanvas!, elements: [{ ...artworkElement, imageSource: '{{artwork}}', content: '{{artwork}}' }] } };
+    for (const data of [{}, { artwork: '' }]) {
+      const card = { ...displayCard(data), template: bound };
+      const artwork = getCardFaceCanvas(card, 'front')?.elements[0];
+      expect(artwork && resolveFreeformImageUrl(artwork, data)).toBe(fallbackArtwork);
+    }
+    const cleared = setImageFieldValue({}, 'artwork', '');
+    const artwork = getCardFaceCanvas({ ...displayCard(cleared), template: bound }, 'front')?.elements[0];
+    expect(artwork && resolveFreeformImageUrl(artwork, cleared)).toBe('');
+    const staticSource = { ...bound, freeformCanvas: { ...bound.freeformCanvas!, elements: [artworkElement] }, fieldContracts: [{ ...bound.fieldContracts[0], defaultValue: cardArtwork }] };
+    const staticCard = { ...displayCard({}), template: staticSource };
+    const projected = getCardFaceCanvas(staticCard, 'front')?.elements[0];
+    expect(projected && resolveFreeformImageUrl(projected, staticCard.data)).toBe(cardArtwork);
+  });
+
+  it('uses the fixed artwork instead of a retained per-card value', () => {
+    const fixed = { ...template, fieldContracts: [{ ...template.fieldContracts![0], fixed: true }] };
+    const card = { ...displayCard({ artwork: cardArtwork }), template: fixed };
+    const artwork = getCardFaceCanvas(card, 'front')?.elements.find((element) => element.id === 'artwork');
+    expect(artwork && resolveFreeformImageUrl(artwork, card.data)).toBe(fallbackArtwork);
+    expect(card.data.artwork).toBe(cardArtwork);
+  });
+
+  it('only removes the fallback after an explicit new clear', () => {
+    const data = setImageFieldValue({ artwork: cardArtwork }, 'artwork', '');
+    const artwork = getCardFaceCanvas(displayCard(data), 'front')?.elements.find((element) => element.id === 'artwork');
+    expect(artwork && resolveFreeformImageUrl(artwork, data)).toBe('');
+    const replaced = setImageFieldValue(data, 'artwork', cardArtwork);
+    expect(replaced['__cardforgeImageField.artwork.cleared']).toBeUndefined();
+    const next = getCardFaceCanvas(displayCard(replaced), 'front')?.elements.find((element) => element.id === 'artwork');
+    expect(next && resolveFreeformImageUrl(next, replaced)).toBe(cardArtwork);
   });
 
   it('uses the explicit contract key for image crop and placement overrides even when the fallback image is fixed', () => {

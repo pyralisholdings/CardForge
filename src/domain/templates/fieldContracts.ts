@@ -278,7 +278,7 @@ export const normalizeTemplateFieldContracts = (template: TCGCardTemplate): TCGC
     if (staleContract) staleStructuralImageContracts.add(staleContract.key);
   });
   const nextContracts: TemplateFieldContract[] = existingContracts.filter((contract) => (
-    !staleStructuralImageContracts.has(contract.key)
+    contract.type !== 'image' || Boolean(contract.elementId) || !staleStructuralImageContracts.has(contract.key)
   ));
   const upsertContract = (contract: TemplateFieldContract) => {
     const index = nextContracts.findIndex((existing) => (

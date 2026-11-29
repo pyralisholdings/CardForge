@@ -7,8 +7,53 @@ import {
 } from '@/domain/templates';
 import { extractTemplateFieldDefinitions } from '@/domain/templates';
 import type { TCGCardTemplate } from '@/domain/templates';
+import { reconcileScopedImageFieldBinding } from '@/features/template-editor/lib/templateVariableContracts';
+import { templateDraftSchema } from '@/features/studio-documents/templateDraftSchema';
 
 describe('field contract v1 helpers', () => {
+  it('accepts fixed intent only on a scoped image contract', () => {
+    const draft = { name: 'Intent', aspectRatio: '63:88', freeformCanvas: { width: 100, height: 100, elements: [] } };
+    expect(templateDraftSchema.safeParse({ ...draft, fieldContracts: [{ key: 'art', type: 'image', elementId: 'layer', fixed: true }] }).success).toBe(true);
+    expect(templateDraftSchema.safeParse({ ...draft, fieldContracts: [{ key: 'art', type: 'image', fixed: true }] }).success).toBe(false);
+    expect(templateDraftSchema.safeParse({ ...draft, fieldContracts: [{ key: 'title', type: 'text', elementId: 'layer', fixed: true }] }).success).toBe(false);
+  });
+  it('retains explicit image intent when removing a stale unscoped legacy contract', () => {
+    const source = `cardforge-browser-asset://${'a'.repeat(64)}`;
+    const key = 'image_image_layer_art';
+    const template: TCGCardTemplate = {
+      id: 'intent', name: 'Intent', aspectRatio: '63:88',
+      freeformCanvas: { width: 630, height: 880, elements: [
+        { id: 'art', type: 'image', name: 'Image Layer', x: 0, y: 0, width: 220, height: 160, zIndex: 1, imageSource: source },
+      ] },
+      fieldContracts: [
+        { key, type: 'image', defaultValue: source },
+        { key, type: 'image', elementId: 'art', fixed: true, description: 'Retained metadata' },
+      ],
+    };
+    expect(normalizeTemplateFieldContracts(template).fieldContracts).toEqual([
+      expect.objectContaining({ key, elementId: 'art', fixed: true, description: 'Retained metadata' }),
+    ]);
+  });
+
+  it('rebinds only the edited image field while preserving metadata and other bindings', () => {
+    const template: TCGCardTemplate = {
+      id: 'rebind', name: 'Rebind', aspectRatio: '63:88',
+      freeformCanvas: { width: 630, height: 880, elements: [
+        { id: 'art', type: 'image', name: 'Art', x: 0, y: 0, width: 100, height: 100, zIndex: 1, imageSource: '{{newPicture}}' },
+      ] },
+      fieldContracts: [
+        { key: 'oldPicture', type: 'image', elementId: 'art', required: true, description: 'Keep me' },
+        { key: 'oldPicture', type: 'image', elementId: 'other', required: false },
+      ],
+    };
+    expect(reconcileScopedImageFieldBinding(template, 'art').fieldContracts).toEqual([
+      { key: 'newPicture', type: 'image', elementId: 'art', required: true, description: 'Keep me' },
+      { key: 'oldPicture', type: 'image', elementId: 'other', required: false },
+    ]);
+    expect(template.fieldContracts?.[0].key).toBe('oldPicture');
+    const replacement = { ...template, freeformCanvas: { ...template.freeformCanvas!, elements: [{ ...template.freeformCanvas!.elements[0], imageSource: 'https://example.test/new.png' }] }, fieldContracts: [{ key: 'oldPicture', type: 'image' as const, elementId: 'art', defaultValue: 'https://example.test/old.png', description: 'Keep me' }] };
+    expect(reconcileScopedImageFieldBinding(replacement, 'art', 'https://example.test/old.png').fieldContracts?.[0]).toMatchObject({ key: 'oldPicture', defaultValue: 'https://example.test/new.png', description: 'Keep me' });
+  });
   it('keeps persisted browser artwork structural and removes only its stale synthesized contract', () => {
     const source = `cardforge-browser-asset://${'a'.repeat(64)}`;
     const template: TCGCardTemplate = {

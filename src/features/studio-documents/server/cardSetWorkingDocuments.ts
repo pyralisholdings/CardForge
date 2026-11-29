@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { areTemplateFormatsCompatible } from '@/domain/card-formats';
 import { normalizeSetPlan, type CardData, type CardSet, type StoredDisplayCard } from '@/domain/cards';
+import { setImageFieldValue } from '@/domain/rendering';
 import {
   extractTemplateFieldDefinitions,
   materializeTemplateFieldBindings,
@@ -11,6 +12,8 @@ import {
   createBulkExampleJson,
   createBulkFaceFieldDefinitions,
   createBulkImportContract,
+  completeCardDataWithTemplateDefaults,
+  getMissingRequiredFieldLabels,
 } from '@/features/card-generator/server';
 import { requireAccountToolCapability, type AccountToolAccess } from '@/features/account/server';
 import {
@@ -222,11 +225,9 @@ const validateIncomingCardFields = (template: TCGCardTemplate, data: CardData, f
 };
 
 const validateRequiredCardData = (template: TCGCardTemplate, data: CardData, faceLabel: string) => {
-  const missing = getCardFields(template).filter((field) => (
-    field.required
-    && field.defaultValue === undefined
-    && (data[field.key] === undefined || String(data[field.key]).trim() === '')
-  ));
+  const fields = getCardFields(template);
+  const missingLabels = new Set(getMissingRequiredFieldLabels(fields, completeCardDataWithTemplateDefaults(fields, data, true), template));
+  const missing = fields.filter((field) => missingLabels.has(field.label));
   if (missing.length > 0) {
     throw new StudioDocumentStoreError(
       `${faceLabel} card data is missing required fields: ${missing.map((field) => field.key).join(', ')}. Reload get_card_generation_contract, fill those fields, and retry with the same stable card id.`,
@@ -451,10 +452,19 @@ export const upsertWorkingCards = async ({
       throw new StudioDocumentStoreError('Backing data was provided for a front-only card. Choose a compatible backingTemplateId or remove the backing data.', 409);
     }
 
-    const nextData: CardData = { ...(existing?.data ?? {}), ...input.data };
-    const nextBackingData: CardData | undefined = back
-      ? { ...(existing?.backingData ?? {}), ...(input.backingData ?? {}) }
+    let nextData: CardData = { ...(existing?.data ?? {}), ...input.data };
+    const changesBack = input.backingData !== undefined || input.artwork?.some((artwork) => artwork.face === 'back');
+    let nextBackingData: CardData | undefined = back
+      ? existing && !changesBack ? existing.backingData : { ...(existing ? existing.backingData ?? back.templatePreviewData ?? {} : {}), ...(input.backingData ?? {}) }
       : undefined;
+    for (const field of getCardFields(front)) {
+      if (field.isImage && Object.hasOwn(input.data, field.key)) nextData = setImageFieldValue(nextData, field.key, String(input.data[field.key]));
+    }
+    if (back && input.backingData && nextBackingData) {
+      for (const field of getCardFields(back)) {
+        if (field.isImage && Object.hasOwn(input.backingData, field.key)) nextBackingData = setImageFieldValue(nextBackingData, field.key, String(input.backingData[field.key]));
+      }
+    }
     const artworkTargets = new Set<string>();
     for (const artwork of input.artwork ?? []) {
       const targetTemplate = artwork.face === 'back' ? back : front;
@@ -477,12 +487,12 @@ export const upsertWorkingCards = async ({
         );
       }
       const normalized = await normalizeMcpArtworkSource(artwork, artworkBudget);
-      if (artwork.face === 'back') nextBackingData![artwork.fieldKey] = normalized.dataUri;
-      else nextData[artwork.fieldKey] = normalized.dataUri;
+      if (artwork.face === 'back') nextBackingData = setImageFieldValue(nextBackingData!, artwork.fieldKey, normalized.dataUri);
+      else nextData = setImageFieldValue(nextData, artwork.fieldKey, normalized.dataUri);
       artworkResults.push({ cardId: uniqueId, fieldKey: artwork.fieldKey, face: artwork.face, status: 'stored' });
     }
     validateRequiredCardData(front, nextData, 'Front');
-    if (back) validateRequiredCardData(back, nextBackingData ?? {}, 'Back');
+    if (back) validateRequiredCardData(back, nextBackingData ?? back.templatePreviewData ?? {}, 'Back');
     const card: StoredDisplayCard = {
       ...existing,
       uniqueId,

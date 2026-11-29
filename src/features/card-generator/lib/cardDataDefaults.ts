@@ -2,7 +2,7 @@ import type { CardData } from '@/domain/cards';
 import type { TCGCardTemplate } from '@/domain/templates';
 import { toTitleCase } from '@/shared/text';
 import { extractTemplateFieldDefinitions, type TemplateFieldDefinition } from '@/domain/templates';
-import { buildStructuredRowsDataKey, parseStructuredRowsValue, stringifyStructuredRowsValue } from '@/domain/rendering';
+import { buildStructuredRowsDataKey, getCardFaceCanvas, getGeneratorImageFieldKeyForElement, imageClearKey, parseStructuredRowsValue, resolveFreeformImageUrl, stringifyStructuredRowsValue } from '@/domain/rendering';
 
 const imagePlaceholderForField = (fieldKey: string): string =>
   `https://placehold.co/600x400.png?text=${encodeURIComponent(toTitleCase(fieldKey))}`;
@@ -29,7 +29,9 @@ export const initializeCardDataFromTemplate = (
   const data = fields.reduce<CardData>((acc, field) => {
     // An absent override in an existing card means the Template owns the image.
     if (preserveImageSources && field.isImage && existingData?.[field.key] === undefined) return acc;
-    const previewValue = template.templatePreviewData?.[field.key];
+    // Existing-card editing must not materialize Template preview examples,
+    // including when a newly paired back has no backing data yet.
+    const previewValue = preserveImageSources ? undefined : template.templatePreviewData?.[field.key];
     acc[field.key] = valueForTemplateField(field, existingData ?? (previewValue !== undefined ? { [field.key]: previewValue } : null));
     return acc;
   }, { ...existingData });
@@ -64,7 +66,7 @@ export const completeCardDataWithTemplateDefaults = (
   const finalData = { ...data };
 
   fields.forEach((field) => {
-    if (preserveImageSources && field.isImage && data[field.key] === undefined) return;
+    if (field.isImage && data[field.key] === undefined && (preserveImageSources || field.defaultValue === undefined)) return;
     if (finalData[field.key] === undefined || String(finalData[field.key]).trim() === `{{${field.key}}}`) {
       finalData[field.key] = valueForTemplateField(field);
     }
@@ -92,10 +94,16 @@ export const completeCardDataWithTemplateDefaults = (
 export const getMissingRequiredFieldLabels = (
   fields: TemplateFieldDefinition[],
   data: CardData,
+  template?: TCGCardTemplate | null,
 ): string[] => fields
   .filter((field) => field.required)
   .filter((field) => {
     if (field.contentModel !== 'structuredRows' || !field.sourceElementId) {
+      if (field.isImage && !String(data[field.key] ?? '').trim() && data[imageClearKey(field.key)] !== 'true' && template) {
+        const canvas = getCardFaceCanvas({ uniqueId: 'required-field-validation', template, data }, 'front');
+        const source = canvas?.elements.find((element) => element.type === 'image' && getGeneratorImageFieldKeyForElement(template, element) === field.key);
+        if (source && resolveFreeformImageUrl(source, data)) return false;
+      }
       return String(data[field.key] ?? '').trim().length === 0;
     }
     const rows = parseStructuredRowsValue(data[buildStructuredRowsDataKey(field.sourceElementId)]);
