@@ -127,4 +127,71 @@ begin
  exception when raise_exception then if sqlerrm<>'pipeline_upload_legacy_uncertainty' then raise; end if; end;
  raise notice 'PASS exact-source upload reservation, response-loss receipt, cleanup commitment, shared source retention, positive new cohort, legacy and prior worker fences';
 end $$;
+
+-- Uses only the disposable transaction's Storage metadata stub; real file I/O
+-- and browser recovery are proved separately, never inferred from this fixture.
+do $$
+declare descriptor jsonb:='{"assetType":"icons","fileName":"proof.svg","fileSizeBytes":100,"mimeType":"image/svg+xml","transportExtension":"cfsvg"}';
+  parent uuid; child uuid:=gen_random_uuid(); attempt uuid:=child; path text; request jsonb; token uuid;
+  review_time timestamptz:=now(); version text; digest text:=repeat('a',64); reservation jsonb; cleanup jsonb;
+  abandoned uuid:=gen_random_uuid(); claim uuid;
+begin
+ if has_function_privilege('anon','public.cardforge_create_media_author_revision_draft(text,uuid,text)','EXECUTE')
+   or has_function_privilege('authenticated','public.cardforge_reserve_pipeline_media_correction_upload(text,uuid,uuid,timestamptz,text,jsonb,text)','EXECUTE')
+   then raise exception 'private_correction_privilege_regression'; end if;
+ path:=public.cardforge_reserve_pipeline_upload('media-author',descriptor)->>'storagePath';
+ request:=pg_temp.upload_request('media-author',path);
+ token:=(public.cardforge_prepare_pipeline_upload_submission('media-author',path,descriptor,request,true)->>'token')::uuid;
+ parent:=public.cardforge_commit_pipeline_upload_submission(path,token,request);
+ update public.cardforge_contributor_asset_submissions set editorial_review_status='revise',editorial_reviewed_at=review_time where id=parent;
+ update public.cardforge_contributor_asset_submissions set author_review_note='Author-facing feedback' where id=parent;
+ version:=public.cardforge_media_parent_content_version(parent);
+ reservation:=public.cardforge_reserve_pipeline_media_correction_upload('media-author',attempt,parent,review_time,version,descriptor,digest);
+ if public.cardforge_reserve_pipeline_media_correction_upload('media-author',attempt,parent,review_time,version,descriptor,digest) is distinct from reservation
+   then raise exception 'private_attempt_retry_changed'; end if;
+ begin
+   perform public.cardforge_reserve_pipeline_media_correction_upload('other',attempt,parent,review_time,version,descriptor,digest);
+   raise exception 'private_attempt_wrong_actor';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_not_permitted' then raise; end if; end;
+ insert into storage.objects(bucket_id,name) values('cardforge-pipeline-correction-sources',reservation->>'storagePath');
+ if public.cardforge_create_media_author_revision_draft('media-author',attempt,digest)<>child then raise exception 'private_draft_wrong_id'; end if;
+ if public.cardforge_create_media_author_revision_draft('media-author',attempt,digest)<>child then raise exception 'private_draft_retry_changed'; end if;
+ if not exists(select 1 from public.cardforge_contributor_asset_submissions where id=parent and status='archived'
+   and source_storage_path=path and author_review_history->>'authorNote'='Author-facing feedback') then raise exception 'private_draft_parent_changed'; end if;
+ if not exists(select 1 from public.cardforge_contributor_asset_submissions where id=child and status='draft'
+   and revision_number=2 and lineage_id=(select lineage_id from public.cardforge_contributor_asset_submissions where id=parent)
+   and source_storage_bucket='cardforge-pipeline-correction-sources') then raise exception 'private_draft_wrong_lineage'; end if;
+ begin
+   update public.cardforge_contributor_asset_submissions set source_storage_path='changed' where id=child;
+   raise exception 'private_source_mutable';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_identity_conflict' then raise; end if; end;
+ if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_failed'; end if;
+ if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_retry_changed'; end if;
+ if public.cardforge_read_media_correction_upload('media-author',parent,attempt)->>'state'<>'owned' then raise exception 'private_receipt_missing'; end if;
+ -- A retained receipt must not block the existing Storage-then-row purge.
+ update public.cardforge_contributor_asset_submissions set status='archived',trashed_at=now()-interval '32 days',
+   purge_after=now()-interval '1 day',trash_reason='expired' where id=child;
+ select claim_token into claim from public.cardforge_claim_pipeline_revision_purge_target(child);
+ if claim is null then raise exception 'private_revision_purge_not_claimed'; end if;
+ delete from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=reservation->>'storagePath';
+ if not public.cardforge_finalize_pipeline_revision_purge(child,claim) then raise exception 'private_revision_purge_blocked'; end if;
+ if not exists(select 1 from public.cardforge_pipeline_revision_uploads where id=attempt and candidate_submission_id=child)
+   then raise exception 'private_receipt_erased'; end if;
+ -- A second exact upload can be fenced for discard without replaying deletion.
+ path:=public.cardforge_reserve_pipeline_upload('cleanup-author',descriptor)->>'storagePath';
+ request:=pg_temp.upload_request('cleanup-author',path);
+ token:=(public.cardforge_prepare_pipeline_upload_submission('cleanup-author',path,descriptor,request,true)->>'token')::uuid;
+ parent:=public.cardforge_commit_pipeline_upload_submission(path,token,request);
+ update public.cardforge_contributor_asset_submissions set editorial_review_status='revise',editorial_reviewed_at=review_time where id=parent;
+ version:=public.cardforge_media_parent_content_version(parent);
+ reservation:=public.cardforge_reserve_pipeline_media_correction_upload('cleanup-author',abandoned,parent,review_time,version,descriptor,digest);
+ cleanup:=public.cardforge_claim_media_correction_cleanup('cleanup-author',parent,abandoned);
+ if public.cardforge_read_media_correction_upload('cleanup-author',parent,abandoned)->>'state'<>'cleanup_pending' then raise exception 'cleanup_fence_missing'; end if;
+ begin
+   perform public.cardforge_create_media_author_revision_draft('cleanup-author',abandoned,digest); raise exception 'cleanup_fence_crossed';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_cleanup_committed' then raise; end if; end;
+ if not public.cardforge_finalize_media_correction_cleanup(abandoned,(cleanup->>'token')::uuid) then raise exception 'cleanup_finalize_failed'; end if;
+ if public.cardforge_read_media_correction_upload('cleanup-author',parent,abandoned)->>'state'<>'discarded' then raise exception 'discard_receipt_missing'; end if;
+ raise notice 'PASS private correction source ownership, author history, resubmission, purge compatibility and cleanup receipt';
+end $$;
 rollback;

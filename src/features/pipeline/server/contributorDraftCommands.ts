@@ -180,7 +180,7 @@ export async function getContributorReviewFeedback(actorUserId: string, input: u
     revisionBase = { parentSubmissionId: row.id, assetId: row.target_registry_asset_id,
       reviewedAt: row.editorial_reviewed_at, parentContentVersion: version.data };
   }
-  if (isContributorUploadAssetType(row.asset_type) && ['submitted', 'voting', 'publish_candidate'].includes(row.status)
+  if (hasContributionScope(viewer.contribution.scopes, 'assets.submit') && isContributorUploadAssetType(row.asset_type) && ['submitted', 'voting', 'publish_candidate'].includes(row.status)
     && !row.trashed_at && !row.published_at && !row.owner_status_override
     && !history && row.editorial_review_status === 'revise' && row.editorial_reviewed_at && row.lineage_id) {
     const version = await db.rpc('cardforge_media_parent_content_version', { p_submission_id: row.id });
