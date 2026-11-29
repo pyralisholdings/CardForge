@@ -4,6 +4,7 @@ import { contributorDraftExactInput, contributorDraftWriteInput, contributorDraf
 import { updatePipelineSubmissionDetails, finalizeContributorTemplatePipelineDraft } from '../lib/pipelineStore';
 import { PipelineStoreError } from '../lib/pipelineStoreError';
 import { resolvePipelineAgentViewer } from './pipelineAgentActions';
+import { readVisiblePipelineRevisionForViewer } from './pipelineEngagement';
 import { revalidateCardForgeCatalog } from './catalogCache';
 import { z } from 'zod/v4';
 import { getPipelineContributorSummary } from '../lib/pipelineStore';
@@ -60,9 +61,24 @@ export async function readCurrentContributorMediaRevision(actorUserId: string, i
   if (latest.error || !latest.data) throw new PipelineStoreError('The current revision could not be confirmed.', 503);
   const result = z.object({ id: z.uuid(), name: z.string(), status: z.string(), revision_number: z.number().int().nullable(), source_storage_bucket: z.string().nullable(), author_resubmission_parent_id: z.uuid().nullable() }).strict().safeParse(latest.data);
   if (!result.success) throw new PipelineStoreError('The current revision could not be confirmed.', 503);
-  const lineage = await db.from('cardforge_pipeline_asset_lineages').select('revision_high_water').eq('id', parent.data.lineage_id).maybeSingle();
+  const lineage = await db.from('cardforge_pipeline_asset_lineages').select('revision_high_water,registry_asset_id').eq('id', parent.data.lineage_id).maybeSingle();
   if (lineage.error || !lineage.data || typeof lineage.data.revision_high_water !== 'number') throw new PipelineStoreError('The current lineage could not be confirmed.', 503);
-  return { ...result.data, hasNewerRevision: lineage.data.revision_high_water > (result.data.revision_number ?? 1) };
+  let publishedRevision: { id: string; name: string; revisionNumber: number | null } | null = null;
+  if (lineage.data.registry_asset_id) {
+    const registry = await db.from('cardforge_asset_registry').select('contributor_submission_id,status').eq('asset_id', lineage.data.registry_asset_id).maybeSingle();
+    if (registry.error || !registry.data) throw new PipelineStoreError('The current published revision could not be confirmed.', 503);
+    if (registry.data.status === 'published' && registry.data.contributor_submission_id) {
+      try {
+        const visible = await readVisiblePipelineRevisionForViewer(registry.data.contributor_submission_id, viewer);
+        if (visible.lineage_id !== parent.data.lineage_id) throw new PipelineStoreError('The current published revision could not be confirmed.', 503);
+        publishedRevision = { id: visible.id, name: visible.name, revisionNumber: visible.revision_number };
+      } catch (error) {
+        if (!(error instanceof PipelineStoreError) || ![403, 404].includes(error.status)) throw error;
+      }
+    }
+  }
+  return { ...result.data, hasNewerRevision: lineage.data.revision_high_water > (result.data.revision_number ?? 1), publishedRevision };
+
 }
 
 /** Fence an unreserved request, or observe the exact existing commitment. */

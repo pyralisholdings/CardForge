@@ -215,7 +215,7 @@ test('returns a superseded correction to the latest authored review without losi
       if (body.action === 'read') return route.fulfill({ json: { receipt: { state: 'absent', submissionId: null } } });
       if (body.action === 'prepare') return route.fulfill({ status: 409, json: { error: { code: 'pipeline_media_conflict', message: 'This reviewed base has changed.' } } });
       if (body.action === 'fence') { fenceCount++; return route.fulfill({ json: { receipt: { state: 'discarded', submissionId: null } } }); }
-      if (body.action === 'current') return route.fulfill({ json: { current: { id: latest, name: 'Newer icon', status: 'submitted', revision_number: 3, source_storage_bucket: null, author_resubmission_parent_id: oldParent, hasNewerRevision: false } } });
+      if (body.action === 'current') return route.fulfill({ json: { current: { id: latest, name: 'Newer icon', status: 'submitted', revision_number: 3, source_storage_bucket: null, author_resubmission_parent_id: oldParent, hasNewerRevision: false, publishedRevision: { id: oldParent, name: 'Published icon', revisionNumber: 1 } } } });
     }
     if (url.pathname === `/api/pipeline/${latest}/feedback`) return route.fulfill({ json: { submissionId: latest, lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 3, reviewStatus: 'revise', authorNote: 'Use the new base', reviewedAt: '2026-01-01T00:00:00.000Z', revisionBase: null, mediaRevisionBase: { parentSubmissionId: latest, reviewedAt: '2026-01-01T00:00:00.000Z', parentContentVersion: '0123456789abcdef0123456789abcdef' } } });
     if (url.pathname === `/api/pipeline/${latest}/correction`) {
@@ -237,6 +237,7 @@ test('returns a superseded correction to the latest authored review without losi
   await page.getByRole('button', { name: 'Return to latest revision' }).click();
   await expect(page.getByRole('region', { name: 'Latest authored revision' })).toContainText('Newer icon · revision 3');
   await expect(page.getByText('Use the new base')).toBeVisible();
+  await expect(page.getByText('Currently published: Published icon · revision 1.')).toBeVisible();
   await page.getByRole('button', { name: 'Continue from this review' }).click();
   expect(await input.evaluate((element: HTMLInputElement) => element.files?.[0]?.name)).toBe('proof.png');
   await page.getByRole('button', { name: 'Create correction draft' }).click();
@@ -259,7 +260,7 @@ test('a saved correction stays private when its base changes before resubmission
       if (body.action === 'prepare') { attemptId = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
       if (body.action === 'create') { owned = true; return route.fulfill({ json: { submissionId: attemptId } }); }
       if (body.action === 'open') return route.fulfill({ json: { draft: { submissionId: attemptId, contributorId: 'fixture-author', lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 2, assetType: 'icons', status: 'draft', metadata: { name: 'Private correction' }, canSaveMetadata: true, canFinalize: false, unavailableReason: null } } });
-      if (body.action === 'current') return route.fulfill({ json: { current: { id: attemptId, name: 'Private correction', status: 'draft', revision_number: 2, source_storage_bucket: 'cardforge-pipeline-correction-sources', author_resubmission_parent_id: parent, hasNewerRevision: true } } });
+      if (body.action === 'current') return route.fulfill({ json: { current: { id: attemptId, name: 'Private correction', status: 'draft', revision_number: 2, source_storage_bucket: 'cardforge-pipeline-correction-sources', author_resubmission_parent_id: parent, hasNewerRevision: true, publishedRevision: { id: parent, name: 'Published icon', revisionNumber: 1 } } } });
     }
     return route.abort();
   });

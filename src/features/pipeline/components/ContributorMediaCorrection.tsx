@@ -20,7 +20,7 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
 }) {
   const [activeBase, setActiveBase] = useState<Base | undefined>();
   const base = activeBase ?? initialBase;
-  const [current, setCurrent] = useState<{ id: string; name: string; status: string; revision_number: number | null; source_storage_bucket: string | null; author_resubmission_parent_id: string | null; hasNewerRevision: boolean } | null>(null);
+  const [current, setCurrent] = useState<{ id: string; name: string; status: string; revision_number: number | null; source_storage_bucket: string | null; author_resubmission_parent_id: string | null; hasNewerRevision: boolean; publishedRevision: { id: string; name: string; revisionNumber: number | null } | null } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [attempt, setAttempt] = useState<PipelineCorrectionAttempt | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -144,7 +144,7 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
         if (receipt.data.state === 'pending' || receipt.data.state === 'uploaded') {
           if ((await call({ action: 'discard', attemptId: saved.attemptId })).discarded !== true) throw new Error('Cleanup is unconfirmed. Keep this saved attempt.');
         } else if (receipt.data.state !== 'discarded') throw new Error('The exact saved attempt could not be reconciled.');
-        const latest = z.object({ id: z.uuid(), name: z.string(), status: z.string(), revision_number: z.number().int().nullable(), source_storage_bucket: z.string().nullable(), author_resubmission_parent_id: z.uuid().nullable(), hasNewerRevision: z.boolean() }).strict().safeParse((await call({ action: 'current' })).current);
+        const latest = z.object({ id: z.uuid(), name: z.string(), status: z.string(), revision_number: z.number().int().nullable(), source_storage_bucket: z.string().nullable(), author_resubmission_parent_id: z.uuid().nullable(), hasNewerRevision: z.boolean(), publishedRevision: z.object({ id: z.uuid(), name: z.string(), revisionNumber: z.number().int().nullable() }).strict().nullable() }).strict().safeParse((await call({ action: 'current' })).current);
         if (!latest.success) throw new Error('The current revision could not be confirmed. Keep this saved attempt and check again.');
         await removeCorrectionAttempt(contributorId); setAttempt(null); setCurrent(latest.data); setConflict(false);
         setNotice('The reviewed base changed. Your selected file remains here while you check your latest revision.');
@@ -161,6 +161,7 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
   return <section aria-label="Correct source file" className="space-y-2 border border-[var(--cf-border-subtle)] p-3 text-sm">
     <h3>{attempt ? 'Continue saved correction' : 'Correct this source'}</h3>
     {current ? <section aria-label="Latest authored revision"><p>Your latest authored revision: {current.name} · {current.revision_number === null ? 'revision unavailable' : `revision ${current.revision_number}`} · {current.status}.</p>
+      {current.publishedRevision ? <p>Currently published: {current.publishedRevision.name} · {current.publishedRevision.revisionNumber === null ? 'revision unavailable' : `revision ${current.publishedRevision.revisionNumber}`}.</p> : null}
       {current.hasNewerRevision ? <p>A newer revision exists in this lineage. Your latest authored revision and its History are shown here; check Pipeline for the current work available to you.</p> : null}
       {!current.hasNewerRevision && current.status === 'draft' && current.source_storage_bucket === 'cardforge-pipeline-correction-sources' ? <ContributorMediaCorrectionDraft submissionId={current.id} name={current.name} status={current.status} parentSubmissionId={current.author_resubmission_parent_id} onFinished={onCreated} /> : <ContributorReviewFeedback submissionId={current.id} renderNext={feedback => !current.hasNewerRevision && feedback.mediaRevisionBase ? <button type="button" onClick={() => { setActiveBase(feedback.mediaRevisionBase ?? undefined); setCurrent(null); setNotice('Continue from this exact review with your selected file.'); }}>Continue from this review</button> : null} />}</section> : null}
     <p>{otherAttempt ? 'Finish the saved correction for another revision first.' : 'The reviewed revision and its feedback stay in History. The corrected file becomes a private draft.'}</p>
