@@ -1622,11 +1622,10 @@
   }
 
   .contextBreadcrumbs strong:last-of-type {
-    display: -webkit-box;
-    overflow: hidden;
+    display: block;
+    overflow: visible;
     white-space: normal;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
     line-height: 1.15;
   }
 
