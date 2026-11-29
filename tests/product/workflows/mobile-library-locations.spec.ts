@@ -108,6 +108,9 @@ test.describe('mobile Library location tools', () => {
     await locations.getByRole('button', { name: 'Make primary', exact: true }).click();
     await locations.getByRole('button', { name: 'Reconnect folder', exact: true }).click();
     await expect(locations.getByRole('region', { name: 'Local project folder contents' })).toContainText('100 Card Scale Set');
+    await locations.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await locations.getByRole('button', { name: 'Reconnect partial-copy-folder', exact: true }).click();
+    await expect(locations.getByRole('region', { name: 'Local project folder contents' })).toContainText('100 Card Scale Set');
     await locations.getByRole('button', { name: 'Delete 100 Card Scale Set from local folder', exact: true }).click();
     const folderTrash = page.getByRole('alertdialog');
     await expect(folderTrash).toContainText('partial.cardforge');

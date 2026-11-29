@@ -30,7 +30,11 @@ vi.mock('@/features/project/persistence/structuredBrowserStorage', () => ({
     mock.onWrite?.();
   },
   removeStructuredBrowserValue: async (key: string) => { if (key === mock.failRemoveKey) throw new Error('Browser storage rejected removal'); mock.values.delete(key); },
-  updateStructuredBrowserValue: async (key: string, update: (value: unknown) => unknown) => { mock.values.set(key, update(mock.values.get(key) ?? null)); },
+  updateStructuredBrowserValue: async (key: string, update: (value: unknown) => unknown) => {
+    await mock.beforeWrite?.(key);
+    if (key === mock.failWriteKey) throw new Error('Browser storage rejected the binding');
+    mock.values.set(key, update(mock.values.get(key) ?? null)); mock.onWrite?.();
+  },
   writeStructuredBrowserChanges: async (changes: Array<{ key: string; value?: unknown; remove?: boolean }>, assertCurrent: () => void) => {
     assertCurrent();
     for (const change of changes) {
@@ -1113,20 +1117,25 @@ describe('location failure and detach safety', () => {
     expect(mock.apply).not.toHaveBeenCalled();
   });
 
-  it('forgets all links to the selected folder but keeps other folders and all source files', async () => {
+  it('pauses only the selected folder links and restores the same identities on reconnect', async () => {
     const handle = folder('selected');
     const other = folder('other');
     mock.values.set('test:local-project-folder-binding', { workId: 'set-c' });
     mock.values.set('test:local-project-folder-list', [{ handle, folderName: 'selected' }, { handle: other, folderName: 'other' }]);
     mock.values.set('test:local-work-folder-binding-index', ['set-c', 'set-d', 'set-other']);
-    for (const id of ['set-c', 'set-d', 'set-other']) mock.values.set(`test:local-work-folder-binding:${id}`, { workId: id, handle: id === 'set-other' ? other : handle });
+    for (const id of ['set-c', 'set-d', 'set-other']) mock.values.set(`test:local-work-folder-binding:${id}`, { workId: id, handle: id === 'set-other' ? other : handle, sourceRevision: 'a'.repeat(64), identities: { set: { [`portable-${id}`]: id } } });
     await disconnectLocalProjectFolder();
     expect(mock.values.has('test:local-project-folder-binding')).toBe(false);
-    expect(mock.values.has('test:local-work-folder-binding:set-c')).toBe(false);
-    expect(mock.values.has('test:local-work-folder-binding:set-d')).toBe(false);
-    expect(mock.values.get('test:local-work-folder-binding-index')).toEqual(['set-other']);
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toMatchObject({ disconnected: true, sourceRevision: 'a'.repeat(64), identities: { set: { 'portable-set-c': 'set-c' } } });
+    expect(mock.values.get('test:local-work-folder-binding:set-d')).toMatchObject({ disconnected: true });
+    expect(mock.values.get('test:local-work-folder-binding-index')).toEqual(['set-c', 'set-d', 'set-other']);
     expect(mock.values.has('test:local-work-folder-binding:set-other')).toBe(true);
     expect(mock.values.get('test:local-project-folder-list')).toEqual([{ handle: other, folderName: 'other' }]);
+    await expect(saveCardSetToAttachedFolder('set-c')).rejects.toThrow('Reconnect this folder');
+    await localFolder.reconnectKnownLocalProjectFolder({ handle, folderName: 'selected', sourceRevision: null, lastSavedAt: null } as never);
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toMatchObject({ sourceRevision: 'a'.repeat(64), identities: { set: { 'portable-set-c': 'set-c' } } });
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).not.toHaveProperty('disconnected');
+    expect(mock.values.get('test:local-work-folder-binding:set-d')).not.toHaveProperty('disconnected');
     expect(handle.getFileHandle).not.toHaveBeenCalled();
   });
 
@@ -1140,6 +1149,26 @@ describe('location failure and detach safety', () => {
     await expect(disconnectLocalProjectFolder({ handle: shown, folderName: 'shown', sourceRevision: null, lastSavedAt: null } as never)).rejects.toThrow('primary folder changed');
     expect(mock.values.get('test:local-work-folder-binding:set-c')).toEqual(binding);
     expect(mock.values.get('test:local-work-folder-binding-index')).toEqual(['set-c']);
+  });
+
+  it('leaves connected-folder records untouched when cross-tab coordination is unavailable', async () => {
+    const handle = folder('saved');
+    const binding = { handle, folderName: 'saved', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    mock.values.set('test:local-project-folder-binding', binding);
+    vi.stubGlobal('navigator', {});
+    await expect(disconnectLocalProjectFolder(binding as never)).rejects.toThrow('coordinate changes to connected folders');
+    await expect(localFolder.reconnectKnownLocalProjectFolder(binding as never)).rejects.toThrow('coordinate changes to connected folders');
+    await expect(localFolder.chooseAdditionalLocalProjectFolder()).rejects.toThrow('coordinate changes to connected folders');
+    expect(mock.values.get('test:local-project-folder-binding')).toEqual(binding);
+    expect((window as unknown as { showDirectoryPicker: ReturnType<typeof vi.fn> }).showDirectoryPicker).not.toHaveBeenCalled();
+  });
+
+  it('still opens an unlinked folder file without Web Locks', async () => {
+    const handle = folder('unlinked');
+    (window as unknown as { showDirectoryPicker: ReturnType<typeof vi.fn> }).showDirectoryPicker.mockResolvedValue(handle);
+    vi.stubGlobal('navigator', {});
+    await expect(localFolder.openProjectFromFolder()).resolves.toMatchObject({ workId: 'set-c', folderName: 'unlinked' });
+    expect(mock.apply).toHaveBeenCalledOnce();
   });
 
   it('does not turn unreadable bindings into new provider saves or folder selection', async () => {

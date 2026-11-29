@@ -34,7 +34,7 @@ export const writeStructuredBrowserValue = async <T>(key: string, value: T): Pro
   await runStructuredRequest('readwrite', (store) => store.put(value, key));
 };
 
-/** Update one structured record atomically, including records containing handles. */
+/** Update a structured value in one IndexedDB transaction. */
 export const updateStructuredBrowserValue = async <T>(key: string, update: (current: T | null) => T): Promise<void> => {
   const database = await openBrowserStorageDatabase();
   try {

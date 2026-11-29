@@ -20,7 +20,7 @@ import {
   GoogleDriveSaveLinkageError,
   saveCardSetToGoogleDrive,
 } from '../client/googleDriveProjectTransfer';
-import { finishVerifiedFolderMove, getLocalProjectWorkBinding, LocalFolderPermissionRequired, LocalFolderRevisionConflict, LocalFolderSavedSourceRetainedError, reconnectAttachedProjectFolder, reconnectKnownLocalProjectFolder, saveCardSetToAttachedFolder, saveCardSetToNewFolder, type LocalProjectFolderBinding } from '../client/localProjectFolder';
+import { finishVerifiedFolderMove, getLocalProjectWorkBinding, LocalFolderPermissionRequired, LocalFolderRevisionConflict, LocalFolderSavedSourceRetainedError, reconnectKnownLocalProjectFolder, saveCardSetToAttachedFolder, saveCardSetToNewFolder, type LocalProjectFolderBinding } from '../client/localProjectFolder';
 import { readProjectPreference, writeProjectPreference } from '../persistence/preferences';
 import { useProjectStore } from '../store/workspaceStore';
 import { getProjectPersistenceScope } from '../persistence/projectPersistenceScope';
@@ -345,8 +345,7 @@ export function ProjectWorkLocationDialog({
             const binding = retainedFolderMove?.saved ?? (strictMoveDestination ? expectedFolderBinding : presentedFolder?.binding);
             if (!binding) return;
             setBusyAction('reconnect-folder');
-            const reconnect = strictMoveDestination ? reconnectAttachedProjectFolder(binding.handle) : reconnectKnownLocalProjectFolder(binding);
-            void reconnect.then(() => { setFolderNeedsReconnect(false); toast({ title: 'Folder reconnected', description: 'Try the same action again.' }); }).catch((error: unknown) => { toast({ title: 'Folder still needs attention', description: error instanceof Error ? error.message : 'The browser Set remains available.', variant: 'destructive' }); }).finally(() => setBusyAction(null));
+            void reconnectKnownLocalProjectFolder(binding).then(() => { setFolderNeedsReconnect(false); toast({ title: 'Folder reconnected', description: 'Try the same action again.' }); }).catch((error: unknown) => { toast({ title: 'Folder still needs attention', description: error instanceof Error ? error.message : 'The browser Set remains available.', variant: 'destructive' }); }).finally(() => setBusyAction(null));
           }}>Reconnect folder</Button>
         </div> : null}
         <div className={styles.locationList}>
