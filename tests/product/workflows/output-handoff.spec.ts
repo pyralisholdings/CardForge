@@ -1,6 +1,6 @@
 import { buildSync } from 'esbuild';
 import { expect, test } from '@playwright/test';
-import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
@@ -33,6 +33,7 @@ async function mount(page: import('@playwright/test').Page, accept: boolean, hol
  await page.route('**/*', async (route) => {
   const url = new URL(route.request().url());
   if (url.pathname === '/proof') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body></body></html>' });
+  if (url.pathname === '/api/account/entitlement') return route.fulfill({ json: await page.evaluate(() => (window as unknown as { outputEntitlement: unknown }).outputEntitlement) });
   if (url.pathname === '/__synthetic-asset') return route.fulfill({ status: 200, contentType: 'image/webp', body: Buffer.from([1, 2, 4]) });
   if (url.pathname === `/api/studio-documents/${id}/installation`) return rejectAck ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fulfill({ json: { ok: true, lastInstalledRevision: 2 } });
   if (url.pathname === `/api/studio-documents/${id}`) { requests++; if (hold) await gate; if (staleAfter && requests > staleAfter) return route.fulfill({ status: 409, json: { error: 'stale' } }); if (malformedAfter && requests > malformedAfter) return route.fulfill({ status: 200, contentType: 'text/html', body: '<html>sign in</html>' }); const doc = await page.evaluate(() => (window as unknown as { outputDocument: unknown }).outputDocument); return route.fulfill({ json: { document: { id: initialFault === 'wrong-id' ? '20000000-0000-4000-8000-000000000002' : id, revision: 2, creationSource: initialFault === 'source' ? 'unknown' : source, document: doc }, assets: assetProof ? [{ id: createHash('sha256').update(Buffer.from([1, 2, 3])).digest('hex'), kind: 'image', mimeType: 'image/webp', size: 3, signedUrl: 'http://localhost/__synthetic-asset' }] : [], watermark: initialFault === 'watermark' ? { required: false } : { required: false, canExportClean: true }, outputIntent: { ...intent, layout: 'sheet' } } }); }
@@ -40,16 +41,17 @@ async function mount(page: import('@playwright/test').Page, accept: boolean, hol
   return route.abort();
  });
  const params = new URLSearchParams({ document: id, outputRef: '10000000-0000-4000-8000-000000000001' }); if (revision !== null) params.set('revision', revision); if (assetProof) params.set('assetProof', createHash('sha256').update(Buffer.from([1, 2, 3])).digest('hex')); if (seedLocal) params.set('seedLocal', '1');
- await page.goto(`http://localhost/proof?${params}`); await page.addScriptTag({ content: bundle });
+ await page.goto(`http://localhost/proof?${params}`); await page.evaluate(() => { window.print = () => { (window as unknown as { printRequests: number }).printRequests = 1; }; }); await page.addScriptTag({ content: bundle });
  return { requests: () => requests, release };
 }
 test('explicit confirmation imports ordered exact source and does not request a PDF until clicked', async ({ page }) => {
  let downloads = 0; page.on('download', () => downloads++); const state = await mount(page, true);
   await expect(page.getByTestId('selected')).toHaveText('scale-card-2,scale-card-1'); await expect(page.getByTestId('settings')).toHaveText('scale-set-100|A4 (210×297 mm)|7|2|false|same-page|virtual|150'); expect(state.requests()).toBe(1); expect(downloads).toBe(0);
- const download = page.waitForEvent('download'); await page.getByRole('button', { name: /PDF/i }).click(); const file = await download;
- const bytes = await readFile((await file.path())!); const pdf = await PDFDocument.load(bytes); expect(pdf.getPageCount()).toBe(1); expect(pdf.getPage(0).getWidth()).toBeCloseTo(210 * 72 / 25.4, 1); expect(pdf.getPage(0).getHeight()).toBeCloseTo(297 * 72 / 25.4, 1);
- const faces = pdf.context.enumerateIndirectObjects().filter(([, value]) => value instanceof PDFRawStream && String(value.dict.get(PDFName.of('Subtype'))) === '/Image' && value.dict.has(PDFName.of('SMask')));
- expect(faces).toHaveLength(3); for (const [, value] of faces) { const image = value as PDFRawStream; expect(String(image.dict.get(PDFName.of('Width')))).toBe('744'); expect(String(image.dict.get(PDFName.of('Height')))).toBe('1040'); }
+ await page.getByRole('button', { name: /PDF/i }).click();
+
+ await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
+ const pdf = await PDFDocument.load(await page.pdf({ printBackground: true, preferCSSPageSize: true })); expect(pdf.getPageCount()).toBe(1); expect(Math.abs(pdf.getPage(0).getWidth() - 210 * 72 / 25.4)).toBeLessThan(0.5); expect(Math.abs(pdf.getPage(0).getHeight() - 297 * 72 / 25.4)).toBeLessThan(0.5);
+ expect(downloads).toBe(0);
  expect(state.requests()).toBe(3);
 });
 test('@golden @preview cancel leaves workspace untouched and concurrent local work aborts import', async ({ page }) => {

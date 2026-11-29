@@ -57,7 +57,6 @@ interface ExportControlsPanelProps {
   zipProgress: { done: number; total: number } | null;
   onExportAllAsZip: (format?: 'png' | 'jpeg') => void;
   onExportPrintPngSet: () => void;
-  onExportPressCandidate: () => void;
   onExportTabletopSimulatorSpritesheets: (
     quality: TabletopSimulatorExportQuality,
     grid?: { columns: number; rows: number },
@@ -292,14 +291,12 @@ export function ExportControlsPanel({
                   : 'Tabletop Simulator export running'
                 : zipExportKind === 'print-png-set'
                   ? 'Print production PNG export running'
-                  : zipExportKind === 'press-candidate'
-                    ? 'Press candidate export running'
-                    : `${zipExportKind === 'jpeg-set' ? 'JPEG' : 'PNG'} set export running`}
+                  : `${zipExportKind === 'jpeg-set' ? 'JPEG' : 'PNG'} set export running`}
             </p>
             <p className="text-xs text-muted-foreground">
               {zipExportKind === 'tabletop-simulator' || zipExportKind === 'spritesheet'
                 ? `Rendering ${zipProgress.done} of ${zipProgress.total} spritesheet faces.`
-                : zipExportKind === 'print-png-set' || zipExportKind === 'press-candidate'
+                : zipExportKind === 'print-png-set'
                   ? `Rendering ${zipProgress.done} of ${zipProgress.total} bleed-bearing production faces.`
                   : `Rendering ${zipProgress.done} of ${zipProgress.total} individual card faces.`}
             </p>
