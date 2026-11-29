@@ -419,6 +419,72 @@ export const buildCardForgeProjectSnapshot = async ({
   };
 };
 
+/** Validate the archive directory and manifest without materializing asset bytes. */
+const readProjectArchiveManifest = async (entries: Entry[]) => {
+  if (entries.length > MAX_PROJECT_PACKAGE_ASSETS + 2) {
+    throw new ProjectPackageError('This project archive contains too many entries to open safely.');
+  }
+  const entriesByName = new Map(entries.map((entry) => [entry.filename, entry]));
+  if (entriesByName.size !== entries.length) {
+    throw new ProjectPackageError('This project archive contains duplicate entry paths.');
+  }
+  const declaredExpandedBytes = entries.reduce((total, entry) => {
+    const size = entry.uncompressedSize ?? 0;
+    if (!Number.isSafeInteger(size) || size < 0) {
+      throw new ProjectPackageError('This project archive contains an invalid entry size.');
+    }
+    return total + size;
+  }, 0);
+  if (declaredExpandedBytes > MAX_PROJECT_PACKAGE_BYTES + MAX_PROJECT_PACKAGE_METADATA_BYTES) {
+    throw new ProjectPackageError('This project archive expands beyond the safe portable-file limit.');
+  }
+  const manifestEntry = entriesByName.get(CARDFORGE_PROJECT_MANIFEST_FILE);
+  if (!manifestEntry) throw new ProjectPackageError(`This package is missing ${CARDFORGE_PROJECT_MANIFEST_FILE}.`);
+  if (manifestEntry.directory) throw new ProjectPackageError(`This package has an invalid ${CARDFORGE_PROJECT_MANIFEST_FILE} entry.`);
+  if ((manifestEntry.uncompressedSize ?? 0) > MAX_PROJECT_PACKAGE_METADATA_BYTES) {
+    throw new ProjectPackageError('The CardForge project manifest is too large to open safely.');
+  }
+  const manifestText = await manifestEntry.getData!(new TextWriter());
+  if (encoder.encode(manifestText).length > MAX_PROJECT_PACKAGE_METADATA_BYTES) {
+    throw new ProjectPackageError('The CardForge project manifest is too large to open safely.');
+  }
+  let manifestValue: unknown;
+  try {
+    manifestValue = JSON.parse(manifestText);
+  } catch {
+    throw new ProjectPackageError('The CardForge project manifest contains invalid JSON.');
+  }
+  const manifest = await parseManifest(manifestValue);
+  const expectedEntryPaths = new Set([
+    CARDFORGE_PROJECT_MANIFEST_FILE,
+    ...manifest.assets.map((asset) => asset.path),
+  ]);
+  const expectedDirectoryPaths = new Set(
+    manifest.assets.flatMap((asset) => {
+      const separator = asset.path.lastIndexOf('/');
+      return separator > 0 ? [asset.path.slice(0, separator + 1)] : [];
+    }),
+  );
+  const payloadEntryPaths = new Set(entries.filter((entry) => !entry.directory).map((entry) => entry.filename));
+  if (payloadEntryPaths.size !== expectedEntryPaths.size
+    || [...payloadEntryPaths].some((path) => !expectedEntryPaths.has(path))
+    || entries.some((entry) => entry.directory && !expectedDirectoryPaths.has(entry.filename))) {
+    throw new ProjectPackageError('This project archive contains unexpected entries.');
+  }
+  return { manifest, manifestValue, manifestText, entriesByName };
+};
+
+/** Read Set names for a location list; opening still verifies every asset. */
+export const inspectCardForgeProjectPackage = async (input: Blob): Promise<{ setNames: string[] }> => {
+  if (input.size <= 0 || input.size > MAX_PROJECT_PACKAGE_BYTES + MAX_PROJECT_PACKAGE_METADATA_BYTES) throw new ProjectPackageError('This CardForge project file is empty or exceeds the safe portable-file limit.');
+  let zip: ZipReader<Blob>;
+  let entries: Entry[];
+  try { zip = new ZipReader(new BlobReader(input), { strictness: 'strict' }); entries = await zip.getEntries(); }
+  catch { throw new ProjectPackageError('This file is not a readable CardForge project package.'); }
+  try { const { manifest } = await readProjectArchiveManifest(entries); return { setNames: manifest.project.cardSets.map((set) => set.name) }; }
+  finally { await zip.close().catch(() => undefined); }
+};
+
 export const decodeCardForgeProjectPackage = async (
   input: Uint8Array | ArrayBuffer | Blob,
   onValidatedSourceManifest?: (manifest: unknown) => void,
@@ -443,56 +509,7 @@ export const decodeCardForgeProjectPackage = async (
     throw new ProjectPackageError('This file is not a readable CardForge project package.');
   }
   try {
-    if (entries.length > MAX_PROJECT_PACKAGE_ASSETS + 2) {
-      throw new ProjectPackageError('This project archive contains too many entries to open safely.');
-    }
-    const entriesByName = new Map(entries.map((entry) => [entry.filename, entry]));
-    if (entriesByName.size !== entries.length) {
-      throw new ProjectPackageError('This project archive contains duplicate entry paths.');
-    }
-    const declaredExpandedBytes = entries.reduce((total, entry) => {
-      const size = entry.uncompressedSize ?? 0;
-      if (!Number.isSafeInteger(size) || size < 0) {
-        throw new ProjectPackageError('This project archive contains an invalid entry size.');
-      }
-      return total + size;
-    }, 0);
-    if (declaredExpandedBytes > MAX_PROJECT_PACKAGE_BYTES + MAX_PROJECT_PACKAGE_METADATA_BYTES) {
-      throw new ProjectPackageError('This project archive expands beyond the safe portable-file limit.');
-    }
-    const manifestEntry = entriesByName.get(CARDFORGE_PROJECT_MANIFEST_FILE);
-    if (!manifestEntry) throw new ProjectPackageError(`This package is missing ${CARDFORGE_PROJECT_MANIFEST_FILE}.`);
-    if (manifestEntry.directory) throw new ProjectPackageError(`This package has an invalid ${CARDFORGE_PROJECT_MANIFEST_FILE} entry.`);
-    if ((manifestEntry.uncompressedSize ?? 0) > MAX_PROJECT_PACKAGE_METADATA_BYTES) {
-      throw new ProjectPackageError('The CardForge project manifest is too large to open safely.');
-    }
-    const manifestText = await manifestEntry.getData!(new TextWriter());
-    if (encoder.encode(manifestText).length > MAX_PROJECT_PACKAGE_METADATA_BYTES) {
-      throw new ProjectPackageError('The CardForge project manifest is too large to open safely.');
-    }
-    let manifestValue: unknown;
-    try {
-      manifestValue = JSON.parse(manifestText);
-    } catch {
-      throw new ProjectPackageError('The CardForge project manifest contains invalid JSON.');
-    }
-    const manifest = await parseManifest(manifestValue);
-    const expectedEntryPaths = new Set([
-      CARDFORGE_PROJECT_MANIFEST_FILE,
-      ...manifest.assets.map((asset) => asset.path),
-    ]);
-    const expectedDirectoryPaths = new Set(
-      manifest.assets.flatMap((asset) => {
-        const separator = asset.path.lastIndexOf('/');
-        return separator > 0 ? [asset.path.slice(0, separator + 1)] : [];
-      }),
-    );
-    const payloadEntryPaths = new Set(entries.filter((entry) => !entry.directory).map((entry) => entry.filename));
-    if (payloadEntryPaths.size !== expectedEntryPaths.size
-      || [...payloadEntryPaths].some((path) => !expectedEntryPaths.has(path))
-      || entries.some((entry) => entry.directory && !expectedDirectoryPaths.has(entry.filename))) {
-      throw new ProjectPackageError('This project archive contains unexpected entries.');
-    }
+    const { manifest, manifestValue, manifestText, entriesByName } = await readProjectArchiveManifest(entries);
     const assets = new Map<string, Uint8Array>();
     let totalAssetBytes = 0;
     for (const descriptor of manifest.assets) {

@@ -8,7 +8,8 @@ import { createDeskReturnHref } from '@/features/app-shell/client/navigation';
 import { Button } from '@/components/ui/button';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { disconnectLocalProjectFolder, getLocalProjectFolderStatus, listLocalProjectFolderContents, LocalFolderOpenedUnlinkedError, LocalFolderReconnectRequired, openProjectFromFolder, openSelectedProjectFromFolder, reconnectAttachedProjectFolder, saveCurrentProjectToNewFolder, saveProjectToAttachedFolder, type LocalFolderReconnectChoice, type LocalProjectFolderBinding, type LocalProjectFolderStatus } from '@/features/project/client/provider-local-folder';
+import { chooseAdditionalLocalProjectFolder, disconnectLocalProjectFolder, getLocalProjectFolderStatus, listKnownLocalProjectFolders, listLocalProjectFolderContents, LocalFolderOpenedUnlinkedError, LocalFolderReconnectRequired, openProjectFromFolder, openSelectedProjectFromFolder, reconnectAttachedProjectFolder, reconnectKnownLocalProjectFolder, saveCurrentProjectToNewFolder, saveProjectToAttachedFolder, selectPrimaryLocalProjectFolder, type KnownLocalProjectFolder, type LocalFolderReconnectChoice, type LocalProjectFolderBinding, type LocalProjectFolderStatus } from '@/features/project/client/provider-local-folder';
+import { StorageFolderFileActions } from './StorageLocationContents';
 import { hydrateProjectWorkspaceForScope } from '@/features/project/client/workspace';
 import { getScopedProjectStorageNamespace, type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 
@@ -25,9 +26,12 @@ export function LocalProjectFolderPanel({
   const { toast } = useToast();
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<LocalProjectFolderStatus | null>(null);
+  const [folders, setFolders] = useState<KnownLocalProjectFolder[]>([]);
+  const [viewedFolder, setViewedFolder] = useState<KnownLocalProjectFolder | null>(null);
+  const viewedFolderRef = useRef<LocalProjectFolderBinding | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [contents, setContents] = useState<Array<{ name: string; kind: 'file' | 'directory' }> | null>(null);
+  const [contents, setContents] = useState<Array<{ name: string; kind: 'file' | 'directory'; setNames?: string[]; lastKnownSetName?: string }> | null>(null);
   const [contentsError, setContentsError] = useState<string | null>(null);
   const [reconnectChoice, setReconnectChoice] = useState<{ binding: LocalProjectFolderBinding; choice: LocalFolderReconnectChoice } | null>(null);
   const refreshEpoch = useRef(0);
@@ -56,14 +60,20 @@ export function LocalProjectFolderPanel({
     const epoch = ++refreshEpoch.current;
     try {
       const next = await getLocalProjectFolderStatus();
+      const known = await listKnownLocalProjectFolders();
+      const matches = viewedFolderRef.current ? await Promise.all(known.map((folder) => folder.binding.handle.isSameEntry(viewedFolderRef.current!.handle))) : [];
+      const viewed = known[matches.findIndex(Boolean)] ?? known.find((folder) => folder.primary) ?? known[0] ?? null;
       if (epoch !== refreshEpoch.current) return;
       setStatus(next);
+      setFolders(known);
+      setViewedFolder(viewed);
+      viewedFolderRef.current = viewed?.binding ?? null;
       setContents(null);
       setContentsError(null);
       setLoadError(null);
-      if (next.binding && next.readPermission === 'granted') {
+      if (viewed && viewed.readPermission === 'granted') {
         try {
-          const entries = await listLocalProjectFolderContents(next.binding);
+          const entries = await listLocalProjectFolderContents(viewed.binding);
           if (epoch === refreshEpoch.current) setContents(entries);
         } catch (error) {
           if (epoch === refreshEpoch.current) setContentsError(error instanceof Error ? error.message : 'Folder contents are unavailable.');
@@ -139,6 +149,7 @@ export function LocalProjectFolderPanel({
   const scopeUnverified = Boolean(binding && !binding.folderOnly && !binding.workId && binding.packageScope !== 'workspace');
   const permission = status?.permission ?? 'prompt';
   const readPermission = status?.readPermission ?? 'prompt';
+  const viewed = viewedFolder?.binding ?? null;
 
   return (
     <div className={embedded ? 'py-1' : 'mt-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface)] p-3'}>
@@ -158,29 +169,37 @@ export function LocalProjectFolderPanel({
         </Button>
       </div>
 
+      <div className="mt-3 space-y-2" aria-label="Connected local folders">
+        {folders.map((folder, index) => <div key={folder.binding.localFolderId ?? `${folder.binding.folderName}-${index}`} className="flex flex-wrap items-center gap-2 border border-[var(--cf-border-subtle)] p-2">
+          <Button type="button" variant="ghost" onClick={() => { viewedFolderRef.current = folder.binding; void refresh(); }}>{folder.binding.folderName}{folder.primary ? ' · Primary' : folder.connected ? '' : ' · Disconnected'}</Button>
+          {!folder.connected || folder.readPermission !== 'granted' ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('reconnect-known', async () => { await reconnectKnownLocalProjectFolder(folder.binding, 'read'); viewedFolderRef.current = folder.binding; })}>Reconnect {folder.binding.folderName}</Button> : !folder.primary ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('primary', async () => { await selectPrimaryLocalProjectFolder(folder.binding); viewedFolderRef.current = folder.binding; })}>Make primary</Button> : null}
+        </div>)}
+        <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run('add-folder', async () => { const chosen = await chooseAdditionalLocalProjectFolder(); viewedFolderRef.current = chosen; })}>Add folder</Button>
+      </div>
+
       {binding ? (
         <div className="mt-3 rounded border border-[var(--cf-border)] bg-[var(--cf-surface-inset)] p-3 text-xs text-[var(--cf-text-muted)]">
-          <p><span className="font-semibold text-[var(--cf-text-strong)]">{binding.folderName}</span> · {permission === 'granted' ? 'read/write permission active' : readPermission === 'granted' ? 'read access active · allow saving to write' : 'permission required to reopen or save'}</p>
+          <p><span className="font-semibold text-[var(--cf-text-strong)]">Primary: {binding.folderName}</span> · {permission === 'granted' ? 'read/write permission active' : readPermission === 'granted' ? 'read access active · allow saving to write' : 'permission required to reopen or save'}</p>
           {!binding.folderOnly ? <p className="mt-1">Last project revision: {binding.sourceRevision ? binding.sourceRevision.slice(0, 12) : 'unknown'}{binding.lastSavedAt ? ` · saved ${new Date(binding.lastSavedAt).toLocaleString()}` : ''}</p> : null}
         </div>
       ) : null}
 
-      {binding ? <section className="mt-4 space-y-2" aria-label="Local project folder contents">
-        <h3 className="font-semibold">In “{binding.folderName}”</h3>
-        <p className="text-xs">The browser provides the folder name, not its full filesystem path. Manage folder files in your file manager.</p>
-        {readPermission !== 'granted' ? <p role="status">Reconnect this folder to see its contents.</p> : contentsError ? <p role="alert">{contentsError}</p> : contents === null ? <p role="status">Loading folder contents…</p> : contents.length ? contents.map((entry) => <div key={`${entry.kind}:${entry.name}`} className="flex flex-wrap items-center justify-between gap-2 border border-[var(--cf-border-subtle)] p-2 text-sm"><span className="break-words">{entry.name} · {entry.kind === 'directory' ? 'Folder' : 'File'}</span>{entry.kind === 'file' && entry.name.toLowerCase().endsWith('.cardforge') ? <Button type="button" size="sm" variant="outline" aria-label={`Open ${entry.name}`} disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run(`open:${entry.name}`, async () => {
+      {viewed ? <section className="mt-4 space-y-2" aria-label="Local project folder contents">
+        <h3 className="font-semibold">In “{viewed.folderName}”</h3>
+        <p className="text-xs">The browser provides the folder name, not its full filesystem path. Set names come from each package manifest; artwork is verified when opened.</p>
+        {viewedFolder?.readPermission !== 'granted' ? <p role="status">Reconnect this folder to see its contents.</p> : contentsError ? <p role="alert">{contentsError}</p> : contents === null ? <p role="status">Loading folder contents…</p> : contents.length ? contents.map((entry) => <div key={`${entry.kind}:${entry.name}`} className="flex flex-wrap items-center justify-between gap-2 border border-[var(--cf-border-subtle)] p-2 text-sm"><span className="break-words">{entry.setNames ? <>{entry.setNames.length ? entry.setNames.join(', ') : 'Project without Sets'} <span className="text-xs">({entry.name})</span></> : entry.lastKnownSetName ? <>{entry.lastKnownSetName} · last known Set name <span className="text-xs">({entry.name})</span></> : <>{entry.name} · {entry.kind === 'directory' ? 'Folder' : 'File'}</>}</span>{entry.kind === 'file' && entry.name.toLowerCase().endsWith('.cardforge') ? <StorageFolderFileActions folder={viewed} fileName={entry.name} /> : null}{viewedFolder?.connected && viewed && entry.kind === 'file' && entry.name.toLowerCase().endsWith('.cardforge') ? <Button type="button" size="sm" variant="outline" aria-label={`Open ${entry.name}`} disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run(`open:${entry.name}`, async () => {
           try {
-            const opened = await openSelectedProjectFromFolder(binding, entry.name);
+            const opened = await openSelectedProjectFromFolder(viewed, entry.name);
             toast({ title: 'Folder file opened', description: `Opened “${entry.name}”.` });
             router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
           } catch (error) {
             if (error instanceof LocalFolderReconnectRequired) {
               if (getScopedProjectStorageNamespace('project-assets') !== error.choice.namespace) throw new Error('The browser account changed. Open the folder again in the current account.');
-              setReconnectChoice({ binding, choice: error.choice }); return;
+              setReconnectChoice({ binding: viewed, choice: error.choice }); return;
             }
             throw error;
           }
-        })}>Open</Button> : null}</div>) : <p>The selected folder is empty.</p>}
+        })}>Open</Button> : null}</div>) : <p>No CardForge project files found in this folder.</p>}
       </section> : null}
 
       <AlertDialog open={Boolean(reconnectChoice)} onOpenChange={(open) => { if (!open) setReconnectChoice(null); }}>
@@ -277,8 +296,8 @@ export function LocalProjectFolderPanel({
               variant="ghost"
               disabled={Boolean(busyAction)}
               onClick={() => void run('disconnect', async () => {
-                await disconnectLocalProjectFolder();
-                toast({ title: 'Folder disconnected', description: 'CardForge forgot every saved Set link to this folder. The files and browser permissions were left unchanged.' });
+                await disconnectLocalProjectFolder(binding);
+                toast({ title: 'Folder disconnected', description: 'Its Set links are paused until you reconnect this folder. The files and browser work remain unchanged.' });
               })}
             >
               <Link2Off className="mr-2 h-4 w-4" /> Disconnect

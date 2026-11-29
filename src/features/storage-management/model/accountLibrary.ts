@@ -1,6 +1,7 @@
 import type { PipelineReviewTarget } from '@/features/pipeline/client';
 import type { CardSetMetadata } from '@/domain/cards';
 import type { LocalLibraryResource } from '@/features/project/client/library-resources';
+import type { LocalProjectWorkBindingStatus } from '@/features/project/client/provider-local-folder';
 
 export const ACCOUNT_LIBRARY_KINDS = ['set', 'template', 'asset', 'working-draft', 'campaign', 'published-resource'] as const;
 export type AccountLibraryKind = typeof ACCOUNT_LIBRARY_KINDS[number];
@@ -36,6 +37,7 @@ export interface AccountLibraryReferences {
   driveProjectRevision?: string;
   localFolder?: boolean;
   localFolderWorkId?: string;
+  localFolderCopy?: LocalProjectWorkBindingStatus;
   personalAssetId?: string;
   workingDraftId?: string;
   campaignId?: string;
@@ -171,6 +173,7 @@ interface LocalWorkFolderInput {
   sourceRevision: string | null;
   lastSavedAt: string | null;
   permission: 'granted' | 'denied' | 'prompt' | 'unavailable';
+  copy?: LocalProjectWorkBindingStatus;
 }
 
 export interface AccountLibraryPrivateOrganization {
@@ -414,13 +417,15 @@ export const buildAccountLibraryItems = ({
         updatedAt: localFolder.lastSavedAt,
         expiresAt: null,
         webViewLink: null,
-        references: { localFolder: true, localFolderWorkId: localFolder.workId },
+        references: { localFolder: true, localFolderWorkId: localFolder.workId, ...(localFolder.copy ? { localFolderCopy: localFolder.copy } : {}) },
         organization: organization('card-set', 'working'),
       });
       continue;
     }
     matchingWork.locations.push(location);
     matchingWork.references.localFolder = true;
+    matchingWork.references.localFolderWorkId = localFolder.workId;
+    if (localFolder.copy) matchingWork.references.localFolderCopy = localFolder.copy;
     matchingWork.revision ??= localFolder.sourceRevision;
     matchingWork.updatedAt ??= localFolder.lastSavedAt;
   }

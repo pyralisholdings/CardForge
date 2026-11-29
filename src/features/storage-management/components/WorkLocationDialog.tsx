@@ -18,6 +18,7 @@ interface WorkLocationDialogProps {
   localFolderSupported: boolean;
   onChanged?: () => void;
   strictMoveDestination?: boolean;
+  pinPresentedLocations?: boolean;
   expectedDriveDestination?: { accountId: string; folderId: string };
   expectedFolderBinding?: LocalProjectFolderBinding | null;
   onMoved?: (setId: string) => void;
