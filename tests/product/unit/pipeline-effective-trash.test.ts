@@ -5,6 +5,12 @@ import { isPipelineRevisionVisibleToContributor } from '@/features/pipeline/lib/
 
 const catalog = { catalogTrashedAt: '2026-11-01T00:00:00Z', catalogPurgeAfter: '2026-12-01T00:00:00Z', catalogRetentionHold: true, catalogSubmissionId: 'current-published' };
 describe('protected effective Pipeline Trash projection', () => {
+ it('identifies a replacement-file revision for the existing Owner evidence panel', () => {
+  const row = { id: 'correction', contributor_id: 'author', asset_type: 'icons', name: 'Correction', status: 'submitted',
+   source_storage_bucket: 'cardforge-pipeline-correction-sources', media_presentation: null, template_review_context: null } as PipelineSubmissionRow;
+  expect(mapPipelineSubmissionRow(row, {}).isCorrectionRevision).toBe(true);
+  expect(mapPipelineSubmissionRow({ ...row, source_storage_bucket: 'cardforge-contributor-assets' }, {}).isCorrectionRevision).toBe(false);
+ });
  it('preserves each clock and routes catalog recovery first when both owners apply', () => {
   const revision = { trashedAt: '2026-10-31T00:00:00Z', purgeAfter: '2026-11-30T00:00:00Z' };
   expect(getPipelineTrashState({ ...revision, ...catalog })).toMatchObject({ trashed: true, scope: 'catalog', catalogSubmissionId: 'current-published', held: true, trashedAt: catalog.catalogTrashedAt });

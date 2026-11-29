@@ -134,7 +134,7 @@ do $$
 declare descriptor jsonb:='{"assetType":"icons","fileName":"proof.svg","fileSizeBytes":100,"mimeType":"image/svg+xml","transportExtension":"cfsvg"}';
   parent uuid; child uuid:=gen_random_uuid(); attempt uuid:=child; path text; request jsonb; token uuid;
   review_time timestamptz:=now(); version text; digest text:=repeat('a',64); reservation jsonb; cleanup jsonb;
-  abandoned uuid:=gen_random_uuid(); claim uuid;
+  abandoned uuid:=gen_random_uuid(); claim uuid; evidence jsonb; facts jsonb:='{"technicalTrace":"Exact file inspected","creatorFacts":null,"rightsFacts":"Original rights","aiFacts":null}'::jsonb;
 begin
  if has_function_privilege('anon','public.cardforge_create_media_author_revision_draft(text,uuid,text)','EXECUTE')
    or has_function_privilege('authenticated','public.cardforge_reserve_pipeline_media_correction_upload(text,uuid,uuid,timestamptz,text,jsonb,text)','EXECUTE')
@@ -168,6 +168,14 @@ begin
  if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_failed'; end if;
  if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_retry_changed'; end if;
  if public.cardforge_read_media_correction_upload('media-author',parent,attempt)->>'state'<>'owned' then raise exception 'private_receipt_missing'; end if;
+ evidence:=public.cardforge_read_source_review_evidence(child);
+ if evidence->>'canRecord'<>'true' then raise exception 'private_source_evidence_unavailable'; end if;
+ evidence:=public.cardforge_record_source_review_evidence(child,facts,evidence->>'candidateVersion',0,'proof-reviewer');
+ if evidence->'evidence'->>'version'<>'1' then raise exception 'private_source_evidence_not_saved'; end if;
+ begin
+   perform public.cardforge_set_contributor_asset_editorial_review(child,'approved','Reviewed exact file','proof-reviewer',0);
+   raise exception 'stale_private_evidence_accepted';
+ exception when raise_exception then if sqlerrm<>'editorial_review_evidence_conflict' then raise; end if; end;
  -- A retained receipt must not block the existing Storage-then-row purge.
  update public.cardforge_contributor_asset_submissions set status='archived',trashed_at=now()-interval '32 days',
    purge_after=now()-interval '1 day',trash_reason='expired' where id=child;
@@ -222,7 +230,12 @@ begin
    then raise exception 'live_source_or_pointer_changed'; end if;
  if not exists(select 1 from public.cardforge_contributor_asset_submissions where id=child and status='submitted' and lineage_id=line and revision_number=3)
    then raise exception 'live_correction_wrong_revision'; end if;
+ begin
+   update public.cardforge_contributor_asset_submissions set status='published',owner_status_override='published',editorial_review_status='approved' where id=child;
+   raise exception 'unreviewed_live_correction_published';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_prior_commitment' then raise; end if; end;
  update public.cardforge_asset_registry set metadata=coalesce(metadata,'{}'::jsonb)||'{"fixtureBaseChanged":true}'::jsonb where asset_id=asset;
+ update public.cardforge_contributor_asset_submissions set editorial_review_status='approved' where id=child;
  begin
    update public.cardforge_contributor_asset_submissions set status='published',owner_status_override='published',editorial_review_status='approved' where id=child;
    raise exception 'live_correction_ignored_changed_base';

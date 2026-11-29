@@ -189,7 +189,7 @@ begin
        if l.registry_asset_id is distinct from a.registry_asset_id
          or (a.registry_asset_id is not null and (r.asset_id is null or r.status<>'published'
            or public.cardforge_media_registry_content_version(a.registry_asset_id) is distinct from a.registry_version
-           or new.editorial_review_status is distinct from 'approved'))
+           or old.editorial_review_status is distinct from 'approved'))
          then raise exception 'pipeline_upload_prior_commitment'; end if;
      end if;
    end if;
@@ -336,4 +336,222 @@ begin
 end $$;
 revoke all on function public.cardforge_submit_media_author_revision_draft(text,uuid) from public,anon,authenticated;
 grant execute on function public.cardforge_submit_media_author_revision_draft(text,uuid) to service_role;
+
+-- Extend the existing exact source-evidence and editorial owners to replacement files.
+create or replace function public.cardforge_read_source_review_evidence(p_submission_id uuid)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare s public.cardforge_contributor_asset_submissions%rowtype;
+begin
+ select * into s from public.cardforge_contributor_asset_submissions where id=p_submission_id;
+ if not found then raise exception 'source_evidence_not_found'; end if;
+ if s.media_presentation is null and s.template_review_context is null
+   and s.source_storage_bucket is distinct from 'cardforge-pipeline-correction-sources' then raise exception 'source_evidence_not_permitted'; end if;
+ return pg_catalog.jsonb_build_object('submissionId',s.id,
+   'candidateVersion',public.cardforge_media_parent_content_version(s.id),'evidence',s.source_review_evidence,
+   'canRecord',s.published_at is null and s.status in('submitted','voting','publish_candidate')
+     and s.trashed_at is null and s.purge_state is null and s.contributor_lifecycle_state is null);
+end; $$;
+
+create or replace function public.cardforge_record_source_review_evidence(
+ p_submission_id uuid,p_facts jsonb,p_expected_candidate_version text,p_expected_evidence_version integer,p_actor_id text
+) returns jsonb language plpgsql security invoker set search_path='' as $$
+declare s public.cardforge_contributor_asset_submissions%rowtype; target_asset_id text; parent_id uuid;
+ base jsonb; revision integer; key text; upload public.cardforge_pipeline_revision_uploads%rowtype; locked_lineage uuid;
+begin
+ if pg_catalog.jsonb_typeof(p_facts) is distinct from 'object' or nullif(pg_catalog.btrim(p_actor_id),'') is null
+   or coalesce(p_expected_candidate_version,'') !~ '^[a-f0-9]{32}$' or p_expected_evidence_version is null or p_expected_evidence_version<0
+   or (select count(*) from pg_catalog.jsonb_object_keys(p_facts))<>(4 + case when p_facts ? 'aiDisclosurePublic' then 1 else 0 end)
+   or (p_facts ? 'aiDisclosurePublic' and pg_catalog.jsonb_typeof(p_facts->'aiDisclosurePublic') is distinct from 'boolean')
+   or (p_facts->'aiDisclosurePublic' = 'true'::jsonb and nullif(pg_catalog.btrim(p_facts->>'aiFacts'),'') is null)
+   or nullif(pg_catalog.btrim(p_facts->>'technicalTrace'),'') is null
+   or pg_catalog.length(p_facts->>'technicalTrace')>2400
+ then raise exception 'source_evidence_invalid'; end if;
+ foreach key in array array['creatorFacts','rightsFacts','aiFacts'] loop
+   if not(p_facts ? key) or pg_catalog.jsonb_typeof(p_facts->key) not in('null','string')
+     or pg_catalog.length(p_facts->>key)>1200 or p_facts->>key is not null and nullif(pg_catalog.btrim(p_facts->>key),'') is null
+   then raise exception 'source_evidence_invalid'; end if;
+ end loop;
+ if pg_catalog.jsonb_typeof(p_facts->'technicalTrace') is distinct from 'string' then raise exception 'source_evidence_invalid'; end if;
+ -- Replacement-file corrections use the same evidence owner, with the
+ -- revision-owned upload receipt and captured registry as their exact base.
+ select lineage_id into locked_lineage from public.cardforge_contributor_asset_submissions
+   where id=p_submission_id and source_storage_bucket='cardforge-pipeline-correction-sources';
+ if found then
+   perform 1 from public.cardforge_pipeline_asset_lineages where id=locked_lineage and purge_state is null
+     and catalog_trashed_at is null for update nowait;
+   if not found then raise exception 'source_evidence_conflict'; end if;
+   select * into s from public.cardforge_contributor_asset_submissions where id=p_submission_id for update nowait;
+   if not found or s.lineage_id is distinct from locked_lineage or s.source_storage_bucket is distinct from 'cardforge-pipeline-correction-sources'
+     or s.published_at is not null or s.status not in ('submitted','voting','publish_candidate') or s.trashed_at is not null
+     or s.purge_state is not null or s.contributor_lifecycle_state is not null then raise exception 'source_evidence_not_permitted'; end if;
+   select * into upload from public.cardforge_pipeline_revision_uploads where candidate_submission_id=s.id;
+   if not found then raise exception 'source_evidence_conflict'; end if;
+   perform 1 from public.cardforge_contributor_asset_submissions where id=upload.parent_submission_id for share nowait;
+   if not found then raise exception 'source_evidence_conflict'; end if;
+   if upload.registry_asset_id is not null then
+     perform 1 from public.cardforge_asset_registry where asset_id=upload.registry_asset_id and status='published' for share nowait;
+     if not found then raise exception 'source_evidence_conflict'; end if;
+   end if;
+   if upload.upload_state<>'owned' or upload.lineage_id is distinct from s.lineage_id
+     or upload.contributor_id is distinct from s.contributor_id or upload.storage_path is distinct from s.source_storage_path
+     or p_expected_candidate_version is distinct from public.cardforge_media_parent_content_version(s.id)
+     or not exists(select 1 from public.cardforge_contributor_asset_submissions p where p.id=upload.parent_submission_id
+       and p.lineage_id=upload.lineage_id and p.contributor_id=upload.contributor_id and p.status='archived'
+       and p.decision_reason='superseded_revision' and p.editorial_review_status='revise'
+       and p.editorial_reviewed_at=upload.reviewed_at and p.purge_state is null and p.trashed_at is null
+       and public.cardforge_media_parent_content_version(p.id)=upload.parent_version)
+     or not exists(select 1 from public.cardforge_pipeline_asset_lineages l where l.id=upload.lineage_id
+       and l.registry_asset_id is not distinct from upload.registry_asset_id)
+     or (upload.registry_asset_id is not null and public.cardforge_media_registry_content_version(upload.registry_asset_id) is distinct from upload.registry_version)
+     then raise exception 'source_evidence_conflict'; end if;
+   revision:=coalesce((s.source_review_evidence->>'version')::integer,0);
+   if s.source_review_evidence->'facts'=p_facts then return public.cardforge_read_source_review_evidence(s.id); end if;
+   if revision is distinct from p_expected_evidence_version then raise exception 'source_evidence_conflict'; end if;
+   update public.cardforge_contributor_asset_submissions set source_review_evidence=pg_catalog.jsonb_build_object(
+     'schemaVersion',1,'version',revision+1,'facts',p_facts,'recordedBy',p_actor_id,'recordedAt',pg_catalog.now()),
+     editorial_review_status='pending',editorial_review_note='',editorial_reviewed_by=null,editorial_reviewed_at=null where id=s.id;
+   return public.cardforge_read_source_review_evidence(s.id);
+ end if;
+ select target_registry_asset_id into target_asset_id from public.cardforge_contributor_asset_submissions where id=p_submission_id;
+ if not found then raise exception 'source_evidence_not_found'; end if;
+ if target_asset_id is null then raise exception 'source_evidence_not_permitted'; end if;
+ if not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended(target_asset_id,0)) then
+   raise exception 'source_evidence_unavailable' using errcode='55P03'; end if;
+ select contributor_submission_id into parent_id from public.cardforge_asset_registry where cardforge_asset_registry.asset_id=target_asset_id for update nowait;
+ if not found then raise exception 'source_evidence_conflict'; end if;
+ perform 1 from public.cardforge_contributor_asset_submissions where id=parent_id for update nowait;
+ perform 1 from public.cardforge_pipeline_asset_lineages where registry_asset_id=target_asset_id for update nowait;
+ select * into s from public.cardforge_contributor_asset_submissions where id=p_submission_id for update nowait;
+ if not found then raise exception 'source_evidence_not_found'; end if;
+ if (s.media_presentation is null and s.template_review_context is null) or s.published_at is not null
+   or s.status not in('submitted','voting','publish_candidate') or s.trashed_at is not null or s.purge_state is not null
+   or s.contributor_lifecycle_state is not null
+ then raise exception 'source_evidence_not_permitted'; end if;
+ if p_expected_candidate_version is distinct from public.cardforge_media_parent_content_version(s.id)
+ then raise exception 'source_evidence_conflict'; end if;
+ if s.template_review_context is not null then
+   base:=case when s.asset_type='elementPresets' then public.cardforge_read_style_review_base(target_asset_id) else public.cardforge_read_template_review_base(target_asset_id) end;
+   if ((s.template_review_context->'expectedBase')-'revisionHighWater') is distinct from ((base->'expectedBase')-'revisionHighWater')
+   then raise exception 'source_evidence_conflict'; end if;
+ else
+   base:=public.cardforge_read_media_revision_base(target_asset_id);
+   if s.media_presentation->>'parentSubmissionId' is distinct from base->>'parentSubmissionId'
+     or s.media_presentation->>'lineageId' is distinct from base->>'lineageId'
+     or s.media_presentation->'baseRevisionNumber' is distinct from base->'baseRevisionNumber'
+     or s.media_presentation->>'baseVersion' is distinct from base->>'baseVersion'
+     or s.media_presentation->>'registryVersion' is distinct from base->>'registryVersion'
+     or s.media_presentation->'baseline' is distinct from base->'baseline'
+     or s.media_presentation->'intendedAccessTier' is distinct from base->'intendedAccessTier'
+   then raise exception 'source_evidence_conflict'; end if;
+ end if;
+ revision:=coalesce((s.source_review_evidence->>'version')::integer,0);
+ -- Identical retries neither change evidence attribution nor erase valid review.
+ if s.source_review_evidence->'facts'=p_facts then return public.cardforge_read_source_review_evidence(s.id); end if;
+ if revision is distinct from p_expected_evidence_version then raise exception 'source_evidence_conflict'; end if;
+ update public.cardforge_contributor_asset_submissions set source_review_evidence=pg_catalog.jsonb_build_object(
+   'schemaVersion',1,'version',revision+1,'facts',p_facts,'recordedBy',p_actor_id,'recordedAt',pg_catalog.now()),
+   editorial_review_status='pending',editorial_review_note='',editorial_reviewed_by=null,editorial_reviewed_at=null
+ where id=s.id;
+ return public.cardforge_read_source_review_evidence(s.id);
+end; $$;
+
+create or replace function public.cardforge_guard_source_review_evidence()
+returns trigger language plpgsql security invoker set search_path='' as $$
+begin
+ if tg_op='INSERT' then
+   if new.source_review_evidence is not null then raise exception 'source_evidence_invalid'; end if;
+ elsif new.source_review_evidence is distinct from old.source_review_evidence then
+   if (old.media_presentation is null and old.template_review_context is null
+     and old.source_storage_bucket is distinct from 'cardforge-pipeline-correction-sources')
+     or old.published_at is not null or old.status not in('submitted','voting','publish_candidate')
+     or old.trashed_at is not null or old.purge_state is not null or old.contributor_lifecycle_state is not null
+     or new.source_review_evidence is null or new.source_review_evidence->'schemaVersion' is distinct from '1'::jsonb
+     or (new.source_review_evidence->>'version')::integer is distinct from coalesce((old.source_review_evidence->>'version')::integer,0)+1
+     or new.editorial_review_status is distinct from 'pending' or coalesce(new.editorial_review_note,'')<>''
+     or new.editorial_reviewed_by is not null or new.editorial_reviewed_at is not null
+   then raise exception 'source_evidence_not_permitted'; end if;
+ end if;
+ return new;
+end; $$;
+
+CREATE OR REPLACE FUNCTION public.cardforge_set_contributor_asset_editorial_review(p_submission_id uuid, p_review_status text, p_review_note text, p_reviewer_contributor_id text, p_expected_evidence_version integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  submission public.cardforge_contributor_asset_submissions%rowtype;
+  normalized_note text := pg_catalog.btrim(coalesce(p_review_note, ''));
+  normalized_reviewer text := pg_catalog.btrim(coalesce(p_reviewer_contributor_id, ''));
+  changed_count integer;
+begin
+  if p_review_status not in ('pending', 'approved', 'revise', 'quarantine', 'retire') then
+    raise exception 'invalid_editorial_review_status';
+  end if;
+  if p_review_status <> 'pending'
+    and (normalized_note = '' or normalized_reviewer = '')
+  then
+    raise exception 'editorial_review_reason_required';
+  end if;
+
+  select * into submission
+  from public.cardforge_contributor_asset_submissions
+  where id = p_submission_id and purge_state is null
+  for update;
+  if not found then raise exception 'contributor_asset_not_found'; end if;
+
+  if p_review_status='approved' and (submission.media_presentation is not null or submission.template_review_context is not null
+    or submission.source_storage_bucket='cardforge-pipeline-correction-sources')
+    and p_expected_evidence_version is distinct from coalesce((submission.source_review_evidence->>'version')::integer,0)
+  then raise exception 'editorial_review_evidence_conflict'; end if;
+
+  if submission.status = 'published' and p_review_status = 'revise' then
+    raise exception 'editorial_review_live_requires_quarantine';
+  end if;
+
+  if p_review_status = 'approved' then
+    if nullif(pg_catalog.btrim(coalesce(submission.source_notes, '')), '') is null
+      and (nullif(pg_catalog.btrim(submission.source_review_evidence->'facts'->>'technicalTrace'),'') is null
+        or nullif(pg_catalog.btrim(submission.source_review_evidence->'facts'->>'rightsFacts'),'') is null) then
+      raise exception 'editorial_review_source_notes_required';
+    end if;
+    if nullif(pg_catalog.btrim(coalesce(submission.preview_url, '')), '') is null then
+      raise exception 'editorial_review_preview_required';
+    end if;
+    if coalesce(pg_catalog.array_length(submission.specialty_tags, 1), 0) = 0
+      or not public.cardforge_valid_pipeline_semantic_role(submission.asset_type, submission.semantic_role)
+    then
+      raise exception 'editorial_review_classification_required';
+    end if;
+    if submission.asset_type in ('templates', 'sets')
+      and coalesce(pg_catalog.array_length(submission.use_case_tags, 1), 0) = 0
+    then
+      raise exception 'editorial_review_classification_required';
+    end if;
+  end if;
+
+  update public.cardforge_contributor_asset_submissions
+  set
+    editorial_review_status = p_review_status,
+    editorial_review_note = case when p_review_status = 'pending' then '' else normalized_note end,
+    editorial_reviewed_by = case when p_review_status = 'pending' then null else normalized_reviewer end,
+    editorial_reviewed_at = case when p_review_status = 'pending' then null else pg_catalog.now() end,
+    owner_status_override = case when p_review_status in ('quarantine', 'retire') then 'archived' else owner_status_override end,
+    owner_access_tier_override = case when p_review_status in ('quarantine', 'retire') then 'hidden' else owner_access_tier_override end,
+    owner_note = case when p_review_status in ('quarantine', 'retire') then normalized_note else owner_note end,
+    status = case when p_review_status in ('quarantine', 'retire') then 'archived' else status end,
+    calculated_access_tier = case when p_review_status in ('quarantine', 'retire') then 'hidden' else calculated_access_tier end,
+    decision_reason = case when p_review_status in ('quarantine', 'retire') then 'owner_status_override' else decision_reason end,
+    tier_decision_reason = case when p_review_status in ('quarantine', 'retire') then 'hidden_status' else tier_decision_reason end,
+    trashed_at = case when p_review_status in ('quarantine', 'retire') and published_at is null then coalesce(trashed_at,pg_catalog.now()) else trashed_at end,
+    trash_reason = case when p_review_status in ('quarantine', 'retire') and published_at is null then coalesce(trash_reason,'declined') else trash_reason end,
+    purge_after = case when p_review_status in ('quarantine', 'retire') and published_at is null then coalesce(purge_after,pg_catalog.now()+pg_catalog.make_interval(days => (select trash_retention_days from public.cardforge_contributor_program_settings where id='default'))) else purge_after end
+  where id = p_submission_id;
+
+  -- Editorial decisions are target-local. Voting/settings commands own global rebalancing.
+  changed_count := 1;
+  perform public.cardforge_sync_contributor_asset_registry(p_submission_id);
+  return changed_count;
+end;
+$function$;
 commit;

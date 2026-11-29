@@ -1,4 +1,5 @@
 import { getPublicAiDisclosure, getSourceReviewVersion } from './sourceReviewEvidence';
+import { PIPELINE_CORRECTION_STORAGE_BUCKET } from './pipelineUploadPolicy';
 import { parsePipelineMediaPresentation, type PipelineMediaPresentation } from './pipelineMediaPresentation';
 import {
   DEFAULT_PIPELINE_PROGRAM_SETTINGS,
@@ -562,7 +563,8 @@ export const mapPipelineSubmissionRow = (
   variantLabel: normalizeVariantLabel(row.variant_label),
   compatibilityTags: normalizeCompatibilityTags(row.compatibility_tags),
   sourceNotes: row.source_notes ?? '',
-  isCorrectionRevision: row.media_presentation != null || row.template_review_context != null,
+  isCorrectionRevision: row.media_presentation != null || row.template_review_context != null
+    || row.source_storage_bucket === PIPELINE_CORRECTION_STORAGE_BUCKET,
   sourceReviewEvidenceVersion: getSourceReviewVersion(row.source_review_evidence),
   publicAiDisclosure: row.published_at ? getPublicAiDisclosure(row.source_review_evidence) : null,
   editorialReviewStatus: isPipelineEditorialReviewStatus(row.editorial_review_status)
