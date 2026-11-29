@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { z } from 'zod/v4';
-import { readApiError } from '@/infrastructure/http/clientResponses';
+import { ApiClientError, readApiError } from '@/infrastructure/http/clientResponses';
 import { getPipelineUploadTransportBlob, PIPELINE_UPLOAD_HARD_MAX_MB } from '../lib/pipelineUploadPolicy';
 import { contributorDraftSnapshot, contributorMediaRevisionBase } from '../lib/contributorDraftContract';
+import { ContributorReviewFeedback } from './ContributorReviewFeedback';
 import { ContributorMediaCorrectionDraft } from './ContributorMediaCorrectionDraft';
 import { assertUploadRecoverySupport, correctionFileDigest, readCorrectionAttempt, removeCorrectionAttempt,
   saveCorrectionAttempt, withCorrectionAttemptLock, type PipelineCorrectionAttempt } from '../client/uploadAttempts';
@@ -14,9 +15,13 @@ const receiptSchema = z.object({ state: z.enum(['absent', 'pending', 'uploaded',
 const planSchema = z.object({ storagePath: z.string(), lineageId: z.uuid(), objectExists: z.boolean(), signedUrl: z.string().nullable() }).strict();
 
 /** A saved exact attempt is observed before any upload or repeat create. */
-export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
+export function ContributorMediaCorrection({ contributorId, base: initialBase, onCreated }: {
   contributorId: string; base?: Base; onCreated: () => Promise<void> | void;
 }) {
+  const [activeBase, setActiveBase] = useState<Base | undefined>();
+  const base = activeBase ?? initialBase;
+  const [current, setCurrent] = useState<{ id: string; name: string; status: string; revision_number: number | null; source_storage_bucket: string | null; author_resubmission_parent_id: string | null; hasNewerRevision: boolean } | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [attempt, setAttempt] = useState<PipelineCorrectionAttempt | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
@@ -91,7 +96,10 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
         catch { setError('The correction draft was created, but its saved recovery record remains. Check the same attempt again before starting another.'); }
         setNotice('Opened the exact correction draft.');
       });
-    } catch (err) { setError(err instanceof Error ? err.message : 'The correction outcome could not be confirmed.'); }
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'pipeline_media_conflict') setConflict(true);
+      setError(err instanceof Error ? err.message : 'The correction outcome could not be confirmed.');
+    }
     finally { setBusy(false); }
   };
   const discard = async () => {
@@ -117,6 +125,33 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
     } catch (err) { setError(err instanceof Error ? err.message : 'Cleanup is unconfirmed.'); }
     finally { setBusy(false); }
   };
+  const returnToCurrent = async () => {
+    setBusy(true); setError('');
+    try {
+      await withCorrectionAttemptLock(contributorId, async () => {
+        const saved = await readCorrectionAttempt(contributorId); if (!saved) throw new Error('The saved attempt is unavailable.');
+        const endpoint = `/api/pipeline/${encodeURIComponent(saved.parentSubmissionId)}/correction`;
+        const call = async (body: unknown) => {
+          const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pipeline-Contributor': contributorId }, body: JSON.stringify(body) });
+          if (!response.ok) throw await readApiError(response, 'The exact saved attempt could not be reconciled.');
+          return response.json();
+        };
+        const { contributorId: _actor, ...request } = saved;
+        const receipt = receiptSchema.safeParse((await call({ action: 'fence', ...request })).receipt);
+        if (!receipt.success) throw new Error('The exact saved attempt could not be reconciled.');
+        if (receipt.data.state === 'owned') { setConflict(false); throw new Error('Your exact draft already exists. Choose Continue correction to reopen it.'); }
+        if (receipt.data.state === 'cleanup_pending') throw new Error('Cleanup remains unconfirmed. Keep this saved attempt; do not repeat deletion.');
+        if (receipt.data.state === 'pending' || receipt.data.state === 'uploaded') {
+          if ((await call({ action: 'discard', attemptId: saved.attemptId })).discarded !== true) throw new Error('Cleanup is unconfirmed. Keep this saved attempt.');
+        } else if (receipt.data.state !== 'discarded') throw new Error('The exact saved attempt could not be reconciled.');
+        const latest = z.object({ id: z.uuid(), name: z.string(), status: z.string(), revision_number: z.number().int().nullable(), source_storage_bucket: z.string().nullable(), author_resubmission_parent_id: z.uuid().nullable(), hasNewerRevision: z.boolean() }).strict().safeParse((await call({ action: 'current' })).current);
+        if (!latest.success) throw new Error('The current revision could not be confirmed. Keep this saved attempt and check again.');
+        await removeCorrectionAttempt(contributorId); setAttempt(null); setCurrent(latest.data); setConflict(false);
+        setNotice('The reviewed base changed. Your selected file remains here while you check your latest revision.');
+      });
+    } catch (err) { setError(err instanceof Error ? err.message : 'The exact saved attempt could not be reconciled.'); }
+    finally { setBusy(false); }
+  };
   if (openedDraft) return <section aria-label="Correct source file" className="space-y-2 border border-[var(--cf-border-subtle)] p-3 text-sm">
     <ContributorMediaCorrectionDraft submissionId={openedDraft.submissionId} name={openedDraft.metadata.name} status={openedDraft.status}
       parentSubmissionId={openedParent} onFinished={onCreated} />
@@ -125,10 +160,14 @@ export function ContributorMediaCorrection({ contributorId, base, onCreated }: {
   </section>;
   return <section aria-label="Correct source file" className="space-y-2 border border-[var(--cf-border-subtle)] p-3 text-sm">
     <h3>{attempt ? 'Continue saved correction' : 'Correct this source'}</h3>
+    {current ? <section aria-label="Latest authored revision"><p>Your latest authored revision: {current.name} · {current.revision_number === null ? 'revision unavailable' : `revision ${current.revision_number}`} · {current.status}.</p>
+      {current.hasNewerRevision ? <p>A newer revision exists in this lineage. Your latest authored revision and its History are shown here; check Pipeline for the current work available to you.</p> : null}
+      {!current.hasNewerRevision && current.status === 'draft' && current.source_storage_bucket === 'cardforge-pipeline-correction-sources' ? <ContributorMediaCorrectionDraft submissionId={current.id} name={current.name} status={current.status} parentSubmissionId={current.author_resubmission_parent_id} onFinished={onCreated} /> : <ContributorReviewFeedback submissionId={current.id} renderNext={feedback => !current.hasNewerRevision && feedback.mediaRevisionBase ? <button type="button" onClick={() => { setActiveBase(feedback.mediaRevisionBase ?? undefined); setCurrent(null); setNotice('Continue from this exact review with your selected file.'); }}>Continue from this review</button> : null} />}</section> : null}
     <p>{otherAttempt ? 'Finish the saved correction for another revision first.' : 'The reviewed revision and its feedback stay in History. The corrected file becomes a private draft.'}</p>
-    <input type="file" aria-label="Corrected source file" onChange={event => setFile(event.target.files?.[0] ?? null)} disabled={busy || otherAttempt} />
-    <button type="button" disabled={!ready || busy || otherAttempt || Boolean(error && !attempt && !base)} onClick={() => void run()}>{busy ? 'Checking correction…' : attempt ? 'Continue correction' : 'Create correction draft'}</button>
-    {attempt && !otherAttempt ? <button type="button" disabled={busy} onClick={() => void discard()}>Discard unfinished upload</button> : null}
+    <input type="file" aria-label="Corrected source file" onChange={event => setFile(event.target.files?.[0] ?? null)} disabled={busy || otherAttempt || conflict || Boolean(current)} />
+    <button type="button" disabled={!ready || busy || otherAttempt || conflict || Boolean(current) || Boolean(error && !attempt && !base)} onClick={() => void run()}>{busy ? 'Checking correction…' : attempt ? 'Continue correction' : 'Create correction draft'}</button>
+    {conflict ? <button type="button" disabled={busy} onClick={() => void returnToCurrent()}>Return to latest revision</button> : null}
+    {attempt && !otherAttempt && !conflict ? <button type="button" disabled={busy} onClick={() => void discard()}>Discard unfinished upload</button> : null}
     {error ? <p role="alert">{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
   </section>;

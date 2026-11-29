@@ -10,7 +10,7 @@ type UploadCommand = 'cardforge_reserve_pipeline_upload' | 'cardforge_prepare_pi
   | 'cardforge_commit_pipeline_upload_submission' | 'cardforge_claim_pipeline_upload_cleanup'
   | 'cardforge_finalize_pipeline_upload_cleanup' | 'cardforge_reserve_pipeline_media_correction_upload'
   | 'cardforge_create_media_author_revision_draft' | 'cardforge_submit_media_author_revision_draft'
-  | 'cardforge_read_media_correction_upload' | 'cardforge_claim_media_correction_cleanup' | 'cardforge_finalize_media_correction_cleanup';
+  | 'cardforge_read_media_correction_upload' | 'cardforge_fence_unreserved_media_correction' | 'cardforge_claim_media_correction_cleanup' | 'cardforge_finalize_media_correction_cleanup';
 
 /** Native lineage authority, not a retry loop. Unreadable outcomes retain bytes. */
 export async function runPipelineUploadCommand(command: UploadCommand, args: Record<string, unknown>): Promise<unknown> {
@@ -23,6 +23,7 @@ export async function runPipelineUploadCommand(command: UploadCommand, args: Rec
   if (result.error) {
     const reason = result.error.message;
     if (reason === 'pipeline_upload_not_permitted') throw new PipelineStoreError('This source belongs to another Contributor.', 403);
+    if (reason === 'pipeline_correction_base_changed') throw new PipelineStoreError('This reviewed base has changed. Check your latest revision and its History before continuing.', 409, { code: 'pipeline_media_conflict' });
     if (reason === 'pipeline_upload_submission_uncertain') {
       throw new PipelineStoreError('Submission is still running or its outcome is uncertain. Keep this upload for reconciliation.', 503);
     }

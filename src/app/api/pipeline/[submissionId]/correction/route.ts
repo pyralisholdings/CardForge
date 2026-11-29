@@ -2,7 +2,7 @@ import { createApiErrorResponse, createNoStoreJsonResponse, createRateLimitError
 import { parseJsonBodyWithLimit } from '@/infrastructure/http/apiValidation';
 import { consumeRateLimit, RateLimitUnavailableError } from '@/infrastructure/security/abuseProtection';
 import { PipelineStoreError, getCurrentPipelineRequestAccess, requirePipelineRequestScope,
-  prepareContributorMediaCorrectionUpload, createContributorMediaCorrectionDraft, readContributorMediaCorrectionAttempt, openContributorMediaCorrectionDraft, discardContributorMediaCorrectionUpload } from '@/features/pipeline/server';
+  prepareContributorMediaCorrectionUpload, createContributorMediaCorrectionDraft, readContributorMediaCorrectionAttempt, openContributorMediaCorrectionDraft, readCurrentContributorMediaRevision, fenceContributorMediaCorrectionAttempt, discardContributorMediaCorrectionUpload } from '@/features/pipeline/server';
 
 export const dynamic = 'force-dynamic';
 export async function POST(request: Request, { params }: { params: Promise<{ submissionId: string }> }) {
@@ -20,6 +20,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
     }
     if (body.action === 'open' && Object.keys(body).length === 2 && typeof body.attemptId === 'string') {
       return createNoStoreJsonResponse({ draft: await openContributorMediaCorrectionDraft(access.user.id, { attemptId: body.attemptId, parentSubmissionId: submissionId }) });
+    }
+    if (body.action === 'current' && Object.keys(body).length === 1) {
+      return createNoStoreJsonResponse({ current: await readCurrentContributorMediaRevision(access.user.id, { parentSubmissionId: submissionId }) });
+    }
+    if (body.action === 'fence') {
+      const { action: _action, ...value } = body;
+      return createNoStoreJsonResponse({ receipt: await fenceContributorMediaCorrectionAttempt(access.user.id, { ...value, parentSubmissionId: submissionId }) });
     }
     if (body.action === 'discard' && Object.keys(body).length === 2 && typeof body.attemptId === 'string') {
       return createNoStoreJsonResponse(await discardContributorMediaCorrectionUpload(access.user.id, { attemptId: body.attemptId, parentSubmissionId: submissionId }));
@@ -44,7 +51,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
       nextAction: 'Wait for Forge Review services to recover, then retry the saved correction.',
     });
     const status = error instanceof PipelineStoreError ? error.status : 503;
-    return createApiErrorResponse(status, status === 403 ? 'contributor_access_required' : status >= 500 ? 'pipeline_unavailable' : 'pipeline_request_invalid',
+    return createApiErrorResponse(status, error instanceof PipelineStoreError && error.boundary.code === 'pipeline_media_conflict' ? 'pipeline_media_conflict' : status === 403 ? 'contributor_access_required' : status >= 500 ? 'pipeline_unavailable' : 'pipeline_request_invalid',
       error instanceof PipelineStoreError ? error.message : 'The exact correction outcome is unavailable. Keep the attempt for reconciliation.');
   }
 }

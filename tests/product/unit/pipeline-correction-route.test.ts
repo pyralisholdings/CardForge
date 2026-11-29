@@ -1,10 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-const f = vi.hoisted(() => ({ limit: vi.fn(), prepare: vi.fn(), read: vi.fn(), scope: vi.fn() }));
+const f = vi.hoisted(() => ({ limit: vi.fn(), prepare: vi.fn(), read: vi.fn(), open: vi.fn(), current: vi.fn(), fence: vi.fn(), scope: vi.fn() }));
 vi.mock('@/features/pipeline/server', () => ({
   PipelineStoreError: class PipelineStoreError extends Error { constructor(message: string, readonly status: number) { super(message); } },
   getCurrentPipelineRequestAccess: async () => ({ user: { id: 'author' } }), requirePipelineRequestScope: f.scope,
   prepareContributorMediaCorrectionUpload: f.prepare, readContributorMediaCorrectionAttempt: f.read,
   createContributorMediaCorrectionDraft: vi.fn(), discardContributorMediaCorrectionUpload: vi.fn(),
+  openContributorMediaCorrectionDraft: f.open, readCurrentContributorMediaRevision: f.current, fenceContributorMediaCorrectionAttempt: f.fence,
 }));
 vi.mock('@/infrastructure/security/abuseProtection', () => ({
   consumeRateLimit: f.limit, RateLimitUnavailableError: class RateLimitUnavailableError extends Error {},
@@ -32,4 +33,17 @@ it('permits read-only recovery without consuming a new upload attempt', async ()
   const result = await POST(request({ action: 'read', attemptId }), params);
   expect(result.status).toBe(200); expect(await result.json()).toEqual({ receipt: { state: 'owned', submissionId: attemptId } });
   expect(f.read).toHaveBeenCalledWith('author', { attemptId, parentSubmissionId: parent }); expect(f.limit).not.toHaveBeenCalled();
+});
+
+it('reopens only the signed-in contributor’s exact saved correction', async () => {
+  f.open.mockResolvedValue({ submissionId: attemptId });
+  const result = await POST(request({ action: 'open', attemptId }), params);
+  expect(result.status).toBe(200); expect(await result.json()).toEqual({ draft: { submissionId: attemptId } });
+  expect(f.open).toHaveBeenCalledWith('author', { attemptId, parentSubmissionId: parent });
+  expect(f.scope).toHaveBeenCalledWith(expect.anything(), 'assets.submit');
+});
+it('keeps the current revision lookup bound to the URL parent', async () => {
+  f.current.mockResolvedValue({ id: attemptId });
+  const result = await POST(request({ action: 'current' }), params);
+  expect(result.status).toBe(200); expect(f.current).toHaveBeenCalledWith('author', { parentSubmissionId: parent });
 });

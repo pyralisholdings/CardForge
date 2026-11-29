@@ -78,7 +78,7 @@ begin
     or exists(select 1 from public.cardforge_contributor_asset_submissions s where s.lineage_id=parent.lineage_id
       and s.id<>parent.id and s.published_at is null and s.trashed_at is null and s.purge_state is null
       and s.status in ('draft','submitted','voting','publish_candidate'))
-  then raise exception 'pipeline_upload_prior_commitment'; end if;
+  then raise exception 'pipeline_correction_base_changed'; end if;
 
   select * into attempt from public.cardforge_pipeline_revision_uploads where id=p_attempt_id;
   if found then
@@ -101,6 +101,48 @@ begin
 end $$;
 revoke all on function public.cardforge_reserve_pipeline_media_correction_upload(text,uuid,uuid,timestamptz,text,jsonb,text) from public,anon,authenticated;
 grant execute on function public.cardforge_reserve_pipeline_media_correction_upload(text,uuid,uuid,timestamptz,text,jsonb,text) to service_role;
+
+-- Fence a request that never reserved an upload. This is a tombstone in the
+-- existing commitment owner, so a late reservation cannot create a signed URL.
+create function public.cardforge_fence_unreserved_media_correction(
+ p_actor text,p_attempt_id uuid,p_parent_id uuid,p_reviewed_at timestamptz,p_parent_version text,p_descriptor jsonb,p_expected_sha256 text
+) returns jsonb language plpgsql security invoker set search_path='' as $$
+declare parent public.cardforge_contributor_asset_submissions%rowtype; a public.cardforge_pipeline_revision_uploads%rowtype; path text; locked_lineage uuid;
+begin
+ if nullif(btrim(p_actor),'') is null or p_attempt_id is null or p_parent_id is null or p_reviewed_at is null
+   or coalesce(p_parent_version,'') !~ '^[a-f0-9]{32}$' or coalesce(p_expected_sha256,'') !~ '^[a-f0-9]{64}$'
+   or jsonb_typeof(p_descriptor) is distinct from 'object'
+   or coalesce(p_descriptor->>'assetType','') not in ('textures','dividers','icons','imageAssets','fonts','sets')
+   or coalesce(p_descriptor->>'transportExtension','') not in ('png','jpg','webp','cfsvg','woff2','woff','ttf','otf','cardforge')
+   or jsonb_typeof(p_descriptor->'fileSizeBytes') is distinct from 'number'
+   or (p_descriptor->>'fileSizeBytes')::numeric not between 1 and 52428800
+   or nullif(p_descriptor->>'fileName','') is null or nullif(p_descriptor->>'mimeType','') is null
+   then raise exception 'pipeline_upload_invalid'; end if;
+ select * into parent from public.cardforge_contributor_asset_submissions where id=p_parent_id;
+ if not found or parent.contributor_id is distinct from p_actor or parent.lineage_id is null then raise exception 'pipeline_upload_not_permitted'; end if;
+ locked_lineage:=parent.lineage_id;
+ perform 1 from public.cardforge_pipeline_asset_lineages where id=locked_lineage for update nowait;
+ if not found then raise exception 'pipeline_upload_prior_commitment'; end if;
+ select * into parent from public.cardforge_contributor_asset_submissions where id=p_parent_id for update nowait;
+ if not found or parent.contributor_id is distinct from p_actor or parent.lineage_id is distinct from locked_lineage or parent.asset_type is distinct from p_descriptor->>'assetType'
+   then raise exception 'pipeline_upload_not_permitted'; end if;
+ select * into a from public.cardforge_pipeline_revision_uploads where id=p_attempt_id for update nowait;
+ if found then
+   if a.lineage_id is distinct from parent.lineage_id or a.contributor_id is distinct from p_actor or a.parent_submission_id is distinct from p_parent_id
+     or a.reviewed_at is distinct from p_reviewed_at or a.parent_version is distinct from p_parent_version
+     or a.descriptor is distinct from p_descriptor or a.expected_sha256 is distinct from p_expected_sha256
+     then raise exception 'pipeline_upload_identity_conflict'; end if;
+   return public.cardforge_read_media_correction_upload(p_actor,p_parent_id,p_attempt_id);
+ end if;
+ path:='pipeline-revision-v1/'||p_attempt_id::text||'/source.'||(p_descriptor->>'transportExtension');
+ if exists(select 1 from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=path)
+   then raise exception 'pipeline_upload_identity_conflict'; end if;
+ insert into public.cardforge_pipeline_revision_uploads(id,lineage_id,parent_submission_id,contributor_id,reviewed_at,parent_version,descriptor,expected_sha256,upload_state,cleanup_token,storage_path)
+ values(p_attempt_id,parent.lineage_id,p_parent_id,p_actor,p_reviewed_at,p_parent_version,p_descriptor,p_expected_sha256,'cleanup_completed',gen_random_uuid(),path);
+ return jsonb_build_object('state','discarded','submissionId',null);
+end $$;
+revoke all on function public.cardforge_fence_unreserved_media_correction(text,uuid,uuid,timestamptz,text,jsonb,text) from public,anon,authenticated;
+grant execute on function public.cardforge_fence_unreserved_media_correction(text,uuid,uuid,timestamptz,text,jsonb,text) to service_role;
 
 -- Read-only exact receipt; a lost create response can be reconciled after the parent enters History.
 create function public.cardforge_read_media_correction_upload(p_actor text,p_parent_id uuid,p_attempt_id uuid)
@@ -195,9 +237,19 @@ begin
  foreach k in array array['defaultOpacity','defaultScale','defaultWidth','defaultHeight'] loop
    if m ? k and m->k<>'null'::jsonb and jsonb_typeof(m->k)<>'number' then issues:=array_append(issues,'metadata.'||k); end if;
  end loop;
- foreach k in array array['defaultBlendMode','category','fallback','fontDisplay'] loop
+ foreach k in array array['defaultBlendMode','packId','packName','category','fallback','fontDisplay'] loop
    if m ? k and m->k<>'null'::jsonb and jsonb_typeof(m->k)<>'string' then issues:=array_append(issues,'metadata.'||k); end if;
  end loop;
+ if m ? 'compatibleOrientations' and m->'compatibleOrientations'<>'null'::jsonb then
+   if jsonb_typeof(m->'compatibleOrientations')<>'array' then issues:=array_append(issues,'metadata.compatibleOrientations');
+   elsif exists(select 1 from jsonb_array_elements(m->'compatibleOrientations') x where jsonb_typeof(x)<>'string'
+     or x#>>'{}' not in ('portrait','landscape','square')) then issues:=array_append(issues,'metadata.compatibleOrientations'); end if;
+ end if;
+ if m ? 'studioDefaultDestination' and m->'studioDefaultDestination'<>'null'::jsonb then
+   if jsonb_typeof(m->'studioDefaultDestination')<>'string'
+     or not public.cardforge_studio_destinations_are_compatible(r.asset_type,m,array[m->>'studioDefaultDestination']::text[])
+     then issues:=array_append(issues,'metadata.studioDefaultDestination'); end if;
+ end if;
  return issues;
 end $$;
 revoke all on function public.cardforge_media_correction_compatibility(uuid) from public,anon,authenticated;
@@ -320,8 +372,8 @@ begin
    or not exists(select 1 from public.cardforge_pipeline_asset_lineages l where l.id=parent.lineage_id and l.revision_high_water=coalesce(parent.revision_number,0))
    or exists(select 1 from public.cardforge_contributor_asset_submissions s where s.lineage_id=parent.lineage_id and s.id<>parent.id
      and s.published_at is null and s.trashed_at is null and s.purge_state is null and s.status in ('draft','submitted','voting','publish_candidate'))
-   or not exists(select 1 from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=attempt.storage_path)
- then raise exception 'pipeline_upload_prior_commitment'; end if;
+ then raise exception 'pipeline_correction_base_changed'; end if;
+ if not exists(select 1 from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=attempt.storage_path) then raise exception 'pipeline_upload_prior_commitment'; end if;
  live_asset_id:=lineage.registry_asset_id;
  if live_asset_id is not null then
    perform 1 from public.cardforge_asset_registry where asset_id=live_asset_id and status='published' for share nowait;
@@ -331,7 +383,7 @@ begin
      where id=(select contributor_submission_id from public.cardforge_asset_registry where asset_id=live_asset_id)
        and lineage_id=attempt.lineage_id and contributor_id=p_actor;
    if live_version is null or live_revision is null or parent.base_revision_number is distinct from live_revision
-     then raise exception 'pipeline_upload_prior_commitment'; end if;
+     then raise exception 'pipeline_correction_base_changed'; end if;
  end if;
  -- Older ordinary media submissions have no stored ordinal; they are the
  -- conceptual first revision and retain their exact original row unchanged.

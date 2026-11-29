@@ -134,7 +134,7 @@ do $$
 declare descriptor jsonb:='{"assetType":"icons","fileName":"proof.svg","fileSizeBytes":100,"mimeType":"image/svg+xml","transportExtension":"cfsvg"}';
   parent uuid; child uuid:=gen_random_uuid(); attempt uuid:=child; path text; request jsonb; token uuid;
   review_time timestamptz:=now(); version text; digest text:=repeat('a',64); reservation jsonb; cleanup jsonb;
-  abandoned uuid:=gen_random_uuid(); claim uuid; evidence jsonb; facts jsonb:='{"technicalTrace":"Exact file inspected","creatorFacts":null,"rightsFacts":"Original rights","aiFacts":null}'::jsonb;
+  abandoned uuid:=gen_random_uuid(); unreserved uuid:=gen_random_uuid(); claim uuid; evidence jsonb; facts jsonb:='{"technicalTrace":"Exact file inspected","creatorFacts":null,"rightsFacts":"Original rights","aiFacts":null}'::jsonb;
 begin
  if has_function_privilege('anon','public.cardforge_create_media_author_revision_draft(text,uuid,text)','EXECUTE')
    or has_function_privilege('authenticated','public.cardforge_reserve_pipeline_media_correction_upload(text,uuid,uuid,timestamptz,text,jsonb,text)','EXECUTE')
@@ -193,6 +193,16 @@ begin
  parent:=public.cardforge_commit_pipeline_upload_submission(path,token,request);
  update public.cardforge_contributor_asset_submissions set editorial_review_status='revise',editorial_reviewed_at=review_time where id=parent;
  version:=public.cardforge_media_parent_content_version(parent);
+ if public.cardforge_fence_unreserved_media_correction('cleanup-author',unreserved,parent,review_time,version,descriptor,digest)->>'state'<>'discarded'
+   then raise exception 'unreserved_attempt_not_fenced'; end if;
+ begin
+   perform public.cardforge_reserve_pipeline_media_correction_upload('cleanup-author',unreserved,parent,review_time,version,descriptor,digest);
+   raise exception 'late_unreserved_attempt_minted_upload';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_identity_conflict' then raise; end if; end;
+ begin
+   perform public.cardforge_fence_unreserved_media_correction('other',unreserved,parent,review_time,version,descriptor,digest);
+   raise exception 'unreserved_attempt_wrong_actor';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_not_permitted' then raise; end if; end;
  reservation:=public.cardforge_reserve_pipeline_media_correction_upload('cleanup-author',abandoned,parent,review_time,version,descriptor,digest);
  cleanup:=public.cardforge_claim_media_correction_cleanup('cleanup-author',parent,abandoned);
  if public.cardforge_read_media_correction_upload('cleanup-author',parent,abandoned)->>'state'<>'cleanup_pending' then raise exception 'cleanup_fence_missing'; end if;

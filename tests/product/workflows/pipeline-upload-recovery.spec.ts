@@ -202,3 +202,44 @@ test('observes an uploaded correction after its upload response is lost', async 
   await expect(page.getByRole('region', { name: 'Exact correction draft' })).toContainText('Exact correction');
   expect(uploads).toBe(1); expect(creates).toBe(1);
 });
+
+test('returns a superseded correction to the latest authored review without losing the selected file', async ({ page }) => {
+  const oldParent = '33333333-3333-4333-8333-333333333333';
+  const latest = '55555555-5555-4555-8555-555555555555';
+  let fenceCount = 0; let uploadCount = 0; let nextAttempt = '';
+  await page.route('**/*', async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname === '/__upload-recovery') return route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' });
+    if (url.pathname === `/api/pipeline/${oldParent}/correction`) {
+      const body = request.postDataJSON();
+      if (body.action === 'read') return route.fulfill({ json: { receipt: { state: 'absent', submissionId: null } } });
+      if (body.action === 'prepare') return route.fulfill({ status: 409, json: { error: { code: 'pipeline_media_conflict', message: 'This reviewed base has changed.' } } });
+      if (body.action === 'fence') { fenceCount++; return route.fulfill({ json: { receipt: { state: 'discarded', submissionId: null } } }); }
+      if (body.action === 'current') return route.fulfill({ json: { current: { id: latest, name: 'Newer icon', status: 'submitted', revision_number: 3, source_storage_bucket: null, author_resubmission_parent_id: oldParent, hasNewerRevision: false } } });
+    }
+    if (url.pathname === `/api/pipeline/${latest}/feedback`) return route.fulfill({ json: { submissionId: latest, lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 3, reviewStatus: 'revise', authorNote: 'Use the new base', reviewedAt: '2026-01-01T00:00:00.000Z', revisionBase: null, mediaRevisionBase: { parentSubmissionId: latest, reviewedAt: '2026-01-01T00:00:00.000Z', parentContentVersion: '0123456789abcdef0123456789abcdef' } } });
+    if (url.pathname === `/api/pipeline/${latest}/correction`) {
+      const body = request.postDataJSON();
+      if (body.action === 'read') return route.fulfill({ json: { receipt: { state: 'absent', submissionId: null } } });
+      if (body.action === 'prepare') { nextAttempt = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload', storagePath: `pipeline-revision-v1/${nextAttempt}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
+      if (body.action === 'create') return route.fulfill({ json: { submissionId: nextAttempt } });
+      if (body.action === 'open') return route.fulfill({ json: { draft: { submissionId: nextAttempt, contributorId: 'fixture-author', lineageId: '44444444-4444-4444-8444-444444444444', revisionNumber: 4, assetType: 'icons', status: 'draft', metadata: { name: 'Newer icon' }, canSaveMetadata: true, canFinalize: false, unavailableReason: null } } });
+    }
+    if (url.pathname === '/__private-correction-upload') { uploadCount++; return route.fulfill({ status: 200 }); }
+    return route.abort();
+  });
+  await page.goto('http://localhost:9002/__upload-recovery?correction=1');
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const input = page.getByLabel('Corrected source file');
+  await input.setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await expect(page.getByRole('alert')).toContainText('reviewed base has changed');
+  await page.getByRole('button', { name: 'Return to latest revision' }).click();
+  await expect(page.getByRole('region', { name: 'Latest authored revision' })).toContainText('Newer icon · revision 3');
+  await expect(page.getByText('Use the new base')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue from this review' }).click();
+  expect(await input.evaluate((element: HTMLInputElement) => element.files?.[0]?.name)).toBe('proof.png');
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await expect(page.getByRole('region', { name: 'Exact correction draft' })).toContainText('Newer icon');
+  expect(fenceCount).toBe(1); expect(uploadCount).toBe(1);
+});

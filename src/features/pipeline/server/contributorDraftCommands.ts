@@ -9,7 +9,7 @@ import { z } from 'zod/v4';
 import { getPipelineContributorSummary } from '../lib/pipelineStore';
 import { runPipelineUploadCommand, isPipelineUploadToken } from '../lib/pipelineUploadCommitments';
 import { assertUploadedSetPackage, uploadIdentity, validatePipelineUploadDescriptor, validateUploadedAssetBytes } from '../lib/pipelineUploadSubmission';
-import { PIPELINE_CORRECTION_STORAGE_BUCKET } from '../lib/pipelineUploadPolicy';
+import { PIPELINE_CORRECTION_STORAGE_BUCKET, PIPELINE_UPLOAD_HARD_MAX_MB } from '../lib/pipelineUploadPolicy';
 import { isContributorUploadAssetType } from '../lib/pipelineItems';
 import { createHash } from 'node:crypto';
 
@@ -44,6 +44,45 @@ export async function openContributorMediaCorrectionDraft(actorUserId: string, i
     throw new PipelineStoreError('This exact correction draft is not yet confirmed. Check the saved attempt again.', 409);
   }
   return getContributorPipelineDraft(actorUserId, { submissionId: receipt.submissionId });
+}
+
+/** Resolve only the author's own latest retained revision on the exact lineage. */
+export async function readCurrentContributorMediaRevision(actorUserId: string, input: unknown) {
+  const parsed = z.object({ parentSubmissionId: z.uuid() }).strict().safeParse(input); if (!parsed.success) throw invalid();
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
+  const db = getSupabaseServerClient(); if (!db) throw new PipelineStoreError('The current revision is unavailable.', 503);
+  const parent = await db.from('cardforge_contributor_asset_submissions').select('id,lineage_id,contributor_id').eq('id', parsed.data.parentSubmissionId).maybeSingle();
+  if (parent.error) throw new PipelineStoreError('The exact reviewed revision is unavailable.', 503);
+  if (!parent.data || parent.data.contributor_id !== viewer.userId || !parent.data.lineage_id) throw new PipelineStoreError('The exact authorized revision was not found.', 404);
+  const latest = await db.from('cardforge_contributor_asset_submissions').select('id,name,status,revision_number,source_storage_bucket,author_resubmission_parent_id')
+    .eq('lineage_id', parent.data.lineage_id).eq('contributor_id', viewer.userId).is('purge_state', null)
+    .order('revision_number', { ascending: false, nullsFirst: false }).order('submitted_at', { ascending: false }).limit(1).maybeSingle();
+  if (latest.error || !latest.data) throw new PipelineStoreError('The current revision could not be confirmed.', 503);
+  const result = z.object({ id: z.uuid(), name: z.string(), status: z.string(), revision_number: z.number().int().nullable(), source_storage_bucket: z.string().nullable(), author_resubmission_parent_id: z.uuid().nullable() }).strict().safeParse(latest.data);
+  if (!result.success) throw new PipelineStoreError('The current revision could not be confirmed.', 503);
+  const lineage = await db.from('cardforge_pipeline_asset_lineages').select('revision_high_water').eq('id', parent.data.lineage_id).maybeSingle();
+  if (lineage.error || !lineage.data || typeof lineage.data.revision_high_water !== 'number') throw new PipelineStoreError('The current lineage could not be confirmed.', 503);
+  return { ...result.data, hasNewerRevision: lineage.data.revision_high_water > (result.data.revision_number ?? 1) };
+}
+
+/** Fence an unreserved request, or observe the exact existing commitment. */
+export async function fenceContributorMediaCorrectionAttempt(actorUserId: string, input: unknown) {
+  const parsed = mediaCorrectionUploadInput.safeParse(input); if (!parsed.success) throw invalid();
+  const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
+  const db = getSupabaseServerClient(); if (!db) throw new PipelineStoreError('Pipeline storage is unavailable.', 503);
+  const { data: parent, error } = await db.from('cardforge_contributor_asset_submissions')
+    .select('id,contributor_id,asset_type,requested_studio_destination').eq('id', parsed.data.parentSubmissionId).maybeSingle();
+  if (error) throw new PipelineStoreError('The exact reviewed revision is unavailable.', 503);
+  if (!parent || parent.contributor_id !== viewer.userId) throw new PipelineStoreError('This exact authorized revision was not found.', 404);
+  const descriptor = validatePipelineUploadDescriptor({ assetType: parent.asset_type, studioDestination: parent.requested_studio_destination,
+    fileName: parsed.data.fileName, fileSizeBytes: parsed.data.fileSizeBytes, mimeType: parsed.data.mimeType, maxFileSizeMb: PIPELINE_UPLOAD_HARD_MAX_MB });
+  const value = await runPipelineUploadCommand('cardforge_fence_unreserved_media_correction', { p_actor: viewer.userId,
+    p_attempt_id: parsed.data.attemptId, p_parent_id: parent.id, p_reviewed_at: parsed.data.reviewedAt,
+    p_parent_version: parsed.data.parentContentVersion, p_descriptor: uploadIdentity(descriptor), p_expected_sha256: parsed.data.fileSha256 });
+  const receipt = z.object({ state: z.enum(['pending','uploaded','owned','cleanup_pending','discarded']), submissionId: z.uuid().nullable() }).strict().safeParse(value);
+  if (!receipt.success || (receipt.data.state === 'owned' ? receipt.data.submissionId !== parsed.data.attemptId : receipt.data.submissionId !== null))
+    throw new PipelineStoreError('The exact correction receipt could not be confirmed.', 503);
+  return receipt.data;
 }
 
 /** Claim the existing upload cleanup before deleting; uncertain deletion is never replayed. */
