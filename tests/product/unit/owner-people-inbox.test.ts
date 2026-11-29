@@ -48,6 +48,22 @@ it('People directory preserves page totals and exact identity browser route with
   const result=await readOwnerPeople('owner',{page:2,pageSize:12,filter:'all'});expect(result.page).toMatchObject({page:2,pageSize:12,total:15});expect(result.page?.items).toHaveLength(3);
   const response=await peopleList(new Request('https://cardforge.test?userId=user_exact'));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({people:null,person:{id:'user_exact'}});expect(f.queries.every(calls=>calls.every(call=>call[0]!=='update'))).toBe(true);expect(f.activity).not.toHaveBeenCalled();
 });
+it('unfiltered People paging exposes Clerk and allowlist authority even when no profile exists',async()=>{
+  const users=Array.from({length:6},(_,i)=>({...user(`person_${i}`),emailAddresses:[{emailAddress:`person_${i}@example.invalid`}],privateMetadata:i===4?{cardforgeAuthorityRoles:['contributor']}:{} }));
+  f.profiles.mockResolvedValue([profile('person_0')]);
+  f.clerkList.mockImplementation(async({limit=12,offset=0,userId:ids}:{limit?:number;offset?:number;userId?:string[]}={})=>{const rows=users.filter(row=>!ids||ids.includes(row.id));return{data:rows.slice(offset,offset+limit),totalCount:rows.length};});
+  vi.stubEnv('CARDFORGE_CONTRIBUTOR_ACCOUNT_EMAILS','person_5@example.invalid');
+  try {
+    const first=(await readOwnerPeople('owner',{filter:'all',page:1,pageSize:5})).page!;
+    const second=(await readOwnerPeople('owner',{filter:'all',page:2,pageSize:5})).page!;
+    const people=[...first.items,...second.items];
+    expect(first.total).toBe(6); expect(second.total).toBe(6); expect(new Set(people.map(p=>p.id)).size).toBe(6);
+    for(const id of ['person_4','person_5']) expect(people.find(p=>p.id===id)).toMatchObject({contributorAuthority:true,identityState:'account_only',profileStatus:null});
+    expect(f.queries.every(calls=>calls.every(call=>call[0]!=='update'))).toBe(true);
+    f.clerkList.mockRejectedValueOnce(new Error('directory unavailable'));
+    await expect(readOwnerPeople('owner',{filter:'all',page:1,pageSize:5})).rejects.toMatchObject({status:503});
+  } finally { vi.unstubAllEnvs(); }
+});
 it('Inbox latest-50 filters/counts are explicit; exact authoritative read reaches older request',async()=>{
   f.contacts=Array.from({length:51},(_,i)=>request(`00000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,i%2?'closed':'received'));
   const window=await readOwnerInbox('owner',{status:'closed',page:2,pageSize:8,query:'Synthetic',kind:'support'});expect(window.window).toMatchObject({scope:'latest_50',windowLimit:50,windowCount:50,filteredCount:25,page:2,totalPages:4});expect(window.window?.items).toHaveLength(8);
