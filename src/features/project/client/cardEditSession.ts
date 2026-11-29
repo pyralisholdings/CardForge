@@ -1,6 +1,6 @@
 "use client";
 
-import type { StoredDisplayCard } from '@/domain/cards';
+import { getCardTitle, type StoredDisplayCard } from '@/domain/cards';
 import type { DisplayCard } from '@/domain/rendering';
 
 import { getProjectPersistenceScope, type ProjectPersistenceScope } from '../persistence/projectPersistenceScope';
@@ -11,6 +11,7 @@ export interface ProjectCardEditSession {
   scope: ProjectPersistenceScope;
   setId: string;
   card: DisplayCard;
+  cardName: string;
   original: StoredDisplayCard;
 }
 
@@ -23,10 +24,11 @@ export const beginProjectCardEdit = (setId: string, cardId: string): ProjectCard
   const state = useProjectStore.getState();
   const original = state.storedCards.find((card) => card.uniqueId === cardId
     && (card.setId ?? state.cardSets[0]?.id) === setId);
-  const card = selectAllGeneratedDisplayCards(state).find((item) => item.uniqueId === cardId
-    && (item.setId ?? state.cardSets[0]?.id) === setId);
+  const setCards = selectAllGeneratedDisplayCards(state).filter((item) => (item.setId ?? state.cardSets[0]?.id) === setId);
+  const index = setCards.findIndex((item) => item.uniqueId === cardId);
+  const card = setCards[index];
   if (!original || !card || !state.cardSets.some((set) => set.id === setId)) return null;
-  return { scope, setId, card: structuredClone(card), original: structuredClone(original) };
+  return { scope, setId, card: structuredClone(card), cardName: getCardTitle(card, index), original: structuredClone(original) };
 };
 
 const isCurrentCard = (session: ProjectCardEditSession, state: ReturnType<typeof useProjectStore.getState>) => {

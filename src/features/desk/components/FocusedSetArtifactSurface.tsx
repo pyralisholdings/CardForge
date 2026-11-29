@@ -54,6 +54,7 @@ interface FocusedSetArtifactSurfaceProps {
   onReturnToSet: () => void;
   onEditArtifact: (artifactId: string) => void;
   editingArtifactId: string | null;
+  editingCardName: string | null;
   onCancelArtifactEdit: () => void;
   onArtifactEditDirtyChange: (dirty: boolean) => void;
   onSaveArtifact: (card: DisplayCard) => boolean;
@@ -152,6 +153,7 @@ export function FocusedSetArtifactSurface({
   onReturnToSet,
   onEditArtifact,
   editingArtifactId,
+  editingCardName,
   onCancelArtifactEdit,
   onArtifactEditDirtyChange,
   onSaveArtifact,
@@ -1109,7 +1111,7 @@ export function FocusedSetArtifactSurface({
         artifactId={focusedEntry.identity.artifactId}
         card={focusedCard}
         setName={setName}
-        title={focusedEntry.title}
+        title={editingArtifactId === focusedEntry.identity.artifactId ? editingCardName ?? focusedEntry.title : focusedEntry.title}
         subtitle={focusedEntry.subtitle}
         availableDirections={focusedArtifactDirections}
         onBrowse={browseFocusedArtifact}

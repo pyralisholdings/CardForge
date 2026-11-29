@@ -539,8 +539,11 @@ for (const mobile of [false, true]) {
       await firstCard.click();
       await expect(firstCard).toHaveAttribute('aria-pressed', 'true');
       await firstCard.press('Enter');
-      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      const focusedCard = page.locator('[data-focused-artifact-workspace] button[data-focused="true"][data-artifact-id="scale-card-1"]');
+      await expect(focusedCard).toHaveAccessibleDescription(/Press Enter or Space to edit this card/);
+      await focusedCard.press('Enter');
       const editor = page.locator('[data-artifact-edit-workspace]');
+      await expect(editor.getByText('Editing card', { exact: true })).toBeVisible();
       const openFields = async () => {
         await editor.getByRole('button', { name: 'All fields', exact: true }).click();
       };
@@ -549,7 +552,8 @@ for (const mobile of [false, true]) {
       const original = await artwork.inputValue();
       await artwork.fill('https://example.com/draft.png');
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved Artifact changes');
+      await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved card changes?');
+      await expect(page.getByRole('alertdialog')).toContainText('Scale Card 0001');
       await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
       await expect(artwork).toHaveValue('https://example.com/draft.png');
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -557,7 +561,7 @@ for (const mobile of [false, true]) {
       await expect(artwork).toHaveValue('https://example.com/draft.png');
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
-      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await focusedCard.press('Space');
       await openFields();
       await expect(artwork).toHaveValue(original);
       await editor.getByRole('button', { name: 'Done', exact: true }).click();

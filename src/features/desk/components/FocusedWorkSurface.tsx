@@ -75,6 +75,7 @@ export interface FocusedWorkSurfaceProps {
   onEditSelected: (artifactId?: string) => void;
   editingArtifactId: string | null;
   editingCard: DisplayCard | null;
+  editingCardName: string | null;
   onCancelArtifactEdit: () => void;
   onArtifactEditDirtyChange: (dirty: boolean) => void;
   onSaveArtifact: (card: DisplayCard) => boolean;
@@ -189,6 +190,7 @@ export function FocusedWorkSurface(props: FocusedWorkSurfaceProps) {
           snapToGrid={props.snapToGrid} touchMultiSelect={props.touchMultiSelect} showGrid={props.showGrid}
           stageRef={props.stageRef} onFocusArtifact={props.onFocusArtifact} onReturnToSet={props.onReturnToSet}
           onEditArtifact={props.onEditSelected} editingArtifactId={props.editingArtifactId}
+          editingCardName={props.editingCardName}
           onCancelArtifactEdit={props.onCancelArtifactEdit} onArtifactEditDirtyChange={props.onArtifactEditDirtyChange}
           onSaveArtifact={props.onSaveArtifact} onDesignArtifact={props.onDesignArtifact} onMoveArtifacts={props.onMoveArtifacts}
           onMoveTemplates={(positions) => {

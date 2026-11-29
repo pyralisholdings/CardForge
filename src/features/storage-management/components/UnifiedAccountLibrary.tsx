@@ -37,7 +37,7 @@ import { ApiClientError, readApiError, readApiErrorMessage } from '@/infrastruct
 import { NewSetDialog, usePublishedSetStarters } from '@/features/project/client/new-set';
 import { useProjectLibraryWorkspace, type LibraryCardEditSession } from '@/features/project/client/libraryWorkspace';
 import { useCardEditLifecycle } from '@/features/project/client/useCardEditLifecycle';
-import { FocusedArtifactWorkspace } from '@/features/artifact-edit/client';
+import { CardEditDiscardContent, FocusedArtifactWorkspace } from '@/features/artifact-edit/client';
 import { CardRemovalUndo, SetDirection, SetTemplates, SetUpdates, WorkspaceUpdateNotices, useWorkspaceUpdates, useProjectDownload } from '@/features/project/client/ui';
 import { createDeskReturnHref } from '@/features/app-shell/client/navigation';
 import { CardPreview, getTemplateAccent } from '@/features/card-rendering/client';
@@ -1091,7 +1091,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
       ) : null}
       {activeTool === 'card-edit' && cardEditSession?.scope === persistenceScope ? (
         <EnvironmentToolLayer id="library-card-edit-title" eyebrow="Library tool"
-          title={`Edit ${cardTitle(cardEditSession.card)}`}
+          title={`Edit ${cardEditSession.cardName}`}
           summary="Edit this card in its Set without leaving Library."
           closeLabel="Close card editor" onClose={() => runAction(actions[0]!)} dirty={toolDirty}
           onDirtyCloseRequest={requestDirtyToolClose} presentation={activeToolSession?.presentation}>
@@ -1100,7 +1100,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
             <FocusedArtifactWorkspace key={cardEditSession.card.uniqueId}
               artifactId={cardEditSession.card.uniqueId} card={cardEditSession.card}
               canExportClean={experience.capabilities.canExportClean} canUseProjectFiles={experience.capabilities.canUseProjectFiles}
-              setName={cardEditSession.card.setName ?? 'Set'} title={cardTitle(cardEditSession.card)}
+              setName={cardEditSession.card.setName ?? 'Set'} title={cardEditSession.cardName}
               subtitle={cardEditSession.card.template.name ?? 'Card'}
               availableDirections={{ up: false, down: false, left: false, right: false }} onBrowse={() => {}}
               editing onEdit={() => {}} onExitFocus={() => runAction(actions[0]!)}
@@ -1171,8 +1171,10 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   <AlertDialog open={discardToolRequested} onOpenChange={setDiscardToolRequested}>
     <AlertDialogContent>
       <AlertDialogHeader>
-        <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-        <AlertDialogDescription>Discard the unsaved changes in this tool? Saved content remains unchanged.</AlertDialogDescription>
+        {activeTool === 'card-edit' ? <CardEditDiscardContent cardName={cardEditSession?.cardName} /> : <>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>Discard the unsaved changes in this tool? Saved content remains unchanged.</AlertDialogDescription>
+        </>}
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>Keep editing</AlertDialogCancel>
