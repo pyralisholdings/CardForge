@@ -154,7 +154,7 @@ begin
  if a.contributor_id is distinct from p_actor or a.parent_submission_id is distinct from p_parent_id
    then raise exception 'pipeline_upload_not_permitted'; end if;
  if a.upload_state='cleanup_completed' then return jsonb_build_object('state','discarded','submissionId',null); end if;
- if a.upload_state='cleanup_committed' then return jsonb_build_object('state','cleanup_pending','submissionId',null); end if;
+ if a.upload_state='cleanup_committed' then return jsonb_build_object('state','cancelled','submissionId',null); end if;
  if a.candidate_submission_id is not null then
    if not exists(select 1 from public.cardforge_contributor_asset_submissions where id=a.candidate_submission_id
       and contributor_id=p_actor and lineage_id=a.lineage_id and author_resubmission_parent_id=a.parent_submission_id
@@ -168,10 +168,13 @@ end $$;
 revoke all on function public.cardforge_read_media_correction_upload(text,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.cardforge_read_media_correction_upload(text,uuid,uuid) to service_role;
 
--- A discard first fences creation under the lineage lock; an uncertain delete is never replayed.
+-- Cancellation fences candidate creation, but an issued provider URL may still
+-- write. Retain the committed receipt and private source until a Storage owner
+-- can prove there is no outstanding write authority. Cancellation is idempotent;
+-- it does not claim that the object was removed.
 create function public.cardforge_claim_media_correction_cleanup(p_actor text,p_parent_id uuid,p_attempt_id uuid)
 returns jsonb language plpgsql security invoker set search_path='' as $$
-declare a public.cardforge_pipeline_revision_uploads%rowtype; t uuid;
+declare a public.cardforge_pipeline_revision_uploads%rowtype;
 begin
  select * into a from public.cardforge_pipeline_revision_uploads where id=p_attempt_id;
  if not found or a.contributor_id is distinct from p_actor or a.parent_submission_id is distinct from p_parent_id
@@ -181,27 +184,16 @@ begin
  select * into a from public.cardforge_pipeline_revision_uploads where id=p_attempt_id for update nowait;
  if not found or a.contributor_id is distinct from p_actor or a.parent_submission_id is distinct from p_parent_id
    then raise exception 'pipeline_upload_not_permitted'; end if;
+ if a.upload_state='cleanup_committed' then return jsonb_build_object('cancelled',true,'cleanupPending',true); end if;
+ if a.upload_state='cleanup_completed' then return jsonb_build_object('cancelled',true,'cleanupPending',false); end if;
  if a.upload_state<>'pending' or a.candidate_submission_id is not null
    or exists(select 1 from public.cardforge_contributor_asset_submissions where source_storage_bucket='cardforge-pipeline-correction-sources' and source_storage_path=a.storage_path)
    then raise exception 'pipeline_upload_cleanup_blocked'; end if;
- t:=gen_random_uuid();
- update public.cardforge_pipeline_revision_uploads set upload_state='cleanup_committed',cleanup_token=t where id=a.id;
- return jsonb_build_object('token',t,'storagePath',a.storage_path);
-end $$;
-create function public.cardforge_finalize_media_correction_cleanup(p_attempt_id uuid,p_token uuid)
-returns boolean language plpgsql security invoker set search_path='' as $$
-declare a public.cardforge_pipeline_revision_uploads%rowtype;
-begin
- select * into a from public.cardforge_pipeline_revision_uploads where id=p_attempt_id for update nowait;
- if not found or p_token is null or a.cleanup_token is distinct from p_token or a.upload_state not in ('cleanup_committed','cleanup_completed')
-   then raise exception 'pipeline_upload_identity_conflict'; end if;
- update public.cardforge_pipeline_revision_uploads set upload_state='cleanup_completed' where id=a.id;
- return true;
+ update public.cardforge_pipeline_revision_uploads set upload_state='cleanup_committed',cleanup_token=gen_random_uuid() where id=a.id;
+ return jsonb_build_object('cancelled',true,'cleanupPending',true);
 end $$;
 revoke all on function public.cardforge_claim_media_correction_cleanup(text,uuid,uuid) from public,anon,authenticated;
-revoke all on function public.cardforge_finalize_media_correction_cleanup(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.cardforge_claim_media_correction_cleanup(text,uuid,uuid) to service_role;
-grant execute on function public.cardforge_finalize_media_correction_cleanup(uuid,uuid) to service_role;
 
 -- List only verifiable inherited incompatibilities; do not replace invalid
 -- settings with defaults. Owner review shows these exact field names.

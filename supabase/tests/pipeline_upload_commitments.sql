@@ -177,6 +177,9 @@ begin
  if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_failed'; end if;
  if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_retry_changed'; end if;
  if public.cardforge_read_media_correction_upload('media-author',parent,attempt)->>'state'<>'owned' then raise exception 'private_receipt_missing'; end if;
+ begin
+   perform public.cardforge_claim_media_correction_cleanup('media-author',parent,attempt); raise exception 'owned_candidate_cancelled';
+ exception when raise_exception then if sqlerrm<>'pipeline_upload_cleanup_blocked' then raise; end if; end;
  evidence:=public.cardforge_read_source_review_evidence(child);
  if evidence->>'canRecord'<>'true' then raise exception 'private_source_evidence_unavailable'; end if;
  evidence:=public.cardforge_record_source_review_evidence(child,facts,evidence->>'candidateVersion',0,'proof-reviewer');
@@ -213,13 +216,19 @@ begin
    raise exception 'unreserved_attempt_wrong_actor';
  exception when raise_exception then if sqlerrm<>'pipeline_upload_not_permitted' then raise; end if; end;
  reservation:=public.cardforge_reserve_pipeline_media_correction_upload('cleanup-author',abandoned,parent,review_time,version,descriptor,digest);
+ -- A completed ordinary upload remains private and retained on cancellation.
+ -- This metadata stub does not exercise an already-issued URL after cancellation.
+ insert into storage.objects(bucket_id,name) values('cardforge-pipeline-correction-sources',reservation->>'storagePath');
  cleanup:=public.cardforge_claim_media_correction_cleanup('cleanup-author',parent,abandoned);
- if public.cardforge_read_media_correction_upload('cleanup-author',parent,abandoned)->>'state'<>'cleanup_pending' then raise exception 'cleanup_fence_missing'; end if;
+ if cleanup is distinct from '{"cancelled":true,"cleanupPending":true}'::jsonb then raise exception 'cancellation_receipt_wrong'; end if;
+ if public.cardforge_claim_media_correction_cleanup('cleanup-author',parent,abandoned) is distinct from cleanup then raise exception 'cancellation_retry_changed'; end if;
+ if public.cardforge_read_media_correction_upload('cleanup-author',parent,abandoned)->>'state'<>'cancelled' then raise exception 'cancellation_fence_missing'; end if;
+ if not exists(select 1 from public.cardforge_pipeline_revision_uploads where id=abandoned and upload_state='cleanup_committed')
+   or not exists(select 1 from storage.objects where bucket_id='cardforge-pipeline-correction-sources' and name=reservation->>'storagePath')
+   then raise exception 'cancellation_falsely_confirmed_removal'; end if;
  begin
    perform public.cardforge_create_media_author_revision_draft('cleanup-author',abandoned,digest); raise exception 'cleanup_fence_crossed';
  exception when raise_exception then if sqlerrm<>'pipeline_upload_cleanup_committed' then raise; end if; end;
- if not public.cardforge_finalize_media_correction_cleanup(abandoned,(cleanup->>'token')::uuid) then raise exception 'cleanup_finalize_failed'; end if;
- if public.cardforge_read_media_correction_upload('cleanup-author',parent,abandoned)->>'state'<>'discarded' then raise exception 'discard_receipt_missing'; end if;
  raise notice 'PASS private correction source ownership, author history, resubmission, purge compatibility and cleanup receipt';
 end $$;
 

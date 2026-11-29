@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod/v4';
 import { ApiClientError, readApiError } from '@/infrastructure/http/clientResponses';
 import { getPipelineUploadTransportBlob, PIPELINE_UPLOAD_HARD_MAX_MB } from '../lib/pipelineUploadPolicy';
@@ -11,7 +11,7 @@ import { assertUploadRecoverySupport, correctionFileDigest, readCorrectionAttemp
   saveCorrectionAttempt, withCorrectionAttemptLock, type PipelineCorrectionAttempt } from '../client/uploadAttempts';
 
 type Base = z.infer<typeof contributorMediaRevisionBase>;
-const receiptSchema = z.object({ state: z.enum(['absent', 'pending', 'uploaded', 'owned', 'cleanup_pending', 'discarded']), submissionId: z.uuid().nullable() }).strict();
+const receiptSchema = z.object({ state: z.enum(['absent', 'pending', 'uploaded', 'owned', 'cancelled', 'discarded']), submissionId: z.uuid().nullable() }).strict();
 const planSchema = z.object({ storagePath: z.string(), lineageId: z.uuid(), objectExists: z.boolean(), signedUrl: z.string().nullable() }).strict();
 
 /** A saved exact attempt is observed before any upload or repeat create. */
@@ -27,6 +27,9 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const activeController = useRef<AbortController | null>(null);
+  const activeRun = useRef<Promise<void> | null>(null);
+  const cancelling = useRef(false);
   const [ready, setReady] = useState(false);
   const [openedDraft, setOpenedDraft] = useState<z.infer<typeof contributorDraftSnapshot> | null>(null);
   const [openedParent, setOpenedParent] = useState<string | null>(null);
@@ -46,6 +49,7 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
   if (!base && !attempt && !openedDraft) return null;
   const otherAttempt = Boolean(base && attempt && attempt.parentSubmissionId !== base.parentSubmissionId);
   const run = async () => {
+    const controller = new AbortController(); activeController.current = controller;
     setBusy(true); setError(''); setNotice('');
     try {
       await withCorrectionAttemptLock(contributorId, async () => {
@@ -60,15 +64,15 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
         if (base && saved.parentSubmissionId !== base.parentSubmissionId) throw new Error('Finish the saved correction for the other revision first.');
         const endpoint = `/api/pipeline/${encodeURIComponent(saved.parentSubmissionId)}/correction`;
         const call = async (body: unknown) => {
-          const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pipeline-Contributor': contributorId }, body: JSON.stringify(body) });
+          const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pipeline-Contributor': contributorId }, body: JSON.stringify(body), signal: controller.signal });
           if (!response.ok) throw await readApiError(response, 'The correction outcome could not be confirmed. Keep this saved attempt.');
           return response.json();
         };
         const read = receiptSchema.safeParse((await call({ action: 'read', attemptId: saved.attemptId })).receipt);
         if (!read.success || (read.data.state === 'owned' ? read.data.submissionId !== saved.attemptId : read.data.submissionId !== null)) throw new Error('The exact correction receipt could not be verified.');
-        if (read.data.state === 'cleanup_pending') throw new Error('Cleanup remains unconfirmed. Keep this saved attempt; do not repeat deletion.');
-        if (read.data.state === 'discarded') {
-          await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null); return;
+        if (read.data.state === 'cancelled' || read.data.state === 'discarded') {
+          await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null);
+          setNotice('Correction cancelled.'); return;
         }
         if (read.data.state !== 'owned') {
           if (read.data.state !== 'uploaded') {
@@ -80,7 +84,7 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
                 || await correctionFileDigest(file) !== saved.fileSha256) throw new Error('Reselect the same corrected file to continue this saved attempt.');
               if (!plan.data.signedUrl) throw new Error('The upload authority could not be confirmed.');
               const form = new FormData(); form.append('cacheControl', '3600'); form.append('', getPipelineUploadTransportBlob(file), file.name);
-              const upload = await fetch(plan.data.signedUrl, { method: 'PUT', headers: { 'x-upsert': 'false' }, body: form });
+              const upload = await fetch(plan.data.signedUrl, { method: 'PUT', headers: { 'x-upsert': 'false' }, body: form, signal: controller.signal });
               if (!upload.ok) throw new Error('The upload could not be confirmed. Check this saved attempt before retrying.');
             }
           }
@@ -97,33 +101,41 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
         setNotice('Opened the exact correction draft.');
       });
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === 'pipeline_media_conflict') setConflict(true);
-      setError(err instanceof Error ? err.message : 'The correction outcome could not be confirmed.');
+      if (!cancelling.current && err instanceof ApiClientError && err.code === 'pipeline_media_conflict') setConflict(true);
+      if (!cancelling.current) setError(err instanceof Error ? err.message : 'The correction outcome could not be confirmed.');
     }
-    finally { setBusy(false); }
+    finally { if (activeController.current === controller) activeController.current = null; setBusy(false); }
+  };
+  const beginRun = () => {
+    const running = run(); activeRun.current = running;
+    void running.finally(() => { if (activeRun.current === running) activeRun.current = null; });
   };
   const discard = async () => {
+    if (cancelling.current) return;
+    cancelling.current = true; activeController.current?.abort();
+    const running = activeRun.current; if (running) await running;
     setBusy(true); setError('');
     try {
       await withCorrectionAttemptLock(contributorId, async () => {
         const saved = await readCorrectionAttempt(contributorId); if (!saved) return;
         const endpoint = `/api/pipeline/${encodeURIComponent(saved.parentSubmissionId)}/correction`;
-        const call = async (action: string) => {
-          const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pipeline-Contributor': contributorId },
-            body: JSON.stringify({ action, attemptId: saved.attemptId }) });
-          if (!response.ok) throw await readApiError(response, 'Cleanup is unconfirmed. Keep this saved attempt.');
+        const call = async (body: unknown) => {
+          const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pipeline-Contributor': contributorId }, body: JSON.stringify(body) });
+          if (!response.ok) throw await readApiError(response, 'Cancellation is unconfirmed. Keep this saved attempt.');
           return response.json();
         };
-        const result = receiptSchema.safeParse((await call('read')).receipt);
-        if (!result.success) throw new Error('The exact cleanup receipt is unavailable.');
+        const { contributorId: _actor, ...request } = saved;
+        const result = receiptSchema.safeParse((await call({ action: 'fence', ...request })).receipt);
+        if (!result.success || (result.data.state === 'owned' ? result.data.submissionId !== saved.attemptId : result.data.submissionId !== null)) throw new Error('The exact cancellation receipt is unavailable.');
         if (result.data.state === 'owned') throw new Error('A correction draft already exists. Reopen the draft instead.');
-        if (result.data.state === 'absent') throw new Error('The upload reservation is not yet confirmed. Continue this saved attempt before discarding it.');
-        if (result.data.state === 'cleanup_pending') throw new Error('Cleanup remains unconfirmed. Do not repeat deletion.');
-        if (result.data.state !== 'discarded' && (await call('discard')).discarded !== true) throw new Error('Cleanup is unconfirmed. Keep this saved attempt.');
-        await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null);
+        if (result.data.state === 'pending' || result.data.state === 'uploaded') {
+          const receipt = z.object({ cancelled: z.literal(true), cleanupPending: z.boolean() }).strict().safeParse(await call({ action: 'discard', attemptId: saved.attemptId }));
+          if (!receipt.success) throw new Error('Cancellation is unconfirmed. Keep this saved attempt.');
+        } else if (result.data.state !== 'discarded' && result.data.state !== 'cancelled') throw new Error('The exact cancellation receipt is unavailable.');
+        await removeCorrectionAttempt(contributorId); setAttempt(null); setFile(null); setNotice('Correction cancelled.');
       });
-    } catch (err) { setError(err instanceof Error ? err.message : 'Cleanup is unconfirmed.'); }
-    finally { setBusy(false); }
+    } catch (err) { setError(err instanceof Error ? err.message : 'Cancellation is unconfirmed.'); }
+    finally { cancelling.current = false; setBusy(false); }
   };
   const returnToCurrent = async () => {
     setBusy(true); setError('');
@@ -140,10 +152,10 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
         const receipt = receiptSchema.safeParse((await call({ action: 'fence', ...request })).receipt);
         if (!receipt.success) throw new Error('The exact saved attempt could not be reconciled.');
         if (receipt.data.state === 'owned') { setConflict(false); throw new Error('Your exact draft already exists. Choose Continue correction to reopen it.'); }
-        if (receipt.data.state === 'cleanup_pending') throw new Error('Cleanup remains unconfirmed. Keep this saved attempt; do not repeat deletion.');
         if (receipt.data.state === 'pending' || receipt.data.state === 'uploaded') {
-          if ((await call({ action: 'discard', attemptId: saved.attemptId })).discarded !== true) throw new Error('Cleanup is unconfirmed. Keep this saved attempt.');
-        } else if (receipt.data.state !== 'discarded') throw new Error('The exact saved attempt could not be reconciled.');
+          const cancelled = z.object({ cancelled: z.literal(true), cleanupPending: z.boolean() }).strict().safeParse(await call({ action: 'discard', attemptId: saved.attemptId }));
+          if (!cancelled.success) throw new Error('Cancellation is unconfirmed. Keep this saved attempt.');
+        } else if (receipt.data.state !== 'discarded' && receipt.data.state !== 'cancelled') throw new Error('The exact saved attempt could not be reconciled.');
         const latest = z.object({ id: z.uuid(), name: z.string(), status: z.string(), revision_number: z.number().int().nullable(), source_storage_bucket: z.string().nullable(), author_resubmission_parent_id: z.uuid().nullable(), hasNewerRevision: z.boolean(), publishedRevision: z.object({ id: z.uuid(), name: z.string(), revisionNumber: z.number().int().nullable() }).strict().nullable() }).strict().safeParse((await call({ action: 'current' })).current);
         if (!latest.success) throw new Error('The current revision could not be confirmed. Keep this saved attempt and check again.');
         await removeCorrectionAttempt(contributorId); setAttempt(null); setCurrent(latest.data); setConflict(false);
@@ -166,9 +178,9 @@ export function ContributorMediaCorrection({ contributorId, base: initialBase, o
       {!current.hasNewerRevision && current.status === 'draft' && current.source_storage_bucket === 'cardforge-pipeline-correction-sources' ? <ContributorMediaCorrectionDraft submissionId={current.id} name={current.name} status={current.status} parentSubmissionId={current.author_resubmission_parent_id} onFinished={onCreated} /> : <ContributorReviewFeedback submissionId={current.id} renderNext={feedback => !current.hasNewerRevision && feedback.mediaRevisionBase ? <button type="button" onClick={() => { setActiveBase(feedback.mediaRevisionBase ?? undefined); setCurrent(null); setNotice('Continue from this exact review with your selected file.'); }}>Continue from this review</button> : null} />}</section> : null}
     <p>{otherAttempt ? 'Finish the saved correction for another revision first.' : 'The reviewed revision and its feedback stay in History. The corrected file becomes a private draft.'}</p>
     <input type="file" aria-label="Corrected source file" onChange={event => setFile(event.target.files?.[0] ?? null)} disabled={busy || otherAttempt || conflict || Boolean(current)} />
-    <button type="button" disabled={!ready || busy || otherAttempt || conflict || Boolean(current) || Boolean(error && !attempt && !base)} onClick={() => void run()}>{busy ? 'Checking correction…' : attempt ? 'Continue correction' : 'Create correction draft'}</button>
+    <button type="button" disabled={!ready || busy || otherAttempt || conflict || Boolean(current) || Boolean(error && !attempt && !base)} onClick={beginRun}>{busy ? 'Checking correction…' : attempt ? 'Continue correction' : 'Create correction draft'}</button>
     {conflict ? <button type="button" disabled={busy} onClick={() => void returnToCurrent()}>Return to latest revision</button> : null}
-    {attempt && !otherAttempt && !conflict ? <button type="button" disabled={busy} onClick={() => void discard()}>Discard unfinished upload</button> : null}
+    {attempt && !otherAttempt && !conflict ? <button type="button" disabled={busy && !activeRun.current} onClick={() => void discard()}>Cancel correction</button> : null}
     {error ? <p role="alert">{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
   </section>;

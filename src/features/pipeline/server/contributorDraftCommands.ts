@@ -30,7 +30,7 @@ export async function readContributorMediaCorrectionAttempt(actorUserId: string,
   const value = await runPipelineUploadCommand('cardforge_read_media_correction_upload', {
     p_actor: viewer.userId, p_parent_id: parsed.data.parentSubmissionId, p_attempt_id: parsed.data.attemptId,
   });
-  const receipt = z.object({ state: z.enum(['absent','pending','uploaded','owned','cleanup_pending','discarded']), submissionId: z.uuid().nullable() }).strict().safeParse(value);
+  const receipt = z.object({ state: z.enum(['absent','pending','uploaded','owned','cancelled','discarded']), submissionId: z.uuid().nullable() }).strict().safeParse(value);
   if (!receipt.success || (receipt.data.state === 'owned' ? receipt.data.submissionId !== parsed.data.attemptId : receipt.data.submissionId !== null)) {
     throw new PipelineStoreError('The exact correction receipt could not be confirmed.', 503);
   }
@@ -95,29 +95,22 @@ export async function fenceContributorMediaCorrectionAttempt(actorUserId: string
   const value = await runPipelineUploadCommand('cardforge_fence_unreserved_media_correction', { p_actor: viewer.userId,
     p_attempt_id: parsed.data.attemptId, p_parent_id: parent.id, p_reviewed_at: parsed.data.reviewedAt,
     p_parent_version: parsed.data.parentContentVersion, p_descriptor: uploadIdentity(descriptor), p_expected_sha256: parsed.data.fileSha256 });
-  const receipt = z.object({ state: z.enum(['pending','uploaded','owned','cleanup_pending','discarded']), submissionId: z.uuid().nullable() }).strict().safeParse(value);
+  const receipt = z.object({ state: z.enum(['pending','uploaded','owned','cancelled','discarded']), submissionId: z.uuid().nullable() }).strict().safeParse(value);
   if (!receipt.success || (receipt.data.state === 'owned' ? receipt.data.submissionId !== parsed.data.attemptId : receipt.data.submissionId !== null))
     throw new PipelineStoreError('The exact correction receipt could not be confirmed.', 503);
   return receipt.data;
 }
 
-/** Claim the existing upload cleanup before deleting; uncertain deletion is never replayed. */
+/** Cancel the author's attempt without claiming the private source has been removed. */
 export async function discardContributorMediaCorrectionUpload(actorUserId: string, input: unknown) {
   const parsed = z.object({ parentSubmissionId: z.uuid(), attemptId: z.uuid() }).strict().safeParse(input); if (!parsed.success) throw invalid();
   const viewer = await resolvePipelineAgentViewer(actorUserId); requireScope(viewer, 'assets.submit');
-  const claim = await runPipelineUploadCommand('cardforge_claim_media_correction_cleanup', {
+  const value = await runPipelineUploadCommand('cardforge_claim_media_correction_cleanup', {
     p_actor: viewer.userId, p_parent_id: parsed.data.parentSubmissionId, p_attempt_id: parsed.data.attemptId,
-  }) as { token?: unknown; storagePath?: unknown };
-  if (!isPipelineUploadToken(claim.token) || typeof claim.storagePath !== 'string'
-    || !new RegExp(`^pipeline-revision-v1/${parsed.data.attemptId}/source\\.(png|jpg|webp|cfsvg|woff2?|ttf|otf|cardforge)$`, 'u').test(claim.storagePath)) {
-    throw new PipelineStoreError('The exact cleanup claim could not be confirmed. No deletion was attempted.', 503);
-  }
-  const db = getSupabaseServerClient(); if (!db) throw new PipelineStoreError('Cleanup is unconfirmed. Retain the exact attempt.', 503);
-  const removed = await db.storage.from(PIPELINE_CORRECTION_STORAGE_BUCKET).remove([claim.storagePath]).catch(() => ({ error: true }));
-  if (removed.error) throw new PipelineStoreError('Cleanup is unconfirmed. Retain the exact attempt and do not repeat deletion.', 503);
-  const done = await runPipelineUploadCommand('cardforge_finalize_media_correction_cleanup', { p_attempt_id: parsed.data.attemptId, p_token: claim.token });
-  if (done !== true) throw new PipelineStoreError('Cleanup is unconfirmed. Retain the exact attempt.', 503);
-  return { discarded: true };
+  });
+  const receipt = z.object({ cancelled: z.literal(true), cleanupPending: z.boolean() }).strict().safeParse(value);
+  if (!receipt.success) throw new PipelineStoreError('The cancellation could not be confirmed. Keep this saved attempt.', 503);
+  return receipt.data;
 }
 
 /** Reserve one exact private correction source using the existing upload authority.

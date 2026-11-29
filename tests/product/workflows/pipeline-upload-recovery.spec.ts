@@ -276,3 +276,59 @@ test('a saved correction stays private when its base changes before resubmission
   await expect(page.getByRole('button', { name: 'Submit correction for review' })).toBeDisabled();
   expect(uploads).toBe(1);
 });
+
+for (const loseReply of [false, true]) test(`cancel a correction without claiming Storage cleanup, lost reply ${loseReply}`, async ({ page }) => {
+  const parent = '33333333-3333-4333-8333-333333333333';
+  let attemptId = ''; let cancelled = false; let cancelCalls = 0; let uploads = 0;
+  await page.route('**/*', async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname === '/__upload-recovery') return route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' });
+    if (url.pathname === '/__private-correction-upload') { uploads++; return route.abort('failed'); }
+    if (url.pathname === `/api/pipeline/${parent}/correction`) {
+      const body = request.postDataJSON();
+      if (body.action === 'read' || body.action === 'fence') return route.fulfill({ json: { receipt: { state: cancelled ? 'cancelled' : attemptId ? 'pending' : 'absent', submissionId: null } } });
+      if (body.action === 'prepare') { attemptId = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
+      if (body.action === 'discard') { cancelCalls++; cancelled = true; return loseReply ? route.abort('failed') : route.fulfill({ json: { cancelled: true, cleanupPending: true } }); }
+    }
+    return route.abort();
+  });
+  await page.goto('http://localhost:9002/__upload-recovery?correction=1');
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.getByLabel('Corrected source file').setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel correction' }).click();
+  if (loseReply) {
+    await expect(page.getByRole('alert')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue correction' }).click();
+  }
+  await expect(page.getByText('Correction cancelled.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create correction draft' })).toBeVisible();
+  expect(cancelCalls).toBe(1); expect(uploads).toBe(1);
+});
+
+test('can cancel while the correction upload is in progress', async ({ page }) => {
+  const parent = '33333333-3333-4333-8333-333333333333';
+  let attemptId = ''; let cancelCalls = 0; let uploadStarted = false;
+  await page.route('**/*', async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname === '/__upload-recovery') return route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' });
+    if (url.pathname === '/__private-correction-upload') { uploadStarted = true; await new Promise(resolve => setTimeout(resolve, 3000)); return route.abort().catch(() => undefined); }
+    if (url.pathname === `/api/pipeline/${parent}/correction`) {
+      const body = request.postDataJSON();
+      if (body.action === 'read' || body.action === 'fence') return route.fulfill({ json: { receipt: { state: attemptId ? 'pending' : 'absent', submissionId: null } } });
+      if (body.action === 'prepare') { attemptId = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
+      if (body.action === 'discard') { cancelCalls++; return route.fulfill({ json: { cancelled: true, cleanupPending: true } }); }
+    }
+    return route.abort();
+  });
+  await page.goto('http://localhost:9002/__upload-recovery?correction=1');
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.getByLabel('Corrected source file').setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await expect.poll(() => uploadStarted).toBe(true);
+  await expect(page.getByRole('button', { name: 'Cancel correction' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Cancel correction' }).click();
+  await expect(page.getByText('Correction cancelled.')).toBeVisible({ timeout: 2000 });
+  expect(cancelCalls).toBe(1);
+});
