@@ -189,6 +189,7 @@ const fieldContractSchema = {
     elementId: { type: 'string', maxLength: 255 },
     label: { type: 'string', maxLength: 255 },
     type: { type: 'string', enum: ['text', 'structuredRows', 'image'] },
+    fixed: { type: 'boolean' },
     required: { type: 'boolean' },
     multiline: { type: 'boolean' },
     defaultValue: { type: 'string', maxLength: 20000 },

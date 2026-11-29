@@ -10,7 +10,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { CardAssetOption } from '@/features/pipeline/client/assets';
 import type { PersonalLibraryItem, PersonalLibraryRole } from '@/features/personal-library/client';
-import type { FreeformCardElement } from '@/domain/templates';
+import type { FreeformCardElement, TemplateFieldContract } from '@/domain/templates';
+import { deriveImageFieldKey, getBoundImageFieldKey, isRenderableImageSource } from '@/domain/rendering';
 import { TemplateAssetLibraryPicker } from './TemplateAssetLibraryPicker';
 
 interface ImageInspectorPanelProps {
@@ -19,6 +20,9 @@ interface ImageInspectorPanelProps {
   managedAdoption?: ComponentProps<typeof TemplateAssetLibraryPicker>['managedAdoption'];
   imageAssets: CardAssetOption[];
   personalItems: readonly PersonalLibraryItem[];
+  fieldContracts?: TemplateFieldContract[];
+  onUpdateFieldContract: (key: string, updates: Partial<TemplateFieldContract>) => void;
+  onReconcileImageBinding: () => void;
   onUpdateElement: (updates: Partial<FreeformCardElement>, trackHistory?: boolean) => void;
   onHandleFileUpload: (event: ChangeEvent<HTMLInputElement>, apply: (dataUri: string) => void) => void;
   onAddFromProvider: (role: PersonalLibraryRole) => Promise<void>;
@@ -31,12 +35,21 @@ export function ImageInspectorPanel({
   canUseAsFixedPicture = false,
   imageAssets,
   personalItems,
+  fieldContracts,
+  onUpdateFieldContract,
+  onReconcileImageBinding,
   onUpdateElement,
   onHandleFileUpload,
   onAddFromProvider,
   onMaterializePersonal,
 }: ImageInspectorPanelProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const scoped = fieldContracts?.find((field) => field.type === 'image' && field.elementId === element.id);
+  const fieldKey = scoped?.key ?? getBoundImageFieldKey(element) ?? deriveImageFieldKey(element);
+  const inherited = fieldContracts?.find((field) => field.type === 'image' && !field.elementId && field.key === fieldKey);
+  const source = element.imageSource || element.content || '';
+  const fixedSourceAvailable = isRenderableImageSource(source) || isRenderableImageSource(scoped?.defaultValue ?? inherited?.defaultValue);
+  const mode = scoped ? scoped.fixed ? 'fixed' : scoped.required ? 'required' : 'optional' : 'legacy';
   const applyAsset = (asset: CardAssetOption) => onUpdateElement({
     imageSource: asset.url,
     content: asset.url,
@@ -45,6 +58,21 @@ export function ImageInspectorPanel({
 
   return (
     <>
+      <div className="space-y-2 rounded-[6px] border border-[var(--cf-editor-border)] bg-[#0b0f15] p-2">
+        <Label htmlFor="image-field-mode">Card image use</Label>
+        <select id="image-field-mode" value={mode} className="w-full rounded-md border border-[var(--cf-editor-border)] bg-[#090d13] p-2 text-sm text-[var(--cf-text)]" onChange={(event) => {
+          const next = event.target.value;
+          if (next === 'legacy') return;
+          onUpdateFieldContract(fieldKey, { ...inherited, elementId: element.id, type: 'image', fixed: next === 'fixed', required: next === 'required' });
+        }}>
+          <option value="legacy" disabled>Existing behavior</option>
+          <option value="fixed" disabled={!fixedSourceAvailable}>Fixed</option>
+          <option value="required">Editable Required</option>
+          <option value="optional">Editable Optional</option>
+        </select>
+        {!fixedSourceAvailable && <p className="text-xs text-[var(--cf-text-muted)]">Choose a picture source before making this image fixed.</p>}
+        <p className="text-xs text-[var(--cf-text-muted)]">Layer lock controls the layout. This choice controls card content.</p>
+      </div>
       <div className="space-y-2 rounded-[6px] border border-[var(--cf-editor-border)] bg-[#0b0f15] p-2">
         <Label className="block text-[10px] uppercase tracking-[0.14em] text-[#8f95a3]">Picture source</Label>
         <div>
@@ -55,6 +83,7 @@ export function ImageInspectorPanel({
               className="h-8 rounded-[4px] border-[#2d3340] bg-[#0d1117] text-xs text-[#d8d1c4]"
               value={element.imageSource || element.content || ''}
               onChange={(event) => onUpdateElement({ imageSource: event.target.value, content: event.target.value })}
+              onBlur={onReconcileImageBinding}
             />
             <Button type="button" variant="outline" size="icon" onClick={() => imageInputRef.current?.click()} aria-label="Upload picture source">
               <ImageIcon className="h-4 w-4" />

@@ -2,6 +2,19 @@ import type { CardData } from '@/domain/cards';
 import type { FreeformCardElement } from '@/domain/templates';
 import { getImageFieldKeyForElement, replacePlaceholdersLocal } from './textBindings';
 
+/** Transient rendering metadata, never written into the authored Template. */
+const FIXED_IMAGE = Symbol('cardforge-fixed-image');
+export const markFixedImage = (element: FreeformCardElement): FreeformCardElement => ({ ...element, [FIXED_IMAGE]: true } as FreeformCardElement & { [FIXED_IMAGE]: boolean });
+export const isFixedImage = (element: FreeformCardElement): boolean => Boolean((element as FreeformCardElement & { [FIXED_IMAGE]?: boolean })[FIXED_IMAGE]);
+
+export const imageClearKey = (fieldKey: string): string => `__cardforgeImageField.${fieldKey}.cleared`;
+export const setImageFieldValue = (data: CardData, fieldKey: string, value: string): CardData => {
+  const next = { ...data, [fieldKey]: value };
+  if (value.trim() === '') next[imageClearKey(fieldKey)] = 'true';
+  else delete next[imageClearKey(fieldKey)];
+  return next;
+};
+
 export const isRenderableImageSource = (value?: string): value is string =>
   !!value && (
     value.startsWith('http')
@@ -17,7 +30,12 @@ export const resolveFreeformImageUrl = (
   _fallbackText = 'Artwork'
 ): string => {
   if (element.imageSource === '__cardforge_deleted_media_blank__') return '';
+  if (isFixedImage(element)) {
+    const source = replacePlaceholdersLocal(element.imageSource || element.content, {}, false);
+    return isRenderableImageSource(source) ? source : '';
+  }
   const imageFieldKey = getImageFieldKeyForElement(element);
+  if (data[imageClearKey(imageFieldKey)] === 'true') return '';
   const keyedFieldValue = data[imageFieldKey];
   if (typeof keyedFieldValue === 'string' && isRenderableImageSource(keyedFieldValue)) {
     return keyedFieldValue;

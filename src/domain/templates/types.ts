@@ -218,6 +218,8 @@ export interface TemplateFieldContract {
   elementId?: string;
   label?: string;
   type?: TemplateFieldContractType;
+  /** Explicitly keeps this element's authored content fixed on all cards. */
+  fixed?: boolean;
   required?: boolean;
   multiline?: boolean;
   defaultValue?: string;

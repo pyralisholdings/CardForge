@@ -161,6 +161,7 @@ const templateFieldContractSchema = z.object({
   elementId: boundedString(255).optional(),
   label: boundedString(255).optional(),
   type: z.enum(['text', 'structuredRows', 'image']).optional(),
+  fixed: z.boolean().optional(),
   required: z.boolean().optional(),
   multiline: z.boolean().optional(),
   defaultValue: boundedString(20_000).optional(),

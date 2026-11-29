@@ -23,6 +23,14 @@ const requiredField: TemplateFieldDefinition = {
 };
 
 describe('card data defaults', () => {
+  it('requires a missing image unless the Template actually renders a fallback', () => {
+    const template: TCGCardTemplate = { id: 'required-image', name: 'Required image', aspectRatio: '63:88', fieldContracts: [{ key: 'Artwork', elementId: 'art', type: 'image', required: true }], freeformCanvas: { width: 630, height: 880, elements: [{ id: 'art', name: 'Art', type: 'image', x: 0, y: 0, width: 100, height: 100, zIndex: 0, imageSource: '{{Artwork}}' }] } };
+    const fields = extractTemplateFieldDefinitions(template);
+    expect(getMissingRequiredFieldLabels(fields, {}, template)).toEqual(['Artwork']);
+    const withFallback = { ...template, freeformCanvas: { ...template.freeformCanvas!, elements: [{ ...template.freeformCanvas!.elements[0], imageSource: 'https://example.test/fallback.png' }] } };
+    expect(getMissingRequiredFieldLabels(fields, {}, withFallback)).toEqual([]);
+    expect(getMissingRequiredFieldLabels(fields, { Artwork: '' }, withFallback)).toEqual(['Artwork']);
+  });
   it('keeps an example as guidance rather than a card default through Template normalization', () => {
     const template: TCGCardTemplate = {
       id: 'example-only', name: 'Example only', aspectRatio: '63:88',

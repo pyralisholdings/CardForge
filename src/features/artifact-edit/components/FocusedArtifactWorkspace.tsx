@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { CardData, CardFace } from '@/domain/cards';
-import { getCardFaceCanvas, getCardFaceTemplate, hasCardBacking, type DisplayCard } from '@/domain/rendering';
+import { getCardFaceCanvas, getCardFaceTemplate, hasCardBacking, setImageFieldValue, type DisplayCard } from '@/domain/rendering';
 import { ArtifactSlot, useArtifactFace, useArtifactViewport } from '@/features/card-rendering/client';
 import { buildArtifactFieldTargetMap, completeCardDataWithTemplateDefaults, GeneratorFieldGroups, getMissingRequiredFieldLabels, initializeCardDataFromTemplate, type ArtifactFieldTarget } from '@/features/card-generator/client';
 import { optimizeLocalAssetFile, validateLocalAssetFile } from '@/features/project/client/persistence-storage';
@@ -281,7 +281,7 @@ export function FocusedArtifactWorkspace({
         reader.onerror = () => reject(new Error('Failed to read image file.'));
         reader.readAsDataURL(storedFile);
       });
-      if (session === editSessionRef.current) setData((current) => ({ ...current, [fieldKey]: dataUri }));
+      if (session === editSessionRef.current) setData((current) => setImageFieldValue(current, fieldKey, dataUri));
     } catch (error) {
       if (session === editSessionRef.current) toast({ title: 'Image not added', description: error instanceof Error ? error.message : 'Unable to validate the image.', variant: 'destructive' });
     }
@@ -289,9 +289,9 @@ export function FocusedArtifactWorkspace({
 
   const save = (): DisplayCard | null => {
     const missingFields = [
-      ...getMissingRequiredFieldLabels(initialFront[0].filter((field) => !(field.isImage && frontData[field.key] === undefined)), frontData).map((label) => `Front: ${label}`),
+      ...getMissingRequiredFieldLabels(initialFront[0], frontData, card.template).map((label) => `Front: ${label}`),
       ...(card.backingTemplate
-        ? getMissingRequiredFieldLabels(initialBack[0].filter((field) => !(field.isImage && backData[field.key] === undefined)), backData).map((label) => `Back: ${label}`)
+        ? getMissingRequiredFieldLabels(initialBack[0], backData, card.backingTemplate).map((label) => `Back: ${label}`)
         : []),
     ];
     if (missingFields.length) {
@@ -410,7 +410,7 @@ export function FocusedArtifactWorkspace({
         {showAllFields || selectedTarget?.kind === 'artifact-field' ? <GeneratorFieldGroups
           fields={inspectorFields}
           data={data}
-          onFieldChange={(fieldKey, value) => setData((current) => ({ ...current, [fieldKey]: value }))}
+          onFieldChange={(fieldKey, value) => setData((current) => fieldMap.fields.some(field => field.key === fieldKey && field.isImage) ? setImageFieldValue(current, fieldKey, value) : ({ ...current, [fieldKey]: value }))}
           highlightColor={richTextHighlightColor}
           onHighlightColorChange={setRichTextHighlightColor}
           fileInputRefs={fileInputRefs}

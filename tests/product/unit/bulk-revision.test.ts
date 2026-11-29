@@ -14,6 +14,20 @@ const card = (uniqueId: string, data: Record<string, string>): DisplayCard => ({
 });
 
 describe('bulk revision planning', () => {
+  it('reports clearing a legacy empty image whose Template fallback was visible', () => {
+    const imageTemplate: TCGCardTemplate = {
+      id: 'image-template', name: 'Image', aspectRatio: '63:88',
+      fieldContracts: [{ key: 'artwork', type: 'image', elementId: 'image' }],
+      freeformCanvas: { width: 100, height: 100, elements: [
+        { id: 'image', name: 'Image', type: 'image', x: 0, y: 0, width: 100, height: 100, zIndex: 1, imageSource: 'https://example.test/fallback.png' },
+      ] },
+    };
+    const existing = { ...card('one', { artwork: '' }), template: imageTemplate };
+    const incoming = { ...card('one', { artwork: '', '__cardforgeImageField.artwork.cleared': 'true' }), template: imageTemplate };
+    const plan = buildBulkRevisionPlan({ existing: [existing], incoming: [incoming], match: { kind: 'unique-id' } });
+    expect(plan.changedFields).toEqual(['artwork']);
+    expect(plan.revisions[0].data['__cardforgeImageField.artwork.cleared']).toBe('true');
+  });
   it('revises matched cards in place while preserving IDs, unspecified fields, and final count', () => {
     const plan = buildBulkRevisionPlan({
       existing: [card('ace-spades', { rank: 'Ace', suit: 'Spades', note: 'keep' }), card('king-hearts', { rank: 'King', suit: 'Hearts' })],

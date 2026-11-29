@@ -9,6 +9,7 @@ import {
   isRecognizedImageFieldOverrideColumn,
   parseFieldStyleColumnHeader,
   parseImageFieldOverrideColumnHeader,
+  setImageFieldValue,
 } from '@/domain/rendering';
 import type { TCGCardTemplate, TemplateFieldDefinition } from '@/domain/templates';
 import { validateCardDataAgainstFieldContracts } from '@/domain/templates';
@@ -134,14 +135,22 @@ export const createBulkDisplayCards = ({
 
   for (let i = 1; i < rows.length; i += 1) {
     const values = rows[i];
-    const cardData: CardData = {};
-    const backingData: CardData = {};
+    let cardData: CardData = {};
+    let backingData: CardData = {};
 
     const assignMappedValue = (mappedKey: string, value: string | number) => {
+      const field = bulkFieldDefinitions.find((item) => item.key === mappedKey);
       if (isBackingBulkFieldKey(mappedKey)) {
-        backingData[getBackingTemplateFieldKey(mappedKey)] = value;
+        const key = getBackingTemplateFieldKey(mappedKey);
+        if (field?.isImage) {
+          backingData = setImageFieldValue(backingData, key, String(value));
+        }
+        else backingData[key] = value;
       } else {
-        cardData[mappedKey] = value;
+        if (field?.isImage) {
+          cardData = setImageFieldValue(cardData, mappedKey, String(value));
+        }
+        else cardData[mappedKey] = value;
       }
     };
 

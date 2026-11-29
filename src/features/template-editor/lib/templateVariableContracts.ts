@@ -1,4 +1,4 @@
-import { renamePlaceholderKeyInText } from '@/domain/rendering';
+import { getBoundImageFieldKey, renamePlaceholderKeyInText } from '@/domain/rendering';
 import { reconstructFreeformCanvas } from '@/domain/templates';
 import { toTitleCase } from '@/shared/text';
 import type { FreeformCanvas, FreeformCardElement, TCGCardTemplate } from '@/domain/templates';
@@ -48,6 +48,18 @@ export const upsertTemplateFieldContract = (
     ...template,
     fieldContracts: contracts,
   };
+};
+
+/** Keep an element's authored image field attached when its field source changes. */
+export const reconcileScopedImageFieldBinding = (template: TCGCardTemplate, elementId: string): TCGCardTemplate => {
+  const element = template.freeformCanvas?.elements.find((item) => item.id === elementId);
+  if (!element || element.type !== 'image') return template;
+  const nextKey = getBoundImageFieldKey(element);
+  if (!nextKey) return template;
+  const contracts = template.fieldContracts || [];
+  const scoped = contracts.find((field) => field.type === 'image' && field.elementId === elementId);
+  if (!scoped || scoped.key === nextKey) return template;
+  return { ...template, fieldContracts: contracts.map((field) => field === scoped ? { ...field, key: nextKey } : field) };
 };
 
 export interface RenameScopedTextElementVariableInput {

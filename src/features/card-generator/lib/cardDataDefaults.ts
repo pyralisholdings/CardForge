@@ -2,7 +2,7 @@ import type { CardData } from '@/domain/cards';
 import type { TCGCardTemplate } from '@/domain/templates';
 import { toTitleCase } from '@/shared/text';
 import { extractTemplateFieldDefinitions, type TemplateFieldDefinition } from '@/domain/templates';
-import { buildStructuredRowsDataKey, parseStructuredRowsValue, stringifyStructuredRowsValue } from '@/domain/rendering';
+import { buildStructuredRowsDataKey, getCardFaceCanvas, getGeneratorImageFieldKeyForElement, parseStructuredRowsValue, resolveFreeformImageUrl, stringifyStructuredRowsValue } from '@/domain/rendering';
 
 const imagePlaceholderForField = (fieldKey: string): string =>
   `https://placehold.co/600x400.png?text=${encodeURIComponent(toTitleCase(fieldKey))}`;
@@ -92,10 +92,16 @@ export const completeCardDataWithTemplateDefaults = (
 export const getMissingRequiredFieldLabels = (
   fields: TemplateFieldDefinition[],
   data: CardData,
+  template?: TCGCardTemplate | null,
 ): string[] => fields
   .filter((field) => field.required)
   .filter((field) => {
     if (field.contentModel !== 'structuredRows' || !field.sourceElementId) {
+      if (field.isImage && data[field.key] === undefined && template) {
+        const canvas = getCardFaceCanvas({ uniqueId: 'required-field-validation', template, data }, 'front');
+        const source = canvas?.elements.find((element) => element.type === 'image' && getGeneratorImageFieldKeyForElement(template, element) === field.key);
+        if (source && resolveFreeformImageUrl(source, data)) return false;
+      }
       return String(data[field.key] ?? '').trim().length === 0;
     }
     const rows = parseStructuredRowsValue(data[buildStructuredRowsDataKey(field.sourceElementId)]);

@@ -1,21 +1,10 @@
 import type { CardData } from '@/domain/cards';
-import { getCardFaceCanvas, getImageFieldKeyForElement, replacePlaceholdersLocal } from '@/domain/rendering';
-import type { FreeformAppearance, FreeformCardElement, TCGCardTemplate } from '@/domain/templates';
+import { getCardFaceCanvas, replacePlaceholdersLocal, resolveFreeformImageUrl } from '@/domain/rendering';
+import type { FreeformAppearance, TCGCardTemplate } from '@/domain/templates';
 import { createPersonalTemplateFork } from '@/domain/templates/templateIdentity';
 import type { ProjectDocumentV1 } from './projectDocument';
 
 export const COMPLETED_DELETION_BLANK_MEDIA = '__cardforge_deleted_media_blank__';
-
-const renderable = (value: unknown): value is string => typeof value === 'string'
-  && /^(?:http|data:|blob:|cardforge-browser-asset:\/\/|\/)/u.test(value);
-
-// Match the renderer's image binding precedence, including its fixed-source fallback.
-const imageSource = (element: FreeformCardElement, data: CardData): string => {
-  const value = data[getImageFieldKeyForElement(element)];
-  if (renderable(value)) return value;
-  const source = replacePlaceholdersLocal(element.imageSource || element.content, data, false);
-  return renderable(source) ? source : renderable(data[source]) ? data[source] as string : '';
-};
 
 /** Only authored media slots are inspected; text that happens to contain a URL is not artwork. */
 export function cleanCompletedDeletionReferences(
@@ -61,7 +50,7 @@ export function cleanCompletedDeletionReferences(
       // embedded source in shared history, but blank this card's presentation.
       if (element.type === 'image'
         && element.imageSource !== COMPLETED_DELETION_BLANK_MEDIA
-        && deletedUrls.has(imageSource(rendered, data))) {
+        && deletedUrls.has(resolveFreeformImageUrl(rendered, data))) {
         element.imageSource = COMPLETED_DELETION_BLANK_MEDIA;
         if (element.content && deletedUrls.has(element.content)) element.content = '';
       } else if (element.type === 'image') {

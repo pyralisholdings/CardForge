@@ -1,4 +1,5 @@
-import type { DisplayCard } from '@/domain/rendering';
+import { imageClearKey, type DisplayCard } from '@/domain/rendering';
+import { extractTemplateFieldDefinitions } from '@/domain/templates';
 import { BACKING_BULK_FIELD_PREFIX } from '@/features/card-generator/lib/bulkContracts';
 
 export type BulkRevisionMatch = { kind: 'unique-id' } | { kind: 'field'; key: string; label: string };
@@ -14,6 +15,7 @@ export interface BulkRevisionPlan {
 }
 
 const normalizedMatchValue = (value: unknown) => String(value ?? '').trim().toLocaleLowerCase();
+const isImageClearMarker = (key: string) => key.startsWith('__cardforgeImageField.') && key.endsWith('.cleared');
 
 const readMatchValue = (card: DisplayCard, match: BulkRevisionMatch) => (
   match.kind === 'unique-id' ? card.uniqueId : card.data[match.key]
@@ -56,24 +58,48 @@ export const buildBulkRevisionPlan = ({
     const current = matches[0];
     consumed.add(current.uniqueId);
     Object.keys(current.data).forEach((key) => {
-      if (!(key in candidate.data)) preservedFields.add(key);
+      if (!isImageClearMarker(key) && !(key in candidate.data)) preservedFields.add(key);
     });
     Object.keys(candidate.data).forEach((key) => {
-      if (candidate.data[key] !== current.data[key]) changedFields.add(key);
+      if (!isImageClearMarker(key) && candidate.data[key] !== current.data[key]) changedFields.add(key);
     });
     Object.keys(current.backingData ?? {}).forEach((key) => {
-      if (!Object.hasOwn(candidate.backingData ?? {}, key)) preservedFields.add(`${BACKING_BULK_FIELD_PREFIX}${key}`);
+      if (!isImageClearMarker(key) && !Object.hasOwn(candidate.backingData ?? {}, key)) preservedFields.add(`${BACKING_BULK_FIELD_PREFIX}${key}`);
     });
     Object.keys(candidate.backingData ?? {}).forEach((key) => {
-      if (candidate.backingData?.[key] !== current.backingData?.[key]) changedFields.add(`${BACKING_BULK_FIELD_PREFIX}${key}`);
+      if (!isImageClearMarker(key) && candidate.backingData?.[key] !== current.backingData?.[key]) changedFields.add(`${BACKING_BULK_FIELD_PREFIX}${key}`);
     });
+    // A deliberate clear is a visible change even when the old legacy value
+    // was already an empty string and rendered its Template fallback.
+    const reportImageClearChanges = (before: DisplayCard['data'], changes: DisplayCard['data'], template: DisplayCard['template'], prefix = '') => {
+      for (const field of extractTemplateFieldDefinitions(template)) {
+        if (!field.isImage || !Object.hasOwn(changes, field.key)) continue;
+        if ((before[imageClearKey(field.key)] === 'true') !== (changes[imageClearKey(field.key)] === 'true')) changedFields.add(`${prefix}${field.key}`);
+      }
+    };
+    reportImageClearChanges(current.data, candidate.data, current.template);
+    if (current.backingTemplate && candidate.backingData) {
+      reportImageClearChanges(current.backingData ?? {}, candidate.backingData, current.backingTemplate, BACKING_BULK_FIELD_PREFIX);
+    }
     // Updating values from data never changes design authority. Template
     // retargeting is an explicit Design/Save operation, not a side effect of
     // whichever Template happened to parse the incoming rows.
+    const clearReplacedMarkers = (data: DisplayCard['data'], changes: DisplayCard['data'], template: DisplayCard['template']) => {
+      const result = { ...data, ...changes };
+      for (const field of extractTemplateFieldDefinitions(template)) {
+        if (!field.isImage || !Object.hasOwn(changes, field.key) || !String(changes[field.key] ?? '').trim()) continue;
+        if (result[imageClearKey(field.key)] === 'true') delete result[imageClearKey(field.key)];
+      }
+      return result;
+    };
     revisions.push({
       ...current,
-      data: { ...current.data, ...candidate.data },
-      backingData: candidate.backingData ? { ...current.backingData, ...candidate.backingData } : current.backingData,
+      data: clearReplacedMarkers(current.data, candidate.data, current.template),
+      backingData: candidate.backingData
+        ? current.backingTemplate
+          ? clearReplacedMarkers(current.backingData ?? {}, candidate.backingData, current.backingTemplate)
+          : { ...current.backingData, ...candidate.backingData }
+        : current.backingData,
       updatedAt: new Date().toISOString(),
     });
   });
@@ -107,7 +133,7 @@ export const buildBulkResourceRevisionPlan = ({
     seen.add(targetId);
     return {
       ...current,
-      data: { ...current.data, [fieldKey]: value },
+      data: { ...current.data, [fieldKey]: value, ...(current.data[imageClearKey(fieldKey)] === 'true' ? { [imageClearKey(fieldKey)]: 'false' } : {}) },
       updatedAt: new Date().toISOString(),
     };
   });
