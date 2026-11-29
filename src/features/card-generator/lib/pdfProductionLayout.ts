@@ -27,35 +27,6 @@ export interface PdfCardPlacement {
   cellHeight: number;
 }
 
-// Screen copies preserve card order and trim geometry; they do not impose sheets or create bleed.
-export interface ScreenPdfPage {
-  card: DisplayCard;
-  face: CardFace;
-  widthMm: number;
-  heightMm: number;
-}
-
-/** Pack complete page groups without splitting a duplex sheet or card face pair. */
-export function packPdfPageGroups<T>(groups: readonly (readonly T[])[], maxPages: number): T[][] {
-  if (!Number.isInteger(maxPages) || maxPages < 1) throw new Error('The PDF page limit must be positive.');
-  const parts: T[][] = [];
-  let part: T[] = [];
-  for (const group of groups) {
-    if (!group.length) continue;
-    if (group.length > maxPages) throw new Error('A complete PDF page group exceeds the page limit.');
-    if (part.length && part.length + group.length > maxPages) { parts.push(part); part = []; }
-    part.push(...group);
-  }
-  if (part.length) parts.push(part);
-  return parts;
-}
-
-export const createScreenPdfPages = (cards: DisplayCard[]): ScreenPdfPage[] => cards.flatMap((card) => {
-  const { widthMm, heightMm } = getCardPhysicalSizeMm(card);
-  const front: ScreenPdfPage = { card, face: 'front', widthMm, heightMm };
-  return hasCardBacking(card) ? [front, { ...front, face: 'back' }] : [front];
-});
-
 export interface PdfLineSegment {
   x1: number;
   y1: number;

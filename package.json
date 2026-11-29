@@ -74,7 +74,6 @@
     "clsx": "^2.1.1",
     "fontkit": "2.0.4",
     "html-to-image": "^1.11.13",
-    "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "lucide-react": "^0.577.0",
     "mcp-handler": "^2.4.0",
@@ -106,6 +105,7 @@
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "axe-core": "^4.14.0",
+    "esbuild": "0.28.2",
     "eslint": "^9.39.4",
     "eslint-config-next": "16.4.6",
     "eslint-plugin-jsx-a11y": "^6.10.2",
@@ -116,8 +116,7 @@
     "postcss": "^8.5.31",
     "tailwindcss": "^3.4.1",
     "typescript": "^5",
-    "vitest": "^4.1.11",
-    "esbuild": "0.28.2"
+    "vitest": "^4.1.11"
   },
   "overrides": {
     "fast-uri": "3.1.9",

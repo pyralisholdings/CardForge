@@ -5,7 +5,6 @@ import {
 } from '@/domain/rendering';
 import type { DisplayCard } from '@/domain/rendering';
 import type { SourceImageDetail } from './sourceImageDetail';
-import { PRESS_COLOR_REFERENCE } from './pressColorProfile';
 
 import {
   getExportProfile,
@@ -41,10 +40,8 @@ export interface PrintProductionPreflightReport {
   pressReady: boolean;
   colorManagement: {
     sourceColorSpace: 'rgb';
-    outputIntent: null | { id: typeof PRESS_COLOR_REFERENCE.id; label: string; sha256: string };
-    pressStandard: null | 'PDF/X-4';
-    independentValidation?: 'pending';
-    professionalAcceptance?: 'pending';
+    outputIntent: null;
+    pressStandard: null;
   };
   issueSummary: {
     blockers: number;
@@ -119,7 +116,6 @@ export const createPrintProductionPreflight = (
   cards: DisplayCard[],
   requestedDpi: number,
   sourceImageDetails?: SourceImageDetail[],
-  colorProfile?: typeof PRESS_COLOR_REFERENCE.id,
 ): PrintProductionPreflightReport => {
   const profile = getExportProfile('physical', requestedDpi);
   const effectivePixelsPerInch = profile.dpi * profile.canvasPixelRatio;
@@ -219,18 +215,11 @@ export const createPrintProductionPreflight = (
     message: 'Bleed extends the resolved authored background at its nearest edge pixels, not finished-card ornaments or text. Inspect every edge: extension does not prove seamless artwork continuation or safe physical cutting.',
   });
 
-  if (colorProfile) issues.push({
-    code: 'standards.independent_validation_pending', severity: 'standards-gap', scope: 'package',
-    message: 'The color-managed candidate declares PDF/X-4 but has not passed independent PDF/X prepress validation.',
-  }, {
-    code: 'standards.professional_acceptance_pending', severity: 'standards-gap', scope: 'package',
-    message: 'The FOGRA39L coated-offset reference is not printer or stock calibration; representative professional workflow acceptance is pending.',
-  });
-  else issues.push({
+  issues.push({
     code: 'standards.output_intent_missing',
     severity: 'standards-gap',
     scope: 'package',
-    message: 'Production PNG and sheet PDF output is RGB raster without an ICC output intent or PDF/X declaration; the separate color-managed candidate still requires independent prepress validation.',
+    message: 'These PNG files do not specify a printer output intent or certify PDF/X conformance.',
   });
 
   const uniqueIssues = deduplicateIssues(issues);
@@ -251,9 +240,8 @@ export const createPrintProductionPreflight = (
     pressReady,
     colorManagement: {
       sourceColorSpace: 'rgb',
-      outputIntent: colorProfile ? { id: PRESS_COLOR_REFERENCE.id, label: PRESS_COLOR_REFERENCE.label, sha256: PRESS_COLOR_REFERENCE.output.sha256 } : null,
-      pressStandard: colorProfile ? 'PDF/X-4' : null,
-      ...(colorProfile ? { independentValidation: 'pending' as const, professionalAcceptance: 'pending' as const } : {}),
+      outputIntent: null,
+      pressStandard: null,
     },
     issueSummary: {
       blockers,
