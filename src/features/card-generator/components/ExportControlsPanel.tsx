@@ -176,6 +176,7 @@ export function ExportControlsPanel({
   const isPngSetExporting = isZipExporting && zipExportKind === 'png-set';
   const isPrintPngSetExporting = isZipExporting && zipExportKind === 'print-png-set';
   const isTabletopExporting = isZipExporting && zipExportKind === 'tabletop-simulator';
+  const printPngReview = outputActivity?.activity?.printPngArtworkReview;
   const exportsDisabled = isEntitlementPending || generatedDisplayCards.length === 0 || isZipExporting || (outputActivity?.activity?.phase === 'running' || outputActivity?.activity?.phase === 'checking' || outputActivity?.activity?.phase === 'removing');
 
   const exportProgress = isZipExporting && zipProgress ? (
@@ -454,6 +455,9 @@ export function ExportControlsPanel({
                 <p className="text-muted-foreground">
                   {printPreflight.issueSummary.blockers} blockers · {printPreflight.issueSummary.warnings} review warnings · {printPreflight.issueSummary.standardsGaps} press-standard gap{printPreflight.issueSummary.standardsGaps === 1 ? '' : 's'}.
                 </p>
+                <p className="text-muted-foreground">
+                  Before each export, source artwork detail is unmeasured. CardForge checks it while preparing Print PNGs; increasing export size cannot restore detail missing from the original image.
+                </p>
                 <p className="font-medium text-foreground">
                   Press ready: {printPreflight.pressReady ? 'Yes' : 'Not yet'}
                 </p>
@@ -468,6 +472,16 @@ export function ExportControlsPanel({
                   </p>
                 ))}
               </div>
+              {printPngReview ? <div className="space-y-1 rounded-md border bg-background p-3 text-xs" role="status">
+                  <p className="font-semibold">Artwork review for the last Print PNG export{printPngReview.setName ? ` · ${printPngReview.setName}` : ''}</p>
+                  <p className="text-muted-foreground">This describes that export and may not reflect the current Set or selection.</p>
+                  {printPngReview.warningCount ? <>
+                    <p>{printPngReview.warningCount} low-detail artwork warning{printPngReview.warningCount === 1 ? '' : 's'} in measured images.</p>
+                    <p className="text-muted-foreground">Card numbers refer to the order in that export.</p>
+                    {printPngReview.examples.map((example, index) => <p key={index}>{example.label ? `${example.label}: ` : 'Artwork: '}approximately {example.ppi} PPI at its placed size.</p>)}
+                    <p>Consider a higher-resolution original or placing the artwork smaller. See the preflight report in the ZIP for all findings.</p>
+                  </> : <p>No low-detail warnings were reported for measured raster images in that export. This is not a complete artwork-quality check; see the preflight report in the ZIP.</p>}
+                </div> : null}
               <p className="text-xs text-muted-foreground">
                 Bleed repeats the authored background edge pixels, not mirrored card borders or text. The trim design stays in place; digital rounded corners are not a physical cut specification. Inspect every edge and keep important content inside the safe area. The ZIP includes preflight and geometry reports.
               </p>
