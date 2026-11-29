@@ -1,4 +1,4 @@
-import { imageClearKey, type DisplayCard } from '@/domain/rendering';
+import { getCardFaceCanvas, getGeneratorImageFieldKeyForElement, imageClearKey, resolveFreeformImageUrl, type DisplayCard } from '@/domain/rendering';
 import { extractTemplateFieldDefinitions } from '@/domain/templates';
 import { BACKING_BULK_FIELD_PREFIX } from '@/features/card-generator/lib/bulkContracts';
 
@@ -141,8 +141,21 @@ export const buildBulkResourceRevisionPlan = ({
     matchedCount: revisions.length,
     unmatchedRows: [],
     ambiguousRows: [],
-    changedFields: revisions.some((card) => card.data[fieldKey] !== byId.get(card.uniqueId)?.data[fieldKey]) ? [fieldKey] : [],
-    preservedFields: [...new Set(revisions.flatMap((card) => Object.keys(card.data).filter((key) => key !== fieldKey)))].sort(),
+    changedFields: revisions.some((card) => {
+      const previous = byId.get(card.uniqueId);
+      if (!previous) return false;
+      if (card.data[fieldKey] !== previous.data[fieldKey]) return true;
+      if (previous.data[imageClearKey(fieldKey)] !== 'true' || card.data[imageClearKey(fieldKey)] === 'true') return false;
+      const resolve = (item: DisplayCard): string | undefined => {
+        const elements = getCardFaceCanvas(item, 'front')?.elements;
+        const image = elements?.find((element) => element.type === 'image' && getGeneratorImageFieldKeyForElement(item.template, element) === fieldKey);
+        return image ? resolveFreeformImageUrl(image, item.data) : undefined;
+      };
+      const before = resolve(previous);
+      const after = resolve(card);
+      return before === undefined || after === undefined || before !== after;
+    }) ? [fieldKey] : [],
+    preservedFields: [...new Set(revisions.flatMap((card) => Object.keys(card.data).filter((key) => key !== fieldKey && !isImageClearMarker(key))))].sort(),
     finalArtifactCount: existing.length,
     revisions,
   };

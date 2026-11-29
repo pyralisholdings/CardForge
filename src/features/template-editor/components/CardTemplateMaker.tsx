@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import Link from 'next/link';
 import { GitPullRequestArrow, LockKeyhole } from 'lucide-react';
 import { resolveCanvasElementWorldGeometry, type AppearanceStylePreset, type FreeformCardElement, type TCGCardTemplate } from '@/domain/templates';
+import { getCardFaceCanvas } from '@/domain/rendering';
 import type { TemplateCardFormatSource } from '@/domain/card-formats';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -347,11 +348,14 @@ export function CardTemplateMaker({
     ],
   });
   const livePreviewData = useMemo(() => initializeCardDataFromTemplate(currentTemplate, currentTemplate.templatePreviewData ?? {})[1], [currentTemplate]);
+  const renderElements = useMemo(() => getCardFaceCanvas({ uniqueId: 'template-editor-surface', template: currentTemplate, data: livePreviewData }, 'front')?.elements ?? canvas.elements, [canvas.elements, currentTemplate, livePreviewData]);
   const renderEditableElement = useCallback((element: FreeformCardElement) => {
     const worldElement = resolveCanvasElementWorldGeometry(element, canvas.elements);
+    const rendered = renderElements.find((candidate) => candidate.id === element.id) ?? element;
     return <TemplateEditableElement
       key={element.id}
       element={worldElement}
+      renderElement={resolveCanvasElementWorldGeometry(rendered, renderElements)}
       livePreviewData={livePreviewData}
       selected={selectedElementId === element.id}
       zoom={zoom}
@@ -360,7 +364,7 @@ export function CardTemplateMaker({
       onElementPointerDown={handleElementPointerDown}
       onResizePointerDown={handleResizePointerDown}
     />;
-  }, [canvas.elements, handleElementPointerDown, handleResizePointerDown, livePreviewData, openElementActions, openElementInspector, selectedElementId, zoom]);
+  }, [canvas.elements, handleElementPointerDown, handleResizePointerDown, livePreviewData, openElementActions, openElementInspector, renderElements, selectedElementId, zoom]);
   const canvasFrameStyle: React.CSSProperties = { width: canvas.width, height: canvas.height, transform: `scale(${zoom})`, transformOrigin: 'top left' };
   if (!draftPersistenceHydrated) return <div className="flex min-h-[60vh] items-center justify-center rounded border border-[var(--cf-editor-border)] bg-[#080b10] px-6 text-center font-mono text-xs uppercase tracking-[0.12em] text-[#aeb6c4]" role="status" aria-live="polite">Loading editor workspace…</div>;
 

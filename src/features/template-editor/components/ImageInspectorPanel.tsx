@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { CardAssetOption } from '@/features/pipeline/client/assets';
 import type { PersonalLibraryItem, PersonalLibraryRole } from '@/features/personal-library/client';
 import type { FreeformCardElement, TemplateFieldContract } from '@/domain/templates';
-import { deriveImageFieldKey, getBoundImageFieldKey, isRenderableImageSource } from '@/domain/rendering';
+import { deriveImageFieldKey, getBoundImageFieldKey, isRenderableImageSource, resolveFreeformImageUrl } from '@/domain/rendering';
 import { TemplateAssetLibraryPicker } from './TemplateAssetLibraryPicker';
 
 interface ImageInspectorPanelProps {
@@ -22,7 +22,8 @@ interface ImageInspectorPanelProps {
   personalItems: readonly PersonalLibraryItem[];
   fieldContracts?: TemplateFieldContract[];
   onUpdateFieldContract: (key: string, updates: Partial<TemplateFieldContract>) => void;
-  onReconcileImageBinding: () => void;
+  onReconcileImageBinding: (previousSource?: string) => void;
+  onUpdateImageSource: (updates: Partial<FreeformCardElement>) => void;
   onUpdateElement: (updates: Partial<FreeformCardElement>, trackHistory?: boolean) => void;
   onHandleFileUpload: (event: ChangeEvent<HTMLInputElement>, apply: (dataUri: string) => void) => void;
   onAddFromProvider: (role: PersonalLibraryRole) => Promise<void>;
@@ -38,19 +39,21 @@ export function ImageInspectorPanel({
   fieldContracts,
   onUpdateFieldContract,
   onReconcileImageBinding,
+  onUpdateImageSource,
   onUpdateElement,
   onHandleFileUpload,
   onAddFromProvider,
   onMaterializePersonal,
 }: ImageInspectorPanelProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const sourceAtFocus = useRef<string | undefined>(undefined);
   const scoped = fieldContracts?.find((field) => field.type === 'image' && field.elementId === element.id);
   const fieldKey = scoped?.key ?? getBoundImageFieldKey(element) ?? deriveImageFieldKey(element);
   const inherited = fieldContracts?.find((field) => field.type === 'image' && !field.elementId && field.key === fieldKey);
   const source = element.imageSource || element.content || '';
-  const fixedSourceAvailable = isRenderableImageSource(source) || isRenderableImageSource(scoped?.defaultValue ?? inherited?.defaultValue);
+  const fixedSourceAvailable = isRenderableImageSource(source) || Boolean(resolveFreeformImageUrl(element, {})) || isRenderableImageSource(scoped?.defaultValue ?? inherited?.defaultValue);
   const mode = scoped ? scoped.fixed ? 'fixed' : scoped.required ? 'required' : 'optional' : 'legacy';
-  const applyAsset = (asset: CardAssetOption) => onUpdateElement({
+  const applyAsset = (asset: CardAssetOption) => onUpdateImageSource({
     imageSource: asset.url,
     content: asset.url,
     imageObjectFit: asset.tileMode === 'contain' ? 'contain' : element.imageObjectFit || 'cover',
@@ -63,7 +66,7 @@ export function ImageInspectorPanel({
         <select id="image-field-mode" value={mode} className="w-full rounded-md border border-[var(--cf-editor-border)] bg-[#090d13] p-2 text-sm text-[var(--cf-text)]" onChange={(event) => {
           const next = event.target.value;
           if (next === 'legacy') return;
-          onUpdateFieldContract(fieldKey, { ...inherited, elementId: element.id, type: 'image', fixed: next === 'fixed', required: next === 'required' });
+          onUpdateFieldContract(fieldKey, { ...(scoped ? {} : inherited), elementId: element.id, type: 'image', fixed: next === 'fixed', required: next === 'required' });
         }}>
           <option value="legacy" disabled>Existing behavior</option>
           <option value="fixed" disabled={!fixedSourceAvailable}>Fixed</option>
@@ -83,7 +86,8 @@ export function ImageInspectorPanel({
               className="h-8 rounded-[4px] border-[#2d3340] bg-[#0d1117] text-xs text-[#d8d1c4]"
               value={element.imageSource || element.content || ''}
               onChange={(event) => onUpdateElement({ imageSource: event.target.value, content: event.target.value })}
-              onBlur={onReconcileImageBinding}
+              onFocus={() => { sourceAtFocus.current = source; }}
+              onBlur={() => { onReconcileImageBinding(sourceAtFocus.current); sourceAtFocus.current = undefined; }}
             />
             <Button type="button" variant="outline" size="icon" onClick={() => imageInputRef.current?.click()} aria-label="Upload picture source">
               <ImageIcon className="h-4 w-4" />
@@ -93,7 +97,7 @@ export function ImageInspectorPanel({
               type="file"
               accept="image/*"
               hidden
-              onChange={(event) => onHandleFileUpload(event, (dataUri) => onUpdateElement({ imageSource: dataUri, content: dataUri }))}
+              onChange={(event) => onHandleFileUpload(event, (dataUri) => onUpdateImageSource({ imageSource: dataUri, content: dataUri }))}
             />
           </div>
         </div>

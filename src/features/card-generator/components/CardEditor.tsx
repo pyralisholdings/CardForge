@@ -153,7 +153,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
       variant: 'destructive',
     });
     return false;
-  }, [backingFields, card?.backingTemplate, dynamicFields, editedBackingData, editedData, toast]);
+  }, [backingFields, card, dynamicFields, editedBackingData, editedData, toast]);
 
   const getEditedCard = useCallback((): DisplayCard | null => {
     if (!card) return null;

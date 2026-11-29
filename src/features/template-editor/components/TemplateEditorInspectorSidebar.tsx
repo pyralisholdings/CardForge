@@ -103,6 +103,7 @@ export function TemplateEditorInspectorSidebar({
                   fieldContracts={currentTemplate.fieldContracts}
                   onUpdateFieldContract={variables.upsertImageFieldContract}
                   onReconcileImageBinding={variables.reconcileImageBinding}
+                  onUpdateImageSource={variables.updateImageSource}
                   imageAssets={elements.compatibleImageAssets}
                   personalItems={elements.connectedLibraryItems}
                   onUpdateElement={(updates, trackHistory) => updateElement(selectedElement.id, updates, trackHistory)}

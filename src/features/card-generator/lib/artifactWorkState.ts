@@ -1,5 +1,6 @@
 import type { DisplayCard } from '@/domain/rendering';
 import { extractTemplateFieldDefinitions } from '@/domain/templates';
+import { getMissingRequiredFieldLabels } from './cardDataDefaults';
 
 export interface ArtifactWorkState {
   needsWork: boolean;
@@ -10,8 +11,10 @@ export interface ArtifactWorkState {
 const missingRequired = (template: DisplayCard['template'] | DisplayCard['backingTemplate'], data: DisplayCard['data'] | DisplayCard['backingData']) => {
   if (!template) return [];
   return extractTemplateFieldDefinitions(template)
-    .filter((field) => !field.isStaticBaseText && field.required && field.defaultValue === undefined)
-    .filter((field) => data?.[field.key] === undefined || String(data?.[field.key] ?? '').trim() === '')
+    .filter((field) => !field.isStaticBaseText && field.required && (field.isImage || field.defaultValue === undefined))
+    .filter((field) => field.isImage
+      ? getMissingRequiredFieldLabels([field], data ?? {}, template).length > 0
+      : data?.[field.key] === undefined || String(data?.[field.key] ?? '').trim() === '')
     .map((field) => field.label || field.key);
 };
 

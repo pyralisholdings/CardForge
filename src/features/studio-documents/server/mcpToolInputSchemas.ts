@@ -184,6 +184,8 @@ const fieldContractSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['key'],
+  if: { required: ['fixed'] },
+  then: { required: ['type', 'elementId'], properties: { type: { const: 'image' }, elementId: { pattern: '\\S' } } },
   properties: {
     key: { type: 'string', minLength: 1, maxLength: 255 },
     elementId: { type: 'string', maxLength: 255 },

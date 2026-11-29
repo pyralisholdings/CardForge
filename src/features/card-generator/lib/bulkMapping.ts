@@ -53,7 +53,7 @@ export const getUnmappedRequiredFieldKeys = (
   );
 
   return fieldDefinitions
-    .filter((field) => field.required && !mappedFieldKeys.has(field.key))
+    .filter((field) => field.required && !mappedFieldKeys.has(field.key) && !String(field.defaultValue ?? '').trim())
     .map((field) => field.key);
 };
 

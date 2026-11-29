@@ -68,11 +68,25 @@ export function useTemplateEditorVariables({
 
   // A typed field source changes the identity of this element's explicit
   // binding. Do this on blur so intermediate keystrokes do not create fields.
-  const reconcileImageBinding = useCallback(() => {
+  const reconcileImageBinding = useCallback((previousSource?: string) => {
     if (!selectedElement || selectedElement.type !== 'image') return;
     const elementId = selectedElement.id;
-    commitTemplate((template) => reconcileScopedImageFieldBinding(template, elementId));
+    // The input change already owns the undo snapshot; completing its binding
+    // is part of that same edit even if the user pauses before leaving it.
+    commitTemplate((template) => reconcileScopedImageFieldBinding(template, elementId, previousSource), false);
   }, [commitTemplate, selectedElement]);
+
+  const updateImageSource = useCallback((updates: Partial<FreeformCardElement>) => {
+    if (!selectedElement || selectedElement.type !== 'image') return;
+    const elementId = selectedElement.id;
+    commitTemplate((template) => {
+      const activeCanvas = template.freeformCanvas ?? canvas;
+      const oldElement = activeCanvas.elements.find((element) => element.id === elementId);
+      if (!oldElement) return template;
+      const next = { ...template, freeformCanvas: { ...activeCanvas, elements: activeCanvas.elements.map((element) => element.id === elementId ? { ...element, ...updates } : element) } };
+      return reconcileScopedImageFieldBinding(next, elementId, oldElement.imageSource || oldElement.content || '');
+    });
+  }, [canvas, commitTemplate, selectedElement]);
 
   const upsertImageFieldContract = useCallback((key: string, updates: Partial<FieldContract>) => {
     const elementId = updates.elementId;
@@ -222,6 +236,7 @@ export function useTemplateEditorVariables({
     setActiveVariableKey,
     upsertFieldContract,
     reconcileImageBinding,
+    updateImageSource,
     upsertImageFieldContract,
     upsertFieldContracts,
     variableCardRefs,
