@@ -133,7 +133,7 @@ end $$;
 do $$
 declare descriptor jsonb:='{"assetType":"icons","fileName":"proof.svg","fileSizeBytes":100,"mimeType":"image/svg+xml","transportExtension":"cfsvg"}';
   parent uuid; child uuid:=gen_random_uuid(); attempt uuid:=child; path text; request jsonb; token uuid;
-  review_time timestamptz:=now(); version text; old_description text; digest text:=repeat('a',64); reservation jsonb; cleanup jsonb;
+  review_time timestamptz:=now(); version text; draft_lineage uuid; prior_high_water integer; digest text:=repeat('a',64); reservation jsonb; cleanup jsonb;
   abandoned uuid:=gen_random_uuid(); unreserved uuid:=gen_random_uuid(); claim uuid; evidence jsonb; facts jsonb:='{"technicalTrace":"Exact file inspected","creatorFacts":null,"rightsFacts":"Original rights","aiFacts":null}'::jsonb;
 begin
  if has_function_privilege('anon','public.cardforge_create_media_author_revision_draft(text,uuid,text)','EXECUTE')
@@ -165,14 +165,15 @@ begin
    update public.cardforge_contributor_asset_submissions set source_storage_path='changed' where id=child;
    raise exception 'private_source_mutable';
  exception when raise_exception then if sqlerrm<>'pipeline_upload_identity_conflict' then raise; end if; end;
- -- A retained draft whose exact reviewed parent changed must stay private.
- select description into old_description from public.cardforge_contributor_asset_submissions where id=parent;
- update public.cardforge_contributor_asset_submissions set description='changed after draft creation' where id=parent;
+ -- A retained draft superseded by a later lineage revision stays private.
+ select lineage_id into draft_lineage from public.cardforge_contributor_asset_submissions where id=child;
+ select revision_high_water into prior_high_water from public.cardforge_pipeline_asset_lineages where id=draft_lineage;
+ update public.cardforge_pipeline_asset_lineages set revision_high_water=prior_high_water+1 where id=draft_lineage;
  begin
    perform public.cardforge_submit_media_author_revision_draft('media-author',child);
    raise exception 'stale_parent_submitted';
  exception when raise_exception then if sqlerrm<>'pipeline_correction_base_changed' then raise; end if; end;
- update public.cardforge_contributor_asset_submissions set description=old_description where id=parent;
+ update public.cardforge_pipeline_asset_lineages set revision_high_water=prior_high_water where id=draft_lineage;
  if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_failed'; end if;
  if public.cardforge_submit_media_author_revision_draft('media-author',child)<>child then raise exception 'private_submit_retry_changed'; end if;
  if public.cardforge_read_media_correction_upload('media-author',parent,attempt)->>'state'<>'owned' then raise exception 'private_receipt_missing'; end if;
