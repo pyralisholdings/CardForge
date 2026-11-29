@@ -174,6 +174,93 @@ describe('one authoritative Set location across save entry points', () => {
     await expect(localFolder.openSelectedProjectFromFolder(attached, '../first.cardforge')).rejects.toThrow('Choose a CardForge file');
   });
 
+  it('requires a fresh decision if a matching renamed file changes before opening a copy', async () => {
+    const handle = folder('Shared');
+    handle.getFileHandle.mockImplementation(async (name) => {
+      if (name === 'old.cardforge') throw new DOMException('Missing', 'NotFoundError');
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const attached = { handle, folderName: 'Shared', folderOnly: true, sourceRevision: null, lastSavedAt: null };
+    const prior = { handle, folderName: 'Shared', workId: 'set-a', workName: 'C', fileName: 'old.cardforge', sourceRevision: 'b'.repeat(64), portableWorkId: 'set-c', packageScope: 'set', lastSavedAt: null };
+    mock.values.set('test:local-project-folder-binding', attached);
+    mock.values.set('test:local-work-folder-binding-index', ['set-a']);
+    mock.values.set('test:local-work-folder-binding:set-a', prior);
+    let choice: localFolder.LocalFolderReconnectChoice | undefined;
+    try { await localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge'); }
+    catch (error) { if (error instanceof localFolder.LocalFolderReconnectRequired) choice = error.choice; else throw error; }
+    expect(choice).toBeDefined();
+    mock.decode.mockResolvedValue({ format: 'cardforge-package', sourceRevision: 'c'.repeat(64), document: { cardSets: [{ id: 'set-c', name: 'C' }] } });
+    await expect(localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge', { choice: choice!, action: 'copy' })).rejects.toThrow('changed');
+    expect(mock.materialize).not.toHaveBeenCalled();
+    expect(mock.apply).not.toHaveBeenCalled();
+    expect(mock.values.get('test:local-work-folder-binding:set-a')).toEqual(prior);
+  });
+
+  it('reports the opened browser copy when persisting its folder link fails', async () => {
+    const handle = folder('Shared');
+    const attached = { handle, folderName: 'Shared', folderOnly: true, sourceRevision: null, lastSavedAt: null };
+    mock.values.set('test:local-project-folder-binding', attached);
+    mock.failWriteKey = 'test:local-work-folder-binding:set-c';
+    await expect(localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge')).rejects.toMatchObject({ workId: 'set-c' });
+    expect(mock.apply).toHaveBeenCalledOnce();
+    expect(mock.values.get('test:local-project-folder-binding')).toEqual(attached);
+  });
+
+  it('keeps the old locator if reopening a renamed Set fails before the workspace is applied', async () => {
+    const handle = folder('Shared');
+    handle.getFileHandle.mockImplementation(async (name) => {
+      if (name === 'old.cardforge') throw new DOMException('Missing', 'NotFoundError');
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const attached = { handle, folderName: 'Shared', folderOnly: true, sourceRevision: null, lastSavedAt: null };
+    const prior = { handle, folderName: 'Shared', workId: 'set-a', workName: 'C', fileName: 'old.cardforge', sourceRevision: 'b'.repeat(64), portableWorkId: 'set-c', packageScope: 'set', lastSavedAt: null };
+    mock.values.set('test:local-project-folder-binding', attached);
+    mock.values.set('test:local-work-folder-binding-index', ['set-a']);
+    mock.values.set('test:local-work-folder-binding:set-a', prior);
+    mock.decode.mockResolvedValue({ format: 'cardforge-package', sourceRevision: 'b'.repeat(64), document: { cardSets: [{ id: 'set-c', name: 'C' }], userTemplates: [], storedCards: [], appearanceStyles: [], customAssets: {} } });
+    let choice: localFolder.LocalFolderReconnectChoice | undefined;
+    try { await localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge'); }
+    catch (error) { if (error instanceof localFolder.LocalFolderReconnectRequired) choice = error.choice; else throw error; }
+    expect(choice).toBeDefined();
+    mock.apply.mockRejectedValueOnce(new Error('Workspace changed'));
+    await expect(localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge', { choice: choice!, action: 'reconnect' })).rejects.toThrow('Workspace changed');
+    expect(mock.values.get('test:local-work-folder-binding:set-a')).toMatchObject({ fileName: 'old.cardforge' });
+  });
+
+  it('reports available browser work if the renamed link cannot be saved', async () => {
+    const handle = folder('Shared');
+    handle.getFileHandle.mockImplementation(async (name) => {
+      if (name === 'old.cardforge') throw new DOMException('Missing', 'NotFoundError');
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const attached = { handle, folderName: 'Shared', folderOnly: true, sourceRevision: null, lastSavedAt: null };
+    const prior = { handle, folderName: 'Shared', workId: 'set-a', workName: 'C', fileName: 'old.cardforge', sourceRevision: 'b'.repeat(64), portableWorkId: 'set-c', packageScope: 'set', lastSavedAt: null };
+    mock.values.set('test:local-project-folder-binding', attached);
+    mock.values.set('test:local-work-folder-binding-index', ['set-a']);
+    mock.values.set('test:local-work-folder-binding:set-a', prior);
+    mock.localSets = [{ id: 'set-a' }];
+    let choice: localFolder.LocalFolderReconnectChoice | undefined;
+    try { await localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge'); }
+    catch (error) { if (error instanceof localFolder.LocalFolderReconnectRequired) choice = error.choice; else throw error; }
+    expect(choice).toBeDefined();
+    mock.failWriteKey = 'test:local-work-folder-binding:set-a';
+    await expect(localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge', { choice: choice!, action: 'reconnect' })).rejects.toMatchObject({ workId: 'set-a', namespace: 'test' });
+    expect(mock.values.get('test:local-work-folder-binding:set-a')).toEqual(prior);
+  });
+
+  it('does not materialize a folder copy into a different account after decoding', async () => {
+    const handle = folder('Shared');
+    const attached = { handle, folderName: 'Shared', folderOnly: true, sourceRevision: null, lastSavedAt: null };
+    mock.values.set('test:local-project-folder-binding', attached);
+    mock.decode.mockImplementation(async () => {
+      mock.namespace = 'different-account';
+      return { format: 'cardforge-package', sourceRevision: 'b'.repeat(64), document: { cardSets: [{ id: 'set-c', name: 'C' }] } };
+    });
+    await expect(localFolder.openSelectedProjectFromFolder(attached as never, 'new.cardforge')).rejects.toThrow('browser account changed');
+    expect(mock.materialize).not.toHaveBeenCalled();
+    expect(mock.apply).not.toHaveBeenCalled();
+  });
+
   it('does not fall back to a picker when the selected destination changed', async () => {
     const selected = { handle: folder('Old'), folderName: 'Old', sourceRevision: null, lastSavedAt: null, folderOnly: true };
     mock.values.set('test:local-project-folder-binding', { ...selected, handle: folder('New') });

@@ -6,6 +6,8 @@ export {
   isLocalProjectFolderSupported,
   openProjectFromFolder,
   openSelectedProjectFromFolder,
+  LocalFolderReconnectRequired,
+  LocalFolderOpenedUnlinkedError,
   openRememberedLocalProject,
   getLocalProjectWorkBinding,
   listLocalProjectWorkBindings,
@@ -20,4 +22,5 @@ export type {
   LocalProjectFolderBinding,
   LocalProjectFolderStatus,
   LocalProjectWorkBindingStatus,
+  LocalFolderReconnectChoice,
 } from '../client/localProjectFolder';

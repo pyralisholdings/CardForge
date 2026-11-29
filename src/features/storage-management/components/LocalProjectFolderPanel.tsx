@@ -6,10 +6,11 @@ import { useRouter } from 'next/navigation';
 import { createDeskReturnHref } from '@/features/app-shell/client/navigation';
 
 import { Button } from '@/components/ui/button';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { disconnectLocalProjectFolder, getLocalProjectFolderStatus, listLocalProjectFolderContents, openProjectFromFolder, openSelectedProjectFromFolder, reconnectAttachedProjectFolder, saveCurrentProjectToNewFolder, saveProjectToAttachedFolder, type LocalProjectFolderStatus } from '@/features/project/client/provider-local-folder';
+import { disconnectLocalProjectFolder, getLocalProjectFolderStatus, listLocalProjectFolderContents, LocalFolderOpenedUnlinkedError, LocalFolderReconnectRequired, openProjectFromFolder, openSelectedProjectFromFolder, reconnectAttachedProjectFolder, saveCurrentProjectToNewFolder, saveProjectToAttachedFolder, type LocalFolderReconnectChoice, type LocalProjectFolderBinding, type LocalProjectFolderStatus } from '@/features/project/client/provider-local-folder';
 import { hydrateProjectWorkspaceForScope } from '@/features/project/client/workspace';
-import { type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
+import { getScopedProjectStorageNamespace, type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 
 export function LocalProjectFolderPanel({
   canUseProjectFiles,
@@ -28,8 +29,10 @@ export function LocalProjectFolderPanel({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [contents, setContents] = useState<Array<{ name: string; kind: 'file' | 'directory' }> | null>(null);
   const [contentsError, setContentsError] = useState<string | null>(null);
+  const [reconnectChoice, setReconnectChoice] = useState<{ binding: LocalProjectFolderBinding; choice: LocalFolderReconnectChoice } | null>(null);
   const refreshEpoch = useRef(0);
   useEffect(() => () => { refreshEpoch.current += 1; }, [persistenceScope]);
+  useEffect(() => { setReconnectChoice(null); }, [persistenceScope]);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +92,15 @@ export function LocalProjectFolderPanel({
       await refresh();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
+      if (error instanceof LocalFolderOpenedUnlinkedError) {
+        if (getScopedProjectStorageNamespace('project-assets') !== error.namespace) {
+          toast({ title: 'Browser account changed', description: 'The opened work remains with the previous browser account. Return to that account to review its location.', variant: 'destructive' });
+          return;
+        }
+        toast({ title: 'Work opened in browser storage', description: error.message, variant: 'destructive' });
+        router.push(createDeskReturnHref(`set:${error.workId}`));
+        return;
+      }
       toast({
         title: 'Project folder action failed',
         description: error instanceof Error ? error.message : 'CardForge could not complete that project-folder action.',
@@ -97,7 +109,7 @@ export function LocalProjectFolderPanel({
     } finally {
       setBusyAction(null);
     }
-  }, [canUseProjectFiles, refresh, toast]);
+  }, [canUseProjectFiles, refresh, router, toast]);
 
   if (!ready) {
     return <p className="mt-3 flex items-center gap-2 text-sm text-[var(--cf-text-muted)]"><Loader2 className="h-4 w-4 animate-spin" /> Preparing local project storage…</p>;
@@ -157,11 +169,41 @@ export function LocalProjectFolderPanel({
         <h3 className="font-semibold">In “{binding.folderName}”</h3>
         <p className="text-xs">The browser provides the folder name, not its full filesystem path. Manage folder files in your file manager.</p>
         {readPermission !== 'granted' ? <p role="status">Reconnect this folder to see its contents.</p> : contentsError ? <p role="alert">{contentsError}</p> : contents === null ? <p role="status">Loading folder contents…</p> : contents.length ? contents.map((entry) => <div key={`${entry.kind}:${entry.name}`} className="flex flex-wrap items-center justify-between gap-2 border border-[var(--cf-border-subtle)] p-2 text-sm"><span className="break-words">{entry.name} · {entry.kind === 'directory' ? 'Folder' : 'File'}</span>{entry.kind === 'file' && entry.name.toLowerCase().endsWith('.cardforge') ? <Button type="button" size="sm" variant="outline" aria-label={`Open ${entry.name}`} disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run(`open:${entry.name}`, async () => {
-          const opened = await openSelectedProjectFromFolder(binding, entry.name);
-          toast({ title: 'Folder file opened', description: `Opened “${entry.name}”.` });
-          router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
+          try {
+            const opened = await openSelectedProjectFromFolder(binding, entry.name);
+            toast({ title: 'Folder file opened', description: `Opened “${entry.name}”.` });
+            router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
+          } catch (error) {
+            if (error instanceof LocalFolderReconnectRequired) {
+              if (getScopedProjectStorageNamespace('project-assets') !== error.choice.namespace) throw new Error('The browser account changed. Open the folder again in the current account.');
+              setReconnectChoice({ binding, choice: error.choice }); return;
+            }
+            throw error;
+          }
         })}>Open</Button> : null}</div>) : <p>The selected folder is empty.</p>}
       </section> : null}
+
+      <AlertDialog open={Boolean(reconnectChoice)} onOpenChange={(open) => { if (!open) setReconnectChoice(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reconnect this Set?</AlertDialogTitle>
+            <AlertDialogDescription>{reconnectChoice ? `“${reconnectChoice.choice.fileName}” contains the same Set as “${reconnectChoice.choice.workName}”, whose earlier file “${reconnectChoice.choice.previousFileName}” is missing. ${reconnectChoice.choice.previousRevision !== reconnectChoice.choice.sourceRevision ? 'This file also changed since the saved link. Open an independent copy to compare; the existing Set stays unchanged.' : 'If you renamed that file, reconnect the existing Set. If this is another file, open an independent copy.'} Neither choice deletes a file.` : ''}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={Boolean(busyAction)}>Cancel</AlertDialogCancel>
+            {(['copy', 'reconnect'] as const).map((action) => <Button key={action} type="button" variant={action === 'copy' ? 'outline' : 'default'} disabled={Boolean(busyAction) || (action === 'reconnect' && reconnectChoice?.choice.previousRevision !== reconnectChoice?.choice.sourceRevision)} onClick={() => {
+              const selected = reconnectChoice;
+              if (!selected) return;
+              setReconnectChoice(null);
+              void run(`open:${selected.choice.fileName}`, async () => {
+                const opened = await openSelectedProjectFromFolder(selected.binding, selected.choice.fileName, { choice: selected.choice, action });
+                toast({ title: action === 'reconnect' ? 'Set reconnected' : 'Independent copy opened', description: `Opened “${selected.choice.fileName}”.` });
+                router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
+              });
+            }}>{action === 'reconnect' ? 'Reconnect existing Set' : 'Open independent copy'}</Button>)}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <div className="mt-3 flex flex-wrap gap-2">
         {!binding ? (

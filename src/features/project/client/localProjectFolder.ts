@@ -6,7 +6,7 @@ import {
   ProjectPackageError,
   writeCardForgeProjectPackage,
 } from '../lib/projectPackageCodec';
-import { buildBrowserCardForgeProjectSnapshot, decodeBrowserProjectFile, materializeBrowserProjectSnapshot } from './browserProjectPackage';
+import { buildBrowserCardForgeProjectSnapshot, materializeBrowserProjectSnapshot } from './browserProjectPackage';
 import { referenceCardForgeProjectSnapshotAssets } from '../lib/projectPackageAssetReferences';
 import { getBrowserProjectAssetReference } from '../persistence/contentAddressedBrowserAssets';
 import { CARDFORGE_PROJECT_FILE_EXTENSION, type ProjectSourceDescriptor } from '../model/projectPackage';
@@ -74,6 +74,30 @@ export class LocalFolderRevisionConflict extends ProjectPackageError {
     super(reason === 'changed'
       ? 'This folder file changed and its newer scope cannot be confirmed. Save a new copy to keep it safe.'
       : 'CardForge cannot confirm this older folder file is a Set rather than a workspace backup. Save a new copy to keep it safe.');
+  }
+}
+
+/** A selected file matches a missing link, but could also be an independent copy. */
+export interface LocalFolderReconnectChoice {
+  namespace: string;
+  fileName: string;
+  sourceRevision: string;
+  portableWorkId: string;
+  workId: string;
+  workName: string;
+  previousFileName: string;
+  previousRevision: string | null;
+}
+
+export class LocalFolderReconnectRequired extends ProjectPackageError {
+  constructor(readonly choice: LocalFolderReconnectChoice) {
+    super('This file matches a Set whose previous folder file is missing. Choose whether to reconnect it or open an independent copy.');
+  }
+}
+
+export class LocalFolderOpenedUnlinkedError extends ProjectPackageError {
+  constructor(readonly workId: string, readonly namespace: string) {
+    super('The work opened in browser storage, but its folder link could not be confirmed. Review its location before saving again.');
   }
 }
 
@@ -521,6 +545,7 @@ const openProjectDirectory = async (
   preserveActiveSet = false,
   assertCurrent?: () => void,
   selectedFileName?: string,
+  expectedSelectedRevision?: string,
 ): Promise<LocalProjectFolderBinding> => {
   assertFolderScope(namespace);
   let fileHandle: FileSystemFileHandle;
@@ -573,31 +598,39 @@ const openProjectDirectory = async (
     assertFolderScope(namespace);
     return mappedBinding;
   }
-  const inspected = await decodeProjectFile(file);
+  const snapshot = await decodeCardForgeProjectPackage(file);
   assertFolderScope(namespace);
-  if (inspected.format !== 'cardforge-package' || !inspected.sourceRevision) {
-    throw new ProjectPackageError('The selected folder does not contain a current .cardforge project package.');
+  if (expectedSelectedRevision && snapshot.manifest.projectRevision !== expectedSelectedRevision) {
+    throw new ProjectPackageError('The selected folder file changed. Review it before opening a copy; existing work was left unchanged.');
   }
-  const decoded = await decodeBrowserProjectFile(file);
+  // Capture the account before materialization can write asset bytes. The
+  // materializer retains that scope even if the active account changes later.
+  const document = await materializeBrowserProjectSnapshot(snapshot);
   assertFolderScope(namespace);
-  const imported = await applyProjectDocumentToWorkspace(decoded.document, 'copy', { expectedState });
+  const imported = await applyProjectDocumentToWorkspace(document, 'copy', { expectedState });
   assertFolderScope(namespace);
   const binding: LocalProjectFolderBinding = {
     handle: directory,
     folderName: directory.name,
-    sourceRevision: decoded.sourceRevision,
+    sourceRevision: snapshot.manifest.projectRevision,
     lastSavedAt: file.lastModified ? new Date(file.lastModified).toISOString() : null,
-    workId: decoded.document.cardSets.length === 1 ? imported.activeSetId : null,
-    packageScope: decoded.document.cardSets.length === 1 ? 'set' : 'workspace',
-    ...(decoded.document.cardSets.length === 1 ? { workName: decoded.document.cardSets[0]!.name } : {}),
-    ...(decoded.document.cardSets.length === 1 ? { portableWorkId: decoded.document.cardSets[0]!.id } : {}),
+    workId: document.cardSets.length === 1 ? imported.activeSetId : null,
+    packageScope: document.cardSets.length === 1 ? 'set' : 'workspace',
+    ...(document.cardSets.length === 1 ? { workName: document.cardSets[0]!.name } : {}),
+    ...(document.cardSets.length === 1 ? { portableWorkId: document.cardSets[0]!.id } : {}),
     ...(selectedFileName && selectedFileName !== LOCAL_PROJECT_FILE_NAME ? { fileName: selectedFileName } : {}),
   };
-  if (binding.workId && decoded.document.cardSets.length === 1) {
-    await writeStructuredBrowserValue(getWorkBindingStorageKey(binding.workId, namespace), binding);
-    await indexWorkBinding(binding.workId, namespace);
+  try {
+    if (binding.workId && document.cardSets.length === 1) {
+      await writeStructuredBrowserValue(getWorkBindingStorageKey(binding.workId, namespace), binding);
+      await indexWorkBinding(binding.workId, namespace);
+    }
+    await persistBinding(binding, namespace);
+  } catch (error) {
+    assertFolderScope(namespace);
+    if (imported.activeSetId) throw new LocalFolderOpenedUnlinkedError(imported.activeSetId, namespace);
+    throw error;
   }
-  await persistBinding(binding, namespace);
   return binding;
 };
 
@@ -623,22 +656,64 @@ const openNamedProjectInDirectory = async (
   fileName: string,
   namespace: string,
   expectedState: ReturnType<typeof useProjectStore.getState>,
+  decision?: { choice: LocalFolderReconnectChoice; action: 'reconnect' | 'copy' },
 ): Promise<LocalProjectFolderBinding> => {
   const matches: Array<LocalProjectFolderBinding & { workId: string }> = [];
+  const missing: Array<LocalProjectFolderBinding & { workId: string }> = [];
   for (const workId of await readWorkBindingIndex(namespace)) {
     const binding = await getLocalProjectWorkBinding(workId, namespace);
-    if (binding && folderFileName(binding) === fileName && await directory.isSameEntry(binding.handle)) matches.push({ ...binding, workId });
+    if (binding && await directory.isSameEntry(binding.handle)) {
+      if (folderFileName(binding) === fileName) matches.push({ ...binding, workId });
+      else if (binding.portableWorkId && !await fileExists(directory, folderFileName(binding))) missing.push({ ...binding, workId });
+    }
     assertFolderScope(namespace);
   }
   if (matches.length > 1) throw new ProjectPackageError('More than one browser Set is linked to this file. Open the intended Set from Desk or Library; no work was changed.');
-  const opened = await openProjectDirectory(directory, namespace, expectedState, matches[0], false, undefined, fileName);
-  if (matches[0]) await persistBinding(opened, namespace);
+  let reconnect: (LocalProjectFolderBinding & { workId: string }) | undefined;
+  let decisionMatched = false;
+  if (!matches.length && missing.length) {
+    const snapshot = await decodeCardForgeProjectPackage(await (await directory.getFileHandle(fileName)).getFile());
+    assertFolderScope(namespace);
+    const document = referenceCardForgeProjectSnapshotAssets(snapshot, (asset) => getBrowserProjectAssetReference(asset.id));
+    const portableWorkId = document.cardSets.length === 1 ? document.cardSets[0]!.id : undefined;
+    const candidates = missing.filter((binding) => binding.portableWorkId === portableWorkId);
+    if (candidates.length > 1) throw new ProjectPackageError('More than one missing folder link matches this Set. Existing work was left unchanged; review the folder copies before opening.');
+    const candidate = candidates[0];
+    if (candidate && portableWorkId) {
+      const choice: LocalFolderReconnectChoice = {
+        namespace, fileName, sourceRevision: snapshot.manifest.projectRevision, portableWorkId,
+        workId: candidate.workId, workName: candidate.workName ?? document.cardSets[0]!.name,
+        previousFileName: folderFileName(candidate), previousRevision: candidate.sourceRevision,
+      };
+      if (!decision) throw new LocalFolderReconnectRequired(choice);
+      if (JSON.stringify(decision.choice) !== JSON.stringify(choice)) throw new ProjectPackageError('The folder file or its saved link changed. Review the updated file before choosing again; existing work was left unchanged.');
+      decisionMatched = true;
+      if (decision.action === 'reconnect') reconnect = candidate;
+    }
+  }
+  if (decision && !decisionMatched) throw new ProjectPackageError('The saved folder link changed. Review the file before choosing again; existing work was left unchanged.');
+  if (reconnect && await fileExists(directory, decision!.choice.previousFileName)) throw new ProjectPackageError('The previous folder file is available again. Review both files before reconnecting; existing work was left unchanged.');
+  const opened = await openProjectDirectory(directory, namespace, expectedState, matches[0] ?? reconnect, false, undefined, fileName, decision?.choice.sourceRevision);
+  const finalBinding = reconnect ? { ...opened, fileName } : opened;
+  try {
+    if (reconnect) {
+      assertFolderScope(namespace);
+      await writeStructuredBrowserValue(getWorkBindingStorageKey(reconnect.workId, namespace), finalBinding);
+    }
+    if (matches[0] || reconnect) await persistBinding(finalBinding, namespace);
+  } catch (error) {
+    assertFolderScope(namespace);
+    if (finalBinding.workId && useProjectStore.getState().cardSets.some((set) => set.id === finalBinding.workId)) {
+      throw new LocalFolderOpenedUnlinkedError(finalBinding.workId, namespace);
+    }
+    throw error;
+  }
   assertFolderScope(namespace);
-  return opened;
+  return finalBinding;
 };
 
 /** Open only the file selected from the currently presented folder. */
-export const openSelectedProjectFromFolder = async (presented: LocalProjectFolderBinding, fileName: string): Promise<LocalProjectFolderBinding> => {
+export const openSelectedProjectFromFolder = async (presented: LocalProjectFolderBinding, fileName: string, decision?: { choice: LocalFolderReconnectChoice; action: 'reconnect' | 'copy' }): Promise<LocalProjectFolderBinding> => {
   if (!fileName.toLowerCase().endsWith(CARDFORGE_PROJECT_FILE_EXTENSION) || /[\\/]/.test(fileName)) throw new ProjectPackageError('Choose a CardForge file from this folder.');
   const namespace = getScopedProjectStorageNamespace('project-assets');
   const expectedState = useProjectStore.getState();
@@ -648,7 +723,7 @@ export const openSelectedProjectFromFolder = async (presented: LocalProjectFolde
     if (!attached || !await attached.handle.isSameEntry(presented.handle)) throw new ProjectPackageError('The selected folder changed. Refresh its contents before opening a file.');
     if (await getPermission(attached.handle, false, 'read') !== 'granted') throw new ProjectPackageError('Reconnect this folder to open its files.');
     assertFolderScope(namespace);
-    return await openNamedProjectInDirectory(attached.handle, fileName, namespace, expectedState);
+    return await openNamedProjectInDirectory(attached.handle, fileName, namespace, expectedState, decision);
   });
 };
 
@@ -678,7 +753,16 @@ export const openProjectFromFolder = async (): Promise<LocalProjectFolderBinding
     await persistBinding(folder, namespace);
     return folder;
   }
-  return await openNamedProjectInDirectory(directory, files[0]!, namespace, expectedState);
+  try {
+    return await openNamedProjectInDirectory(directory, files[0]!, namespace, expectedState);
+  } catch (error) {
+    if (!(error instanceof LocalFolderReconnectRequired)) throw error;
+    // A folder picker has no selected-file choice UI. Attach the directory so
+    // the existing file list can present the reconnect-or-copy decision.
+    const folder: LocalProjectFolderBinding = { handle: directory, folderName: directory.name, sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    await persistBinding(folder, namespace);
+    return folder;
+  }
 
   });
 };

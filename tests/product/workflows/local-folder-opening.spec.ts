@@ -53,7 +53,7 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
     return files;
   });
   const saved = await listFiles();
-  const remainingSets = await page.evaluate(async () => {
+  const remainingSets = () => page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('cardforge-browser-storage');
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
@@ -65,8 +65,8 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
     database.close();
     return (JSON.parse(records.sort((a, b) => b.revision - a.revision)[0]!.value).state.cardSets as Array<{ id: string }>).map((set) => set.id);
   });
-  expect(remainingSets).not.toContain('scale-set-100');
-  expect(remainingSets).not.toContain('touch-companion-1');
+  expect(await remainingSets()).not.toContain('scale-set-100');
+  expect(await remainingSets()).not.toContain('touch-companion-1');
   expect(saved['project.cardforge']).toEqual(backupBytes);
   const names = Object.keys(saved).filter((name) => name !== 'project.cardforge');
   expect(names).toHaveLength(2);
@@ -76,6 +76,12 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   const firstPackage = await decodeCardForgeProjectPackage(new Uint8Array(saved[firstName]!));
   const secondPackage = await decodeCardForgeProjectPackage(new Uint8Array(saved[secondName]!));
   expect(hydrateCardForgeProjectSnapshot(firstPackage).cardSets[0]!.id).not.toBe(hydrateCardForgeProjectSnapshot(secondPackage).cardSets[0]!.id);
+  const renamedFile = 'Renamed disposable folder Set.cardforge';
+  await page.evaluate(async ({ secondName, renamedFile }) => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('two-set-folder');
+    const file = await directory.getFileHandle(secondName) as FileSystemFileHandle & { move: (name: string) => Promise<void> };
+    await file.move(renamedFile);
+  }, { secondName, renamedFile });
   await page.evaluate(() => sessionStorage.setItem('folder-proof-permission', 'prompt'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTitle('Open Locations & connections').click();
@@ -88,8 +94,12 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   await expect(page.locator('[data-desk-artifact-stage]')).toBeVisible();
   await page.getByTitle('Open Locations & connections').click();
   await locations.getByRole('button', { name: /Local project folder/ }).click();
-  await locations.getByRole('button', { name: `Open ${secondName}` }).click();
+  await locations.getByRole('button', { name: `Open ${renamedFile}` }).click();
+  const choice = page.getByRole('alertdialog', { name: 'Reconnect this Set?' });
+  await expect(choice).toContainText(secondName);
+  await choice.getByRole('button', { name: 'Reconnect existing Set' }).click();
   await expect(page.getByRole('region', { name: 'Touch Companion Set 1', exact: true })).toBeVisible();
+  expect((await remainingSets()).filter((id) => id === 'touch-companion-1')).toHaveLength(1);
   await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
   await page.getByRole('textbox', { name: 'Set name', exact: true }).fill('Updated folder Set');
@@ -98,8 +108,48 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   await expect(page.getByText('Saved to two-set-folder.', { exact: true })).toBeVisible();
   const after = await listFiles();
   expect(after[firstName]).toEqual(saved[firstName]);
-  expect(hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(new Uint8Array(after[secondName]!))).cardSets[0]!.name).toBe('Updated folder Set');
+  expect(after[secondName]).toBeUndefined();
+  expect(hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(new Uint8Array(after[renamedFile]!))).cardSets[0]!.name).toBe('Updated folder Set');
   expect(after['project.cardforge']).toEqual(backupBytes);
+  await page.getByTitle('Open Locations & connections').click();
+  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: `Open ${renamedFile}` }).click();
+  await expect(page.getByRole('region', { name: 'Updated folder Set', exact: true })).toBeVisible();
+  expect((await remainingSets()).filter((id) => id === 'touch-companion-1')).toHaveLength(1);
+  const beforeCopy = await remainingSets();
+  await page.evaluate(async ({ renamedFile }) => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('two-set-folder');
+    const bytes = await (await (await directory.getFileHandle(renamedFile)).getFile()).arrayBuffer();
+    const output = await (await directory.getFileHandle('Independent copy.cardforge', { create: true })).createWritable();
+    await output.write(bytes); await output.close();
+  }, { renamedFile });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTitle('Open Locations & connections').click();
+  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: 'Open Independent copy.cardforge' }).click();
+  await expect.poll(async () => (await remainingSets()).length).toBe(beforeCopy.length + 1);
+  expect((await remainingSets()).filter((id) => id === 'touch-companion-1')).toHaveLength(1);
+  // A copied file whose original was removed is indistinguishable from a
+  // rename. Choosing a copy must keep the old browser Set and sibling intact.
+  const beforeAmbiguousCopy = await remainingSets();
+  await page.evaluate(async ({ renamedFile }) => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('two-set-folder');
+    const bytes = await (await (await directory.getFileHandle(renamedFile)).getFile()).arrayBuffer();
+    const output = await (await directory.getFileHandle('Orphaned independent copy.cardforge', { create: true })).createWritable();
+    await output.write(bytes); await output.close();
+    await directory.removeEntry(renamedFile);
+  }, { renamedFile });
+  await page.getByTitle('Open Locations & connections').click();
+  await locations.getByRole('button', { name: /Local project folder/ }).click();
+  await locations.getByRole('button', { name: 'Open Orphaned independent copy.cardforge' }).click();
+  await expect(choice).toBeVisible();
+  await choice.getByRole('button', { name: 'Open independent copy' }).click();
+  await expect.poll(async () => (await remainingSets()).length).toBe(beforeAmbiguousCopy.length + 1);
+  expect((await remainingSets()).filter((id) => id === 'touch-companion-1')).toHaveLength(1);
+  const afterCopy = await listFiles();
+  expect(afterCopy[firstName]).toEqual(saved[firstName]);
+  expect(afterCopy['project.cardforge']).toEqual(backupBytes);
+  expect(afterCopy['Orphaned independent copy.cardforge']).toEqual(after[renamedFile]);
 });
 
 for (const surface of ['desk', 'library', 'library-edit'] as const) {
