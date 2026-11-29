@@ -9,10 +9,12 @@ import {
   isRecognizedImageFieldOverrideColumn,
   parseFieldStyleColumnHeader,
   parseImageFieldOverrideColumnHeader,
+  setImageFieldValue,
 } from '@/domain/rendering';
 import type { TCGCardTemplate, TemplateFieldDefinition } from '@/domain/templates';
 import { validateCardDataAgainstFieldContracts } from '@/domain/templates';
 import { completeCardDataWithTemplateDefaults } from '@/features/card-generator/lib/cardDataDefaults';
+import { getUnmappedRequiredFieldKeys } from './bulkMapping';
 import {
   createBulkFaceFieldDefinitions,
   getBackingTemplateFieldKey,
@@ -49,12 +51,7 @@ export const createBulkPreview = ({
   }
 
   const requiredFieldKeys = fieldDefinitions.filter((field) => field.required).map((field) => field.key);
-  const mappedFieldKeys = new Set(
-    Object.values(columnMapping)
-      .map((value) => value?.trim())
-      .filter((value): value is string => !!value)
-  );
-  const unmappedRequiredFields = requiredFieldKeys.filter((key) => !mappedFieldKeys.has(key));
+  const unmappedRequiredFields = getUnmappedRequiredFieldKeys(fieldDefinitions, columnMapping);
   if (!partialRevision && unmappedRequiredFields.length > 0) {
     globalWarnings.push(`Required template fields are not mapped: ${unmappedRequiredFields.join(', ')}`);
   }
@@ -134,14 +131,22 @@ export const createBulkDisplayCards = ({
 
   for (let i = 1; i < rows.length; i += 1) {
     const values = rows[i];
-    const cardData: CardData = {};
-    const backingData: CardData = {};
+    let cardData: CardData = {};
+    let backingData: CardData = {};
 
     const assignMappedValue = (mappedKey: string, value: string | number) => {
+      const field = bulkFieldDefinitions.find((item) => item.key === mappedKey);
       if (isBackingBulkFieldKey(mappedKey)) {
-        backingData[getBackingTemplateFieldKey(mappedKey)] = value;
+        const key = getBackingTemplateFieldKey(mappedKey);
+        if (field?.isImage) {
+          backingData = setImageFieldValue(backingData, key, String(value));
+        }
+        else backingData[key] = value;
       } else {
-        cardData[mappedKey] = value;
+        if (field?.isImage) {
+          cardData = setImageFieldValue(cardData, mappedKey, String(value));
+        }
+        else cardData[mappedKey] = value;
       }
     };
 

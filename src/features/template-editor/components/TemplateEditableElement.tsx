@@ -5,6 +5,7 @@ import type { CSSProperties, PointerEvent } from 'react';
 import type { CardData } from '@/domain/cards';
 import {
   getImageFieldKeyForElement,
+  isFixedImage,
   resolveImageElementOverrides,
 } from '@/domain/rendering';
 import type { FreeformCardElement } from '@/domain/templates';
@@ -30,6 +31,7 @@ const RESIZE_HANDLES: Array<{ handle: ResizeHandle; className: string; cursor: s
 
 interface TemplateEditableElementProps {
   element: FreeformCardElement;
+  renderElement: FreeformCardElement;
   livePreviewData: CardData;
   selected: boolean;
   zoom: number;
@@ -45,6 +47,7 @@ interface TemplateEditableElementProps {
 
 export function TemplateEditableElement({
   element,
+  renderElement,
   livePreviewData,
   selected,
   zoom,
@@ -55,8 +58,8 @@ export function TemplateEditableElement({
 }: TemplateEditableElementProps) {
   if (element.visible === false) return null;
 
-  const imageResolution = element.type === 'image'
-    ? resolveImageElementOverrides(element, livePreviewData, getImageFieldKeyForElement(element))
+  const imageResolution = renderElement.type === 'image'
+    ? resolveImageElementOverrides(renderElement, isFixedImage(renderElement) ? {} : livePreviewData, getImageFieldKeyForElement(renderElement))
     : null;
   const interactionElement = imageResolution?.element ?? element;
   const layerTransform = [

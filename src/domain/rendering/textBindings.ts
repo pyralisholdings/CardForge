@@ -181,6 +181,7 @@ export function getGeneratorImageFieldKeyForElement(
   const explicitContract = template.fieldContracts?.find((contract) => (
     contract.type === 'image' && contract.elementId === element.id
   ));
+  if (explicitContract?.fixed) return undefined;
   if (explicitContract?.key) return explicitContract.key;
 
   const boundKey = getBoundImageFieldKey(element);
@@ -233,7 +234,7 @@ export function extractUniquePlaceholderKeys(template?: TCGCardTemplate): Extrac
         placeholderMap.set(imageFieldKey, { key: imageFieldKey, defaultValue });
       }
 
-      processStringForPlaceholders(source);
+      if (!explicitContract?.fixed) processStringForPlaceholders(source);
     } else {
       processStringForPlaceholders(element.content);
     }

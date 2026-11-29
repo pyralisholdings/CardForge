@@ -9,6 +9,7 @@ import {
   undoTemplateEditorState,
 } from '@/features/template-editor/lib/templateEditorState';
 import type { FreeformCanvas, TCGCardTemplate } from '@/domain/templates';
+import { reconcileScopedImageFieldBinding } from '@/features/template-editor/lib/templateVariableContracts';
 
 const canvas = (elementIds: string[]): FreeformCanvas => ({
   width: 300,
@@ -36,6 +37,16 @@ const template = (
 });
 
 describe('templateEditorState', () => {
+  it('undoes a changed image source and its reconciled binding together', () => {
+    const initialTemplate: TCGCardTemplate = { ...template('images', []), fieldContracts: [{ key: 'old', elementId: 'art', type: 'image', required: true }], freeformCanvas: { width: 100, height: 100, elements: [{ id: 'art', name: 'Art', type: 'image', x: 0, y: 0, width: 50, height: 50, zIndex: 1, imageSource: '{{old}}' }] } };
+    const initial = createTemplateEditorState(initialTemplate);
+    const typed = commitTemplateEditorState(initial, (current) => ({ ...current, freeformCanvas: { ...current.freeformCanvas!, elements: [{ ...current.freeformCanvas!.elements[0], imageSource: '{{new}}' }] } }));
+    const reconciled = commitTemplateEditorState(typed, (current) => reconcileScopedImageFieldBinding(current, 'art', '{{old}}'), false);
+    expect(reconciled.currentTemplate.fieldContracts?.[0].key).toBe('new');
+    const undone = undoTemplateEditorState(reconciled);
+    expect(undone.currentTemplate.freeformCanvas?.elements[0].imageSource).toBe('{{old}}');
+    expect(undone.currentTemplate.fieldContracts?.[0].key).toBe('old');
+  });
   it('initializes selection from the template canvas', () => {
     const state = createTemplateEditorState(template('initial', ['front-a', 'front-b']));
 

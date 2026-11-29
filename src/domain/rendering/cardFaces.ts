@@ -1,6 +1,7 @@
 import type { CardData, CardFace } from '@/domain/cards';
 import type { FreeformCanvas, TCGCardTemplate } from '@/domain/templates';
 import { buildTextBinding, getBoundImageFieldKey } from './textBindings';
+import { isRenderableImageSource, markFixedImage } from './imageSources';
 import type { DisplayCard } from './types';
 
 const IMAGE_FIELD_OVERRIDE_DATA_PREFIX = '__cardforgeImageField.';
@@ -33,8 +34,16 @@ const materializeExplicitImageFieldBindings = (
     // materialize a live per-card image field over its durable blank state.
     if (element.imageSource === '__cardforge_deleted_media_blank__') return element;
     const contract = imageContractByElementId.get(element.id);
-    if (!contract || !hasImageFieldInput(data, contract.key)) return element;
-    if (getBoundImageFieldKey(element) === contract.key) return element;
+    if (contract?.fixed) {
+      const source = element.imageSource || element.content || '';
+      const fixedSource = isRenderableImageSource(source) ? source : contract.defaultValue ?? source;
+      changed = true;
+      return markFixedImage({ ...element, imageSource: fixedSource, content: fixedSource });
+    }
+    if (!contract) return element;
+    const boundKey = getBoundImageFieldKey(element);
+    if (!hasImageFieldInput(data, contract.key) && contract.defaultValue === undefined) return element;
+    if (boundKey === contract.key && contract.defaultValue === undefined) return element;
 
     const fallback = contract.defaultValue ?? element.imageSource ?? element.content ?? '';
     changed = true;

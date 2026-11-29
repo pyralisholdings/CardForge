@@ -161,6 +161,7 @@ const templateFieldContractSchema = z.object({
   elementId: boundedString(255).optional(),
   label: boundedString(255).optional(),
   type: z.enum(['text', 'structuredRows', 'image']).optional(),
+  fixed: z.boolean().optional(),
   required: z.boolean().optional(),
   multiline: z.boolean().optional(),
   defaultValue: boundedString(20_000).optional(),
@@ -180,7 +181,11 @@ const templateFieldContractSchema = z.object({
   writingMode: z.enum(['horizontal-tb', 'vertical-rl', 'vertical-lr']).optional(),
   lineHeight: boundedString(100).optional(),
   letterSpacing: boundedString(100).optional(),
-}).strict();
+}).strict().superRefine((field, context) => {
+  if (field.fixed !== undefined && (field.type !== 'image' || !field.elementId?.trim())) {
+    context.addIssue({ code: 'custom', path: ['fixed'], message: 'Image intent requires an image field and its elementId.' });
+  }
+});
 
 export const templateDraftSchema = z.object({
   id: boundedTrimmedString(255).nullable().optional(),

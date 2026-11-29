@@ -24,6 +24,13 @@ import type { TCGCardTemplate } from '@/domain/templates';
 import { buildBulkRevisionPlan } from '@/features/card-generator/lib/bulkRevision';
 
 describe('bulk generation helpers', () => {
+  it('allows an omitted required field with an authored default but rejects a supplied blank', () => {
+    const field = { key: 'Title', label: 'Title', control: 'input' as const, editor: 'text-editor' as const, contentModel: 'text' as const, required: true, isImage: false, isMultiline: false, supportsRichText: true, defaultValue: 'Ace' };
+    const omitted = createBulkPreview({ rows: [['Other'], ['value']], columnMapping: { Other: '' }, fieldDefinitions: [field] });
+    expect(omitted.globalWarnings.some((warning) => warning.includes('Required template fields'))).toBe(false);
+    const blank = createBulkPreview({ rows: [['Title'], ['']], columnMapping: { Title: 'Title' }, fieldDefinitions: [field] });
+    expect(blank.rowWarnings).toContain('Row 2: Missing value for Title');
+  });
   it('builds initial column mapping with case-insensitive matching', () => {
     const headers = ['RulesText', 'TYPELINE', 'unknownCol'];
     const fieldKeys = ['rulesText', 'typeLine', 'setCode'];
