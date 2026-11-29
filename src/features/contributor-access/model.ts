@@ -46,6 +46,12 @@ export interface ContributorAccessProjection {
   scopes: readonly ContributorScope[];
 }
 
+export interface ContributorCoreGrants {
+  submitAssets: boolean;
+  submitTemplates: boolean;
+  review: boolean;
+}
+
 export interface ContributorAccessSessionState {
   sessionKey: string | null;
   projection: ContributorAccessProjection;
@@ -103,19 +109,24 @@ export const resolveContributorScopes = ({
   profileStatus,
   canDraftCampaigns,
   canEditRoadmap = false,
+  coreGrants,
 }: {
   isOwner: boolean;
   profileStatus: ContributorProfileStatus | null;
   canDraftCampaigns: boolean;
   canEditRoadmap?: boolean;
+  coreGrants?: ContributorCoreGrants;
 }): ContributorScope[] => {
   if (isOwner) return [...CONTRIBUTOR_SCOPES];
   if (profileStatus !== 'active') return [];
 
+  // Missing grants retain the pre-split behavior during the transition. The
+  // profile owner must distinguish legacy identities from newly granted ones
+  // before passing explicit values; this fallback is not a new-grant policy.
   return [
-    'assets.submit',
-    'assets.review',
-    'library.submit',
+    ...((coreGrants?.submitAssets ?? true) ? ['assets.submit' as const] : []),
+    ...((coreGrants?.review ?? true) ? ['assets.review' as const] : []),
+    ...((coreGrants?.submitTemplates ?? true) ? ['library.submit' as const] : []),
     ...(canDraftCampaigns ? ['campaigns.draft' as const] : []),
     ...(canEditRoadmap ? ['roadmap.edit' as const] : []),
   ];

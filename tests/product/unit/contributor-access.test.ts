@@ -26,6 +26,14 @@ import { assertDerivativeAccess } from '@/features/marketing-content/server/medi
 import { getVisibleCampaignDerivatives } from '@/features/marketing-content/server/storeShared';
 
 describe('Contributor access', () => {
+  it('resolves independent job grants without conferring Owner or unrelated authority', () => {
+    const base = { isOwner: false, profileStatus: 'active' as const, canDraftCampaigns: false };
+    expect(resolveContributorScopes({ ...base, coreGrants: { submitAssets: true, submitTemplates: false, review: false } })).toEqual(['assets.submit']);
+    expect(resolveContributorScopes({ ...base, coreGrants: { submitAssets: false, submitTemplates: true, review: false } })).toEqual(['library.submit']);
+    expect(resolveContributorScopes({ ...base, coreGrants: { submitAssets: false, submitTemplates: false, review: true } })).toEqual(['assets.review']);
+    expect(resolveContributorScopes({ ...base, canDraftCampaigns: true, coreGrants: { submitAssets: false, submitTemplates: false, review: false } })).toEqual(['campaigns.draft']);
+    expect(resolveContributorScopes({ ...base, profileStatus: 'suspended', canDraftCampaigns: true, coreGrants: { submitAssets: true, submitTemplates: true, review: true } })).toEqual([]);
+  });
   it('resolves Roadmap editing only for an active explicitly granted Contributor or an Owner', () => {
     expect(resolveContributorScopes({ isOwner: false, profileStatus: 'active', canDraftCampaigns: false })).not.toContain('roadmap.edit');
     expect(resolveContributorScopes({ isOwner: false, profileStatus: 'active', canDraftCampaigns: false, canEditRoadmap: true })).toContain('roadmap.edit');
