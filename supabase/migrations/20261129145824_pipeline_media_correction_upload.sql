@@ -260,7 +260,8 @@ begin
    select coalesce(revision_number,1) into live_revision from public.cardforge_contributor_asset_submissions
      where id=(select contributor_submission_id from public.cardforge_asset_registry where asset_id=live_asset_id)
        and lineage_id=attempt.lineage_id and contributor_id=p_actor;
-   if live_version is null or live_revision is null then raise exception 'pipeline_upload_prior_commitment'; end if;
+   if live_version is null or live_revision is null or parent.base_revision_number is distinct from live_revision
+     then raise exception 'pipeline_upload_prior_commitment'; end if;
  end if;
  -- Older ordinary media submissions have no stored ordinal; they are the
  -- conceptual first revision and retain their exact original row unchanged.

@@ -218,8 +218,8 @@ begin
  values(live_id,line,'live-correction-author','icons','Published original','published','approved','free',asset,asset,1,now(),'https://example.invalid/live.svg');
  update public.cardforge_asset_registry set contributor_submission_id=live_id where asset_id=asset;
  insert into public.cardforge_contributor_asset_submissions(id,lineage_id,contributor_id,asset_type,name,status,editorial_review_status,
-   editorial_reviewed_at,author_review_note,calculated_access_tier,target_registry_asset_id,revision_number,source_url)
- values(parent,line,'live-correction-author','icons','Reviewed correction','voting','revise',reviewed,'Review note','contributor',asset,2,'https://example.invalid/reviewed.svg');
+   editorial_reviewed_at,author_review_note,calculated_access_tier,target_registry_asset_id,base_revision_number,revision_number,source_url)
+ values(parent,line,'live-correction-author','icons','Reviewed correction','voting','revise',reviewed,'Review note','contributor',asset,1,2,'https://example.invalid/reviewed.svg');
  version:=public.cardforge_media_parent_content_version(parent);
  reservation:=public.cardforge_reserve_pipeline_media_correction_upload('live-correction-author',child,parent,reviewed,version,descriptor,digest);
  insert into storage.objects(bucket_id,name) values('cardforge-pipeline-correction-sources',reservation->>'storagePath');
