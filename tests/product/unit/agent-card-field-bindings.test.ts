@@ -94,6 +94,19 @@ const makeLiteralContractTemplate = (): TCGCardTemplate => ({
 });
 
 describe('agent card generation field bindings', () => {
+  it('does not turn an example into a binding fallback when the element has no text', () => {
+    const template = makeLiteralContractTemplate();
+    const element = template.freeformCanvas!.elements.find((item) => item.id === 'card-name')!;
+    delete element.content;
+    template.fieldContracts![0] = { ...template.fieldContracts![0], defaultValue: undefined, example: 'Example only' };
+    const resolved = materializeTemplateFieldBindings(template);
+    expect(resolved.freeformCanvas!.elements.find((item) => item.id === 'card-name')!.content).toBe('{{card_name}}');
+    expect(extractTemplateFieldDefinitions(resolved).find((field) => field.key === 'card_name')?.defaultValue).toBeUndefined();
+    template.fieldContracts![0].defaultValue = '';
+    const blankDefault = materializeTemplateFieldBindings(template);
+    expect(blankDefault.freeformCanvas!.elements.find((item) => item.id === 'card-name')!.content).toBe('{{card_name:""}}');
+    expect(extractTemplateFieldDefinitions(blankDefault).find((field) => field.key === 'card_name')?.defaultValue).toBe('');
+  });
   it('materializes explicit whole-element text contracts into native Template bindings', () => {
     const template = materializeTemplateFieldBindings(makeLiteralContractTemplate());
     const elements = template.freeformCanvas?.elements ?? [];
