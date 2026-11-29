@@ -108,6 +108,10 @@ describe('explicit image field rendering contracts', () => {
     const cleared = setImageFieldValue({}, 'artwork', '');
     const artwork = getCardFaceCanvas({ ...displayCard(cleared), template: bound }, 'front')?.elements[0];
     expect(artwork && resolveFreeformImageUrl(artwork, cleared)).toBe('');
+    const staticSource = { ...bound, freeformCanvas: { ...bound.freeformCanvas!, elements: [artworkElement] }, fieldContracts: [{ ...bound.fieldContracts[0], defaultValue: cardArtwork }] };
+    const staticCard = { ...displayCard({}), template: staticSource };
+    const projected = getCardFaceCanvas(staticCard, 'front')?.elements[0];
+    expect(projected && resolveFreeformImageUrl(projected, staticCard.data)).toBe(cardArtwork);
   });
 
   it('uses the fixed artwork instead of a retained per-card value', () => {

@@ -101,6 +101,7 @@ export function GenerationWorkspace(props: GenerationWorkspaceProps) {
           template: selectedTemplate,
           backingTemplate: selectedBackingTemplate,
           backingTemplateId: selectedBackingTemplate?.id ?? null,
+          backingData: selectedBackingTemplate?.templatePreviewData ?? {},
           setId: activeCardSet.id,
           setName: activeCardSet.name,
           data: selectedTemplate.templatePreviewData || {},

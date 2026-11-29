@@ -42,7 +42,7 @@ const materializeExplicitImageFieldBindings = (
     }
     if (!contract) return element;
     const boundKey = getBoundImageFieldKey(element);
-    if (!hasImageFieldInput(data, contract.key) && (contract.defaultValue === undefined || boundKey !== contract.key)) return element;
+    if (!hasImageFieldInput(data, contract.key) && contract.defaultValue === undefined) return element;
     if (boundKey === contract.key && contract.defaultValue === undefined) return element;
 
     const fallback = contract.defaultValue ?? element.imageSource ?? element.content ?? '';
@@ -73,7 +73,7 @@ export const getCardFaceData = (
   face: CardFace,
 ): CardData => {
   if (face === 'back' && card.backingTemplate) {
-    return card.backingData ?? card.backingTemplate.templatePreviewData ?? {};
+    return card.backingData ?? {};
   }
   return card.data;
 };

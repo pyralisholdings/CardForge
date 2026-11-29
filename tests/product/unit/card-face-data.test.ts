@@ -28,7 +28,7 @@ describe('generated card face data', () => {
     });
   });
 
-  it('keeps legacy cards compatible by falling back to template preview data', () => {
+  it('does not treat back Template preview examples as authored card data', () => {
     const card: DisplayCard = {
       uniqueId: 'legacy-card',
       template: template('front'),
@@ -36,6 +36,6 @@ describe('generated card face data', () => {
       data: { title: 'Front' },
     };
 
-    expect(getCardFaceData(card, 'back')).toEqual({ title: 'Legacy preview' });
+    expect(getCardFaceData(card, 'back')).toEqual({});
   });
 });
