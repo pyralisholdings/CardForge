@@ -38,6 +38,17 @@ describe('Contributor access endpoint', () => {
     expect(f.upsert).not.toHaveBeenCalled();
   });
 
+  it('reports Marketing as effective only when its saved grant and the site gate both permit it', async () => {
+    f.profile.mockResolvedValue({ status: 'active', canDraftCampaigns: true, coreGrants: { submitAssets: false, submitTemplates: false, review: false } });
+    vi.stubEnv('CARDFORGE_EXTENDED_CONTRIBUTIONS_ENABLED', 'false');
+    try {
+      expect(await (await GET(request(true))).json()).toEqual({ active: true, scopes: [] });
+      vi.stubEnv('CARDFORGE_EXTENDED_CONTRIBUTIONS_ENABLED', 'true');
+      expect(await (await GET(request(true))).json()).toEqual({ active: true, scopes: ['campaigns.draft'] });
+      expect(f.upsert).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('retains the existing enrollment path for ordinary access requests', async () => {
     f.profile.mockResolvedValue({ status: 'active', canDraftCampaigns: false });
     expect((await GET(request())).status).toBe(200);
