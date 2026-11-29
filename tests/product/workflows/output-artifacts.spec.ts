@@ -349,6 +349,7 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   await expect(status).toContainText(/Rendering [1-7] of 8/);
   await status.getByRole('button', { name: 'Cancel export', exact: true }).click();
   await expect(status).toContainText('Export cancelled. No download was requested.');
+  await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
   expect(downloads).toBe(0);
   await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
   expect(await page.evaluate(async () => {
@@ -367,8 +368,42 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   const zip = await JSZip.loadAsync(await readFile(file));
   expect(Object.keys(zip.files).filter(name => name.endsWith('.png'))).toHaveLength(8);
   expect(downloads).toBe(1);
+  await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
   await expect(status).toContainText('Download requested. Check your browser downloads.');
   await expect(status.getByRole('button', { name: 'Save again', exact: true })).toBeVisible();
+});
+
+test('reports a blocked PNG renderer and allows a retry', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    const original = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'srcdoc')!;
+    (window as unknown as { blockCardPngFrame: boolean }).blockCardPngFrame = true;
+    Object.defineProperty(HTMLIFrameElement.prototype, 'srcdoc', {
+      ...original,
+      set(value: string) {
+        const blocked = (window as unknown as { blockCardPngFrame: boolean }).blockCardPngFrame;
+        original.set!.call(this, blocked && value.includes('cardforge-png-ready') ? '<!doctype html>' : value);
+      },
+    });
+  });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, exportSample: true });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await openScaleSet(page, 100);
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  let downloads = 0;
+  page.on('download', () => { downloads += 1; });
+  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
+  await expect(status).toContainText('The isolated card renderer could not start.', { timeout: 30_000 });
+  await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  expect(downloads).toBe(0);
+  await page.evaluate(() => { (window as unknown as { blockCardPngFrame: boolean }).blockCardPngFrame = false; });
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  expect(await (await pending).failure()).toBeNull();
+  expect(downloads).toBe(1);
+  await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
 });
 
 test('recovers an interrupted PNG export when the browser refuses cleanup', async ({ page }) => {
