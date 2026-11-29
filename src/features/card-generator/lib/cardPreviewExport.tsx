@@ -463,10 +463,17 @@ export function createCardFaceExportRenderer(
           if (transform !== 'none') matrix = new DOMMatrix(transform).multiply(matrix);
         }
         const box = transformedImageDimensions(parseFloat(style.width), parseFloat(style.height), matrix);
+        // With object-fit: none, the image keeps its intrinsic CSS-pixel size;
+        // its surrounding element can be much smaller or larger and clip it.
+        const intrinsic = style.objectFit === 'none'
+          ? transformedImageDimensions(image.naturalWidth, image.naturalHeight, matrix)
+          : null;
         const scope = `card:${card.uniqueId}:${face}:image:${index + 1}`;
         const detail = measureSourceImageDetail({ scope, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight,
           boxWidthMm: box.width / rootWidth * geometry.trimWidthMm,
           boxHeightMm: box.height / rootHeight * geometry.trimHeightMm,
+          intrinsicWidthMm: intrinsic ? intrinsic.width / rootWidth * geometry.trimWidthMm : undefined,
+          intrinsicHeightMm: intrinsic ? intrinsic.height / rootHeight * geometry.trimHeightMm : undefined,
           objectFit: style.objectFit });
         if (detail) sourceDetails.set(scope, detail);
       });
