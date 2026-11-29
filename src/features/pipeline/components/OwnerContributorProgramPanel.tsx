@@ -1,6 +1,7 @@
 "use client";
 
 import { configurationReceipt, pipelineSettingsSnapshot } from '../lib/ownerProgramRoutingContract';
+import { ownerPipelineDecisionReceipt } from '../lib/ownerPipelineDecisionContract';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Crown, Save, Users } from 'lucide-react';
@@ -38,6 +39,17 @@ import { readReviewPublication, resolvePipelineReviewTarget, type PipelineReview
 
 interface PipelineItemsResponse {
   program: PipelineProgramView;
+}
+
+/** A successful response is not proof unless the receipt confirms this exact revision. */
+async function readCommittedDecisionReceipt(response: Response, submissionId: string) {
+  const body = await response.json() as { receipt?: unknown };
+  const receipt = ownerPipelineDecisionReceipt.safeParse(body.receipt);
+  if (!receipt.success || receipt.data.submissionId !== submissionId
+    || receipt.data.outcome !== 'committed' || receipt.data.committed !== true) {
+    throw new Error('The exact decision receipt could not be confirmed.');
+  }
+  return receipt.data;
 }
 
 export function OwnerContributorProgramPanel({
@@ -168,10 +180,12 @@ export function OwnerContributorProgramPanel({
         body: JSON.stringify(input),
       });
       if (!response.ok) { rejected = response.status < 500; throw new Error(await readApiErrorMessage(response, 'Asset control outcome is unconfirmed.')); }
-      const result = await response.json() as PipelineItemsResponse & { receipt?: { committed: boolean | null; refreshComplete: boolean; activityRecorded: boolean | null } };
-      let followupIncomplete = result.receipt?.committed === true && (!result.receipt.refreshComplete || !result.receipt.activityRecorded);
-      try { if (target && onSelectionMutated) await onSelectionMutated(); else if (!await loadProgram()) followupIncomplete = true; }
-      catch { followupIncomplete = true; }
+      const receipt = await readCommittedDecisionReceipt(response, submissionId);
+      let followupIncomplete = !receipt.refreshComplete || receipt.activityRecorded !== true || receipt.refreshFailures.length > 0 || receipt.nextAction === 'read';
+      try {
+        const refreshed = target && onSelectionMutated ? await onSelectionMutated() : await loadProgram();
+        if (refreshed === false) followupIncomplete = true;
+      } catch { followupIncomplete = true; }
       setLastSavedAt(new Date().toISOString());
       onDirtyChange?.(false);
       toast(followupIncomplete ? { title: 'Asset control committed', description: 'Refresh or activity is incomplete. Read current state rather than repeating the decision.' } : success ?? { title: 'Asset control saved', description: 'The owner override and automatic recommendation are now synchronized.' });
@@ -202,10 +216,12 @@ export function OwnerContributorProgramPanel({
         body: JSON.stringify(input),
       });
       if (!response.ok) { rejected = response.status < 500; throw new Error(await readApiErrorMessage(response, 'Editorial review outcome is unconfirmed.')); }
-      const result = await response.json() as PipelineItemsResponse & { receipt?: { committed: boolean | null; refreshComplete: boolean; activityRecorded: boolean | null } };
-      let followupIncomplete = result.receipt?.committed === true && (!result.receipt.refreshComplete || !result.receipt.activityRecorded);
-      try { if (target && onSelectionMutated) await onSelectionMutated(); else if (!await loadProgram()) followupIncomplete = true; }
-      catch { followupIncomplete = true; }
+      const receipt = await readCommittedDecisionReceipt(response, submissionId);
+      let followupIncomplete = !receipt.refreshComplete || receipt.activityRecorded !== true || receipt.refreshFailures.length > 0 || receipt.nextAction === 'read';
+      try {
+        const refreshed = target && onSelectionMutated ? await onSelectionMutated() : await loadProgram();
+        if (refreshed === false) followupIncomplete = true;
+      } catch { followupIncomplete = true; }
       setLastSavedAt(new Date().toISOString());
       onDirtyChange?.(false);
       toast(followupIncomplete ? { title: 'Editorial review committed', description: 'Refresh or activity is incomplete. Read current state rather than repeating the decision.' } : { title: 'Editorial review saved', description: 'The exact revision now carries the recorded publication-quality decision.' });

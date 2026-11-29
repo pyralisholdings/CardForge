@@ -366,6 +366,10 @@ window.fetch = async (input, init) => {
         ownerDecisionWritten = true;
         if (params.get('ownerDecisionReceipt') === 'uncertain') return Response.json({ error: { message: 'The native decision outcome is unconfirmed.', retryable: false }, receipt: { ...committedReceipt, outcome: 'uncertain', committed: null, refreshComplete: false, activityRecorded: null } }, { status: 503 });
         if (params.get('ownerDecisionReceipt') === 'rejected') return Response.json({ error: { message: 'Exact reviewed evidence changed; decision rejected.', retryable: false } }, { status: 409 });
+        if (params.get('ownerDecisionReceipt') === 'missing') return Response.json({ snapshot: null });
+        if (params.get('ownerDecisionReceipt') === 'wrongTarget') return Response.json({ receipt: { ...committedReceipt, submissionId: newer.id } });
+        if (params.get('ownerDecisionReceipt') === 'inconsistent') return Response.json({ receipt: { ...committedReceipt, committed: null } });
+        if (params.get('ownerDecisionReceipt') === 'callbackFalse') return Response.json({ receipt: { ...committedReceipt, nextAction: 'none' }, snapshot: null });
         if (params.get('sourceEvidenceReceipt') === 'uncertain') return new Response('Unstructured failure', { status: 503 });
         const body = JSON.parse(String(init?.body));
         if (params.has('sourceEvidenceReceipt')) await new Promise<void>(resolve => { proof.releaseEvidencePost = resolve; });
@@ -539,7 +543,7 @@ function Proof() {
     <button onClick={() => { trigger.current = document.activeElement as HTMLElement; setMode('global'); }}>Pipeline operations</button>
     {mode ? <EnvironmentToolLayer id="library-context-proof" presentation={mode === 'global' ? 'inline' : 'sheet'} title={mode === 'global' ? 'Pipeline operations' : 'Review & manage'} eyebrow="Library" summary="Synthetic selected revision 1" closeLabel="Close Pipeline tool" onClose={close} dirty={dirty} closeBlocked={Boolean(closeBlocked)} onDirtyCloseRequest={() => { if (closeBlocked) setBlockedNotice(true); else setConfirm(true); }}><div className="w-full min-w-0 overflow-auto">
       {blockedNotice && closeBlocked ? <p role="status">{closeBlocked}</p> : null}{draft ? <pre data-testid="local-template-draft">{draft}</pre> : null}{confirm ? <div role="alertdialog" aria-label="Unsaved changes"><p>Discard changes?</p><button onClick={() => setConfirm(false)}>Keep editing</button><button onClick={close}>Discard changes</button></div> : null}
-      {mode === 'revise' ? <LibraryRevisionEntry target={target} kind={params.has('template') ? 'templates' : 'elementPresets'} onDirtyChange={setDirty} onCloseBlockedChange={setCloseBlocked} onTemplateDraft={value => setDraft(JSON.stringify(value))} /> : <OwnerContributorProgramPanel target={mode === 'global' ? undefined : target} onDirtyChange={setDirty} onRevise={() => setMode('revise')} />}
+      {mode === 'revise' ? <LibraryRevisionEntry target={target} kind={params.has('template') ? 'templates' : 'elementPresets'} onDirtyChange={setDirty} onCloseBlockedChange={setCloseBlocked} onTemplateDraft={value => setDraft(JSON.stringify(value))} /> : <OwnerContributorProgramPanel target={mode === 'global' ? undefined : target} onDirtyChange={setDirty} onRevise={() => setMode('revise')} onSelectionMutated={params.get('ownerDecisionReceipt') === 'callbackFalse' ? async () => false : undefined} />}
     </div></EnvironmentToolLayer> : null}</EnvironmentShell>;
 }
 function QueueProof() {

@@ -1264,6 +1264,29 @@ for (const decision of ['control', 'editorial'] as const) test(`@golden committe
   expect(requests.filter(request => request.method === 'PUT')).toHaveLength(1);
   expect(evidence.mutations).toEqual([]); expect(evidence.errors).toEqual([]);
 });
+for (const receipt of ['missing', 'wrongTarget', 'inconsistent'] as const) test(`@golden Owner review ${receipt} receipt stays unconfirmed`, async ({ page }) => {
+  await mount(page, `?ownerDecisionReceipt=${receipt}`);
+  await page.getByRole('button', { name: 'Review & manage', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Review outcome', exact: true }).selectOption('pending');
+  await page.getByRole('button', { name: 'Save editorial review', exact: true }).click();
+  const status = page.getByRole('status').filter({ hasText: 'Editorial review not confirmed' });
+  await expect(status).toContainText('The exact decision receipt could not be confirmed.');
+  await expect(status).toContainText('Read this exact revision before any further write; do not replay automatically.');
+  await expect(page.getByRole('button', { name: 'Save editorial review', exact: true })).toBeVisible();
+  const requests = await page.evaluate(() => (window as typeof window & { libraryRequests: { method: string }[] }).libraryRequests);
+  expect(requests.filter(request => request.method === 'PUT')).toHaveLength(1);
+});
+for (const decision of ['control', 'editorial'] as const) test(`@golden Owner ${decision} commit preserves failed contextual refresh`, async ({ page }) => {
+  await mount(page, '?ownerDecisionReceipt=callbackFalse');
+  await page.getByRole('button', { name: 'Review & manage', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  if (decision === 'editorial') await page.getByRole('combobox', { name: 'Review outcome', exact: true }).selectOption('pending');
+  await page.getByRole('button', { name: decision === 'control' ? 'Save control' : 'Save editorial review', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: decision === 'control' ? 'Asset control committed' : 'Editorial review committed' })).toContainText('Refresh or activity is incomplete');
+  const requests = await page.evaluate(() => (window as typeof window & { libraryRequests: { method: string }[] }).libraryRequests);
+  expect(requests.filter(request => request.method === 'PUT')).toHaveLength(1);
+});
 test('@golden source evidence receipt preserves committed observations and audit refresh warnings', async ({ page }) => {
   const evidence = await mount(page, '?sourceEvidenceReceipt=followups');
   const trace = page.getByRole('textbox', { name: 'Technical source trace', exact: true });
