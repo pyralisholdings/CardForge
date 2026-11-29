@@ -19,6 +19,10 @@ export type DeskSurfaceReturnContext = {
 
 export type LibrarySurfaceReturnContext = {
   kind: 'library';
+  openedSetId?: string;
+  openedSetScope?: string;
+  cardQuery?: string;
+  openedSetScrollTop?: number;
   updatesOnly?: boolean;
   scope: 'personal' | 'published' | 'pipeline' | 'campaigns';
   objectId: string | null;
@@ -37,6 +41,11 @@ export type LibrarySurfaceReturnContext = {
 };
 
 export type SurfaceReturnContext = DeskSurfaceReturnContext | LibrarySurfaceReturnContext;
+
+/** An opened Set may only be restored into the browser scope that supplied it. */
+export const libraryReturnMatchesScope = (context: LibrarySurfaceReturnContext, scope: string): boolean => (
+  !context.openedSetId || context.openedSetScope === scope
+);
 
 type StoredContext = { createdAt: number; value: SurfaceReturnContext };
 type StoredContexts = { version: 1; entries: Record<string, StoredContext> };
@@ -111,7 +120,11 @@ const normalizeContext = (value: unknown): SurfaceReturnContext | null => {
     const libraryTypes = Array.isArray(record.libraryTypes) ? record.libraryTypes.map(textValue).filter((value): value is string => value !== null).slice(0, 40) : undefined;
     const libraryTags = Array.isArray(record.libraryTags) ? record.libraryTags.map(textValue).filter((value): value is string => value !== null).slice(0, 40) : undefined;
     const libraryTagMatch = oneOf(record.libraryTagMatch, ['any', 'all'] as const) ?? undefined;
-    return { kind: 'library', scope, objectId, query, source, itemKind, sort, density, sharedType, scrollTop, ...attention, ...(librarySources ? { librarySources } : {}), ...(libraryKinds ? { libraryKinds } : {}), ...(libraryTypes ? { libraryTypes } : {}), ...(libraryTags ? { libraryTags } : {}), ...(libraryTagMatch ? { libraryTagMatch } : {}) };
+    const openedSetId = textValue(record.openedSetId) ?? undefined;
+    const openedSetScope = textValue(record.openedSetScope) ?? undefined;
+    const cardQuery = textValue(record.cardQuery) ?? undefined;
+    const openedSetScrollTop = scrollValue(record.openedSetScrollTop) ?? undefined;
+    return { kind: 'library', scope, objectId, query, source, itemKind, sort, density, sharedType, scrollTop, ...attention, ...(openedSetId ? { openedSetId } : {}), ...(openedSetScope ? { openedSetScope } : {}), ...(cardQuery !== undefined ? { cardQuery } : {}), ...(openedSetScrollTop !== undefined ? { openedSetScrollTop } : {}), ...(librarySources ? { librarySources } : {}), ...(libraryKinds ? { libraryKinds } : {}), ...(libraryTypes ? { libraryTypes } : {}), ...(libraryTags ? { libraryTags } : {}), ...(libraryTagMatch ? { libraryTagMatch } : {}) };
   }
 
   return null;

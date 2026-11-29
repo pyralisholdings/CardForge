@@ -12,6 +12,8 @@ import { useProjectStore } from '../store/workspaceStore';
 import type { ProjectPersistenceScope } from '../persistence/projectPersistenceScope';
 import { beginProjectCardEdit, removeProjectCard } from './cardEditSession';
 
+export { getTemplateReferenceSets } from '../model/setTemplateOwnership';
+
 export const hydrateProjectLibraryWorkspaceForScope = (
   scope: ProjectPersistenceScope,
 ) => hydrateProjectWorkspaceForScope(scope);

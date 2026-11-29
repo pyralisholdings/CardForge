@@ -8,6 +8,7 @@ import { accountLibraryKindLabels } from '../components/AccountLibraryItemRow';
 import { getPersonalLibraryStatus, type LibraryViewItem } from '../components/LibraryObjectPresentation';
 import { useAccountLibraryProjection } from './useAccountLibraryProjection';
 import { useLibrarySharedProjection } from './useLibrarySharedProjection';
+import type { AccountLibraryItem } from '../model/accountLibrary';
 
 /** Search/filter metadata without rewriting the creator-authored description. */
 const semanticFacetLabels = (item: LibraryViewItem): string[] => {
@@ -38,6 +39,18 @@ export const toPipelineLibraryViewItem = (item: ReturnType<typeof useLibraryShar
 
 const NO_UPDATE_SETS: ReadonlySet<string> = new Set();
 
+const personalViewItem = (item: AccountLibraryItem): LibraryViewItem => {
+  const status = getPersonalLibraryStatus(item);
+  return {
+    id: item.id, scope: 'personal', name: item.name, kindLabel: item.localResource
+      ? item.localResource.kind.charAt(0).toUpperCase() + item.localResource.kind.slice(1)
+      : accountLibraryKindLabels[item.kind].replace(/s$/u, ''),
+    sourceLabel: item.locations.map((location) => location.label).join(' + '), statusLabel: status.label,
+    summary: [item.details.join(' · ') || 'Ready to inspect.', item.organization.type ? `Type: ${item.organization.type}` : null, item.organization.tags.length ? `Tags: ${item.organization.tags.join(' · ')}` : null].filter(Boolean).join(' · '),
+    updatedAt: item.updatedAt ?? item.expiresAt, sizeBytes: item.sizeBytes, previewUrl: null, fontFamily: null, personal: item,
+  };
+};
+
 export function useUnifiedLibraryView({
   activeScope,
   pipelineAccess,
@@ -56,21 +69,8 @@ export function useUnifiedLibraryView({
   revisionPage?: { items: ReturnType<typeof useLibrarySharedProjection>['pipelineItems']; total: number; loading: boolean; failure: ReturnType<typeof useLibrarySharedProjection>['pipelineFailure'] };
 }) {
   const revisionItems = revisionPage?.items;
-  const personalItems = useMemo<LibraryViewItem[]>(() => projection.visibleItems.map((item) => {
-    const status = getPersonalLibraryStatus(item);
-    return {
-      id: item.id, scope: 'personal', name: item.name, kindLabel: item.localResource
-        ? item.localResource.kind.charAt(0).toUpperCase() + item.localResource.kind.slice(1)
-        : accountLibraryKindLabels[item.kind].replace(/s$/u, ''),
-      sourceLabel: item.locations.map((location) => location.label).join(' + '), statusLabel: status.label,
-      summary: [
-        item.details.join(' · ') || 'Ready to inspect.',
-        item.organization.type ? `Type: ${item.organization.type}` : null,
-        item.organization.tags.length ? `Tags: ${item.organization.tags.join(' · ')}` : null,
-      ].filter(Boolean).join(' · '), updatedAt: item.updatedAt ?? item.expiresAt,
-      sizeBytes: item.sizeBytes, previewUrl: null, fontFamily: null, personal: item,
-    };
-  }), [projection.visibleItems]);
+  const personalItems = useMemo<LibraryViewItem[]>(() => projection.visibleItems.map(personalViewItem), [projection.visibleItems]);
+  const personalItemById = useMemo(() => new Map(projection.items.map((item) => [item.id, personalViewItem(item)])), [projection.items]);
   const publishedItems = useMemo<LibraryViewItem[]>(() => shared.publishedItems.map((item) => ({
     id: item.id, scope: 'published', name: item.name, kindLabel: item.kindLabel, sourceLabel: item.sourceLabel,
     statusLabel: item.accessLabel, summary: item.description || `${item.kindLabel} from the current ${item.accessLabel}.`, updatedAt: null,
@@ -165,5 +165,5 @@ export function useUnifiedLibraryView({
     ? { kind: 'ready' as const, label: 'Workspace' }
     : getLibraryScopeStatus({ loading: activeLoading, itemCount: unfilteredScopeItemCount, failure: activeFailure?.message ?? null });
 
-  return { activeFailure, activeLoading, activeStatus, itemMap, scopeItems, sharedTypes, unfilteredScopeItemCount, viewItems };
+  return { activeFailure, activeLoading, activeStatus, itemMap, personalItemById, scopeItems, sharedTypes, unfilteredScopeItemCount, viewItems };
 }

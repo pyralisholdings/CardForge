@@ -53,7 +53,7 @@ export function SetTemplateObject({ entry, onDesign, onSelect, selected, renderP
     onClick={() => (onSelect ?? onDesign)(template.id!)} aria-pressed={onSelect ? Boolean(selected) : undefined} aria-label={`${onSelect ? 'Select' : 'Design'} ${face === 'back' ? 'back Template' : 'Template'} ${template.name}, ${usage ? `used by ${usage}` : 'prepared for this Set'}`}>
     <span className={styles.kind}><LayoutTemplate aria-hidden="true" />{face === 'back' ? 'Back Template' : 'Template'}</span>
     {showPreview ? <TemplateObjectPreview entry={entry} width={previewWidth} renderPreview={renderPreview} /> : null}
-    <span><strong>{template.name}</strong><small>{usage ?? 'Prepared · Template sample'}</small><small>{onSelect ? 'Select to see actions' : 'Design in Studio'}</small></span>
+    <span><strong>{template.name}</strong><small>{usage ?? 'Prepared for this Set'}</small><small>{artifactCount ? 'Preview uses a card from this Set' : 'Preview uses Template sample'}</small><small>{onSelect ? 'Select to see actions' : 'Design in Studio'}</small></span>
   </button>;
 }
 

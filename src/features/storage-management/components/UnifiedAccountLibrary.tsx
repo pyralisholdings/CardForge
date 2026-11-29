@@ -150,6 +150,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   const [density, setDensity] = useState<LibraryDensity>('gallery');
   const [sharedType, setSharedType] = useState('all');
   const [selection, setSelection] = useState<SelectionSession>(() => createSelectionSession());
+  const [openedSet, setOpenedSet] = useState<{ scope: ProjectPersistenceScope; id: string; listOffset: number; focusReturnId: string | null } | null>(null);
   const [toolStack, setToolStack] = useState<EnvironmentToolSession<LibraryToolId>[]>(() => (
     initialTool ? [createLibraryToolSession(initialTool)] : []
   ));
@@ -164,11 +165,13 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   const cardsSectionRef = useRef<HTMLElement | null>(null);
   const removedCardFocusRef = useRef(false);
   const [cardQuery, setCardQuery] = useState('');
+  const cardQuerySetRef = useRef<string | null>(null);
   const cardEditContext = useRef({ scope: persistenceScope, itemId: '' });
   const libraryMounted = useRef(false);
   const cardReturnFocusEpoch = useRef(0);
   const pendingCardTransition = useRef<{ cardId: string; templateId?: string } | null>(null);
   const setOpenContext = useRef('');
+  const setPreparationContext = useRef<{ key: string; selection: SelectionSession }>({ key: '', selection });
   useEffect(() => { libraryMounted.current = true; return () => { libraryMounted.current = false; }; }, []);
   const [designSourceState, setDesignSourceState] = useState<{ scope: string; source: PipelineDesignSource } | null>(null);
   const designSourceScope = persistenceScope;
@@ -239,6 +242,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   const [locationItem, setLocationItem] = useState<AccountLibraryItem | null>(null);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<AccountLibraryItem | null>(null);
   const surfaceRef = useRef<HTMLElement | null>(null);
+  const setWorkspaceRef = useRef<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const projectWorkspace = useProjectLibraryWorkspace();
   const { createSet: createProjectSet, activateSet: activateCreatedSet } = projectWorkspace.actions;
@@ -342,7 +346,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     if (initialTool) setToolStack(openEnvironmentToolSession([], createLibraryToolSession(initialTool)));
   }, [initialTool]);
 
-  const { activeFailure, activeLoading, activeStatus, itemMap, scopeItems, sharedTypes, unfilteredScopeItemCount, viewItems } = useUnifiedLibraryView({
+  const { activeFailure, activeLoading, activeStatus, itemMap, personalItemById, scopeItems, sharedTypes, unfilteredScopeItemCount, viewItems } = useUnifiedLibraryView({
     activeScope,
     pipelineAccess,
     projection,
@@ -357,7 +361,9 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     if (!activeTool && revisionsEnabled && priorRevisionNavigation.current !== revisionNavigationKey) setSelection(closeEnvironmentDetail);
     if (!activeTool) priorRevisionNavigation.current = revisionNavigationKey;
   }, [activeTool, revisionsEnabled, revisionNavigationKey]);
-  const currentItem = selection.objectId ? itemMap.get(selection.objectId) ?? null : null;
+  const openedSetContext = openedSet?.scope === persistenceScope && activeScope === 'personal' ? openedSet : null;
+  const openedSetId = openedSetContext?.id ?? null;
+  const currentItem = openedSetId ? personalItemById.get(`set:${openedSetId}`) ?? null : selection.objectId ? itemMap.get(selection.objectId) ?? null : null;
   useEffect(() => {
     if (!requestedReviewNotice) return;
     if (!experience.contributor.canReview) { setRequestedReviewNotice(null); return; }
@@ -412,8 +418,11 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     });
     return () => { current = false; };
   }, [requestedReviewNotice, activeScope, activeTool, activeLoading, reviewCatalog, acceptReviewProgram, experience.contributor.canReview, persistenceScope, pipelineNoticeReady, pipelineNoticeError, acknowledgePipelineNotice, toast]);
-  cardEditContext.current = { scope: persistenceScope, itemId: selection.objectId ?? '' };
-  setOpenContext.current = JSON.stringify([persistenceScope, activeScope, activeTool, selection.objectId]);
+  cardEditContext.current = { scope: persistenceScope, itemId: currentItem?.id ?? '' };
+  setOpenContext.current = JSON.stringify([persistenceScope, activeScope, activeTool, openedSetId ? `set:${openedSetId}` : selection.objectId]);
+  if (setPreparationContext.current.key !== setOpenContext.current || setPreparationContext.current.selection !== selection) {
+    setPreparationContext.current = { key: setOpenContext.current, selection };
+  }
   const contentHealth = useMemo(() => buildPipelineContentHealth({ catalog: shared.catalog, program: shared.program }), [shared.catalog, shared.program]);
   const publishedRevisionByLineage = useMemo(() => new Map(
     shared.pipelineItems.flatMap((item) => item.currentPublishedSubmission?.lineageId
@@ -421,8 +430,12 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
       : []),
   ), [shared.pipelineItems]);
   const currentRecord = currentItem ? detailRecord(currentItem) : null;
-  const selectedLocalSet = currentItem?.scope === 'personal'
-    ? cardSets.find((set) => set.id === currentItem.personal.references.localSetId) : undefined;
+  useEffect(() => {
+    if (!openedSetId) return;
+    const frame = requestAnimationFrame(() => setWorkspaceRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [openedSetId]);
+  const selectedLocalSet = cardSets.find((set) => set.id === (openedSetId ?? (currentItem?.scope === 'personal' ? currentItem.personal.references.localSetId : undefined)));
   const downloadSelectedSet = useProjectDownload({ canUseProjectFiles: experience.capabilities.canUseProjectFiles, setId: selectedLocalSet?.id ?? null, toast });
   const hasLinkedDrive = Boolean(selectedLocalSet && currentItem?.scope === 'personal' && currentItem.personal.references.driveFileId);
   const driveWorkingSession = useGoogleDriveWorkingSession({
@@ -431,7 +444,11 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     enabled: hasLinkedDrive && isSignedIn && experience.capabilities.canUseProjectFiles,
     renderThumbnail: createGoogleDriveProjectThumbnail,
   });
-  useEffect(() => { setCardQuery(''); }, [selectedLocalSet?.id]);
+  useEffect(() => {
+    const id = selectedLocalSet?.id ?? null;
+    const key = JSON.stringify([persistenceScope, id]);
+    if (cardQuerySetRef.current !== key) { cardQuerySetRef.current = key; setCardQuery(''); }
+  }, [persistenceScope, selectedLocalSet?.id]);
   useEffect(() => {
     pendingCardTransition.current = null;
     cardReturnFocusEpoch.current += 1;
@@ -440,11 +457,13 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     setToolStack((current) => current.at(-1)?.toolId === 'card-edit' ? [] : current);
   }, [clearCardEdit, persistenceScope]);
   const prepareSelectedSetHere = async (item: AccountLibraryItem) => {
-    const captured = setOpenContext.current;
+    const captured = setPreparationContext.current;
+    const isCurrent = () => libraryMounted.current && setPreparationContext.current === captured;
     try {
-      const setId = await projection.prepareSetInLibrary(item, () => libraryMounted.current && setOpenContext.current === captured);
-      if (!libraryMounted.current || setOpenContext.current !== captured) return;
+      const setId = await projection.prepareSetInLibrary(item, isCurrent);
+      if (!isCurrent()) return;
       setSelection((current) => openEnvironmentDetail(current, { objectId: `set:${setId}`, listOffset: current.listOffset, focusReturnId: `library-object-set:${setId}` }));
+      setOpenedSet({ scope: persistenceScope, id: setId, listOffset: selection.listOffset, focusReturnId: selection.focusReturnId });
     } catch (error) {
       toast({ title: 'Set was not opened', description: error instanceof Error ? error.message : 'Refresh the location and try again.', variant: 'destructive' });
     }
@@ -484,7 +503,10 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   };
   const createLibraryCompatibilityReturnTo = useLibraryReturnContext({
     activeLoading, activeScope, campaignAccess, density, initialReturnContextKey, itemMap,
-    owner: experience.owner, pipelineAccess, projection, selection, setDensity, setScope, setSelection,
+    personalItemById,
+    owner: experience.owner, persistenceScope, openedSetId, openedSetListOffset: openedSetContext?.listOffset ?? null, cardQuery, setCardQuery,
+    onRestoreOpenedSet: (id, listOffset) => { cardQuerySetRef.current = JSON.stringify([persistenceScope, id]); setOpenedSet({ scope: persistenceScope, id, listOffset, focusReturnId: `library-object-set:${id}` }); },
+    pipelineAccess, projection, selection, setDensity, setScope, setSelection,
     setSharedType, sharedType, surfaceRef,
   });
 
@@ -534,7 +556,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     setRevisionKind(submission.assetType as 'templates' | 'elementPresets'); openTool('revise-existing', [reviewTarget.submissionId]);
   };
   const chooseScope = (nextScope: LibraryScope) => {
-    setScope(nextScope); setSharedType('all'); setSelection(closeEnvironmentDetail); setToolStack([]);
+    setScope(nextScope); setOpenedSet(null); setSharedType('all'); setSelection(closeEnvironmentDetail); setToolStack([]);
     projection.router.replace(`/account?section=library&scope=${nextScope}`);
   };
   const openContributionTool = ({ setId = null }: { setId?: string | null } = {}) => {
@@ -719,20 +741,11 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     closeOrExecute(action);
   };
 
-  const scopeDefinition = scopeDefinitions.find((definition) => definition.id === activeScope)!;
-  const presentation = deriveEnvironmentPresentation({
-    focusDepth: activeTool ? 'tool' : currentRecord ? 'object' : 'zone',
-    activity: activeTool === 'design' ? 'edit' : activeTool ? 'task' : 'none',
-  });
-  return <>
-  <EnvironmentShell
-    ariaLabel="CardForge Library" brand={{ src: '/brand/cardforge-studio/brand-mark.svg', alt: 'CardForge' }} viewer={viewer}
-    zones={zones} activeZone="library" viewportPolicy="desk" primaryScroll="contained" detail={activeTool ? null : currentRecord}
-    presentation={presentation}
-    detailVisual={currentItem ? <LibraryDetailVisual key={currentItem.id} item={currentItem} cards={cardsFor(currentItem)} template={templateFor(currentItem)} /> : undefined}
-    detailContent={<>{actionError ? <p role="alert" className="text-sm text-destructive">{actionError}</p> : null}{currentItem?.scope === 'personal' && currentItem.personal.references.driveFileId ? <SelectedDriveFileActions key={currentItem.id} fileId={currentItem.personal.references.driveFileId} accountId={currentItem.personal.references.driveAccountId} name={currentItem.name} localSetId={currentItem.personal.references.localSetId} disabled={!isSignedIn || !experience.capabilities.canUseProjectFiles} onChanged={projection.refresh} onOpenCopy={(id) => projection.router.push(id ? createDeskReturnHref(`set:${id}`) : "/account")} /> : null}{selectedLocalSet ? <div className="min-w-0"><div className="flex flex-wrap gap-1 border-b pb-3" aria-label="Set tools">
+  const setContents = selectedLocalSet ? (<div className="min-w-0"><div className="flex flex-wrap gap-1 border-b pb-3" aria-label="Set tools">
       <SetDirection key={`direction-${selectedLocalSet.id}`} set={selectedLocalSet} useLifecycle={useEnvironmentToolLifecycle} />
       <SetUpdates key={`updates-${selectedLocalSet.id}`} setId={selectedLocalSet.id} />
+      {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" variant="outline" onClick={() => runPersonalAction('library.open', currentItem.personal)}>Open on Desk</Button> : null}
+      {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" variant="outline" disabled={!experience.capabilities.canUseProjectFiles} onClick={() => setLocationItem(currentItem.personal)}>Save &amp; move</Button> : null}
       <Button type="button" variant="outline" onClick={() => { void downloadSelectedSet(); }}>Download Set</Button>
     </div>
     {hasLinkedDrive ? <section className="space-y-2 border-t pt-4" aria-label="Google Drive save">
@@ -760,12 +773,28 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
           return <li key={card.uniqueId} className="flex flex-wrap gap-2"><Button id={`library-edit-card-${card.uniqueId}`} type="button" variant="outline" className="min-w-0 flex-1 justify-start" onClick={() => startCardEdit(selectedLocalSet.id, card.uniqueId)}>Edit {name}</Button><Button type="button" variant="ghost" aria-label={`Remove ${name}`} onClick={() => {
             const session = projectWorkspace.actions.beginCardEdit(selectedLocalSet.id, card.uniqueId);
             if (!session || session.scope !== persistenceScope) { toast({ title: 'Card unavailable', description: 'Refresh this Set before removing a card. No work was changed.', variant: 'destructive' }); return; }
-            setPendingCardRemoval({ session, itemId: currentItem!.id, name });
+            setPendingCardRemoval({ session, itemId: `set:${selectedLocalSet.id}`, name });
           }}>Remove</Button></li>;
         })}</ul>
         {!visibleSetCards.length ? <p className="text-sm text-muted-foreground">No matching cards.</p> : null}
       </> : <p className="text-sm text-muted-foreground">No editable cards in this Set.</p>}
-    </section></div> : currentItem?.scope === 'personal' && currentItem.personal.kind === 'set' && (currentItem.personal.references.driveFileId || currentItem.personal.references.localFolderWorkId) ? <div className="space-y-2"><p className="text-sm text-muted-foreground">Open the current Set in this workspace to edit its cards in Library.</p><Button type="button" variant="outline" disabled={Boolean(projection.busyItemId) || !experience.capabilities.canUseProjectFiles} onClick={() => void prepareSelectedSetHere(currentItem.personal)}>Open Set in Library</Button></div> : currentItem?.scope === 'pipeline' ? <PipelineDetailContent
+    </section></div>) : null;
+
+  const scopeDefinition = scopeDefinitions.find((definition) => definition.id === activeScope)!;
+  const presentation = deriveEnvironmentPresentation({
+    focusDepth: activeTool ? 'tool' : currentRecord ? 'object' : 'zone',
+    activity: activeTool === 'design' ? 'edit' : activeTool ? 'task' : 'none',
+  });
+  return <>
+  <EnvironmentShell
+    ariaLabel="CardForge Library" brand={{ src: '/brand/cardforge-studio/brand-mark.svg', alt: 'CardForge' }} viewer={viewer}
+    zones={zones} activeZone="library" viewportPolicy="desk" primaryScroll="contained" detail={activeTool || openedSetId || !selection.detailOpen ? null : currentRecord}
+    presentation={presentation}
+    detailVisual={currentItem ? <><LibraryDetailVisual key={currentItem.id} item={currentItem} cards={cardsFor(currentItem)} template={templateFor(currentItem)} />{currentItem.scope === 'personal' && currentItem.personal.kind === 'set' ? <Button type="button" disabled={Boolean(projection.busyItemId) || (!selectedLocalSet && !experience.capabilities.canUseProjectFiles)} onClick={() => {
+      if (selectedLocalSet) setOpenedSet({ scope: persistenceScope, id: selectedLocalSet.id, listOffset: selection.listOffset, focusReturnId: selection.focusReturnId });
+      else void prepareSelectedSetHere(currentItem.personal);
+    }}>Open Set in Library</Button> : null}</> : undefined}
+    detailContent={<>{actionError ? <p role="alert" className="text-sm text-destructive">{actionError}</p> : null}{currentItem?.scope === 'personal' && currentItem.personal.references.driveFileId ? <SelectedDriveFileActions key={currentItem.id} fileId={currentItem.personal.references.driveFileId} accountId={currentItem.personal.references.driveAccountId} name={currentItem.name} localSetId={currentItem.personal.references.localSetId} disabled={!isSignedIn || !experience.capabilities.canUseProjectFiles} onChanged={projection.refresh} onOpenCopy={(id) => projection.router.push(id ? createDeskReturnHref(`set:${id}`) : "/account")} /> : null}{currentItem?.scope === 'personal' && currentItem.personal.kind === 'set' ? null : currentItem?.scope === 'pipeline' ? <PipelineDetailContent
       item={currentItem}
       focusRevisionId={focusedReviewRevision}
       voteMetrics={voteMetrics}
@@ -809,7 +838,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         setToolStack([]); setTrashReviewNotice(null); setSharedTrashMode(false); setRevisionMode(false); setScope('pipeline'); setRequestedReviewNotice(target); return true;
       },
     } : undefined} /><PublicAuthControls /></>}
-    search={<EnvironmentSearch id="library-global-search" label={`Search ${activeScope}`} value={projection.query} onChange={projection.setQuery} inputRef={searchRef} disabled={Boolean(activeTool)} />}
+    search={openedSetId ? undefined : <EnvironmentSearch id="library-global-search" label={`Search ${activeScope}`} value={projection.query} onChange={projection.setQuery} inputRef={searchRef} disabled={Boolean(activeTool)} />}
     focusReturnId={selection.focusReturnId ?? undefined}
     surfaceRef={surfaceRef}
     statusContent={<>
@@ -818,7 +847,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
       <EnvironmentStatus label={activeScope === 'campaigns' ? 'Marketing work' : activeLoading ? 'Loading objects' : `${unfilteredScopeItemCount} object${unfilteredScopeItemCount === 1 ? '' : 's'}`} tone={activeLoading ? 'warning' : 'neutral'} />
     </>}
     footerContent={activeTool ? <span>{activeTool === 'locations' ? 'Nothing moves between locations automatically' : activeTool === 'edit-contribution' ? 'Only your current Pipeline submission details will change' : activeTool === 'design' ? 'Design changes stay with the selected local Template' : activeTool === 'card-edit' ? 'Card changes update this local working copy' : 'Submission preserves the selected source until you confirm'}</span> : currentRecord ? <span>{currentRecord.title} selected</span> : <span>Work stays in its named location until you move it.</span>}
-    onCommand={() => searchRef.current?.focus()}
+    onCommand={() => { if (openedSetId) document.getElementById('library-card-search')?.focus(); else searchRef.current?.focus(); }}
     onAction={runAction} onCloseDetail={closeDetail}
   >
     <div className={styles.library} data-library-surface data-density={density} data-tool-open={Boolean(activeTool)}>
@@ -866,7 +895,10 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
           {sharedTrashMode ? 'Return to Pipeline' : 'Browse shared Trash'}
         </button>
       </div> : null}
-      {activeScope === 'pipeline' && isSignedIn && sharedTrashMode ? <SharedPipelineTrashCollection refreshEpoch={sharedTrashRefreshEpoch} noticeTarget={trashReviewNotice} onNoticeOpened={acknowledgePipelineNotice} onBrowseAll={() => setTrashReviewNotice(null)} actorScope={JSON.stringify([persistenceScope, isSignedIn, experience.owner, experience.contributor.active])} onOpenAuthorizedRevision={experience.owner ? async item => {
+      {openedSetId ? <section ref={setWorkspaceRef} tabIndex={-1} inert={Boolean(activeTool)} aria-label={selectedLocalSet ? `Set ${selectedLocalSet.name}` : 'Opening Set'} className="min-w-0 space-y-4 p-4">
+        <Button type="button" variant="ghost" onClick={() => { const origin = openedSetContext; setOpenedSet(null); setSelection(closeEnvironmentDetail); requestAnimationFrame(() => { surfaceRef.current?.scrollTo({ top: origin?.listOffset ?? 0 }); (document.getElementById(origin?.focusReturnId ?? '') ?? document.getElementById(`library-object-set:${openedSetId}`))?.focus(); }); }}>Back to Library</Button>
+        {selectedLocalSet ? <><h2 className="font-serif text-2xl">{selectedLocalSet.name}</h2>{setContents}</> : activeLoading ? <p role="status">Preparing this Set…</p> : <p role="alert">This Set is unavailable in this browser workspace. Return to Library and check its location before opening it again.</p>}
+      </section> : activeScope === 'pipeline' && isSignedIn && sharedTrashMode ? <SharedPipelineTrashCollection refreshEpoch={sharedTrashRefreshEpoch} noticeTarget={trashReviewNotice} onNoticeOpened={acknowledgePipelineNotice} onBrowseAll={() => setTrashReviewNotice(null)} actorScope={JSON.stringify([persistenceScope, isSignedIn, experience.owner, experience.contributor.active])} onOpenAuthorizedRevision={experience.owner ? async item => {
         if (activeTool || !sharedTrashMode || activeScope !== 'pipeline' || !experience.owner || !isSignedIn) return;
         const requestId = ++sharedTrashRequestEpoch.current;
         const context = sharedTrashSessionKey;

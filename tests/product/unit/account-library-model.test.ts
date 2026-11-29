@@ -123,6 +123,22 @@ describe('account library model', () => {
     expect(getAccountLibraryEnvironmentActions(template!).map((action) => action.ownerFeature)).toEqual(['template-editor', 'card-generator']);
   });
 
+  it('keeps same-named Template identities distinct and describes their known ownership', () => {
+    const items = buildAccountLibraryItems({
+      localSets: [],
+      localTemplates: [
+        { id: 'set-template', name: 'Same Frame', ownership: { kind: 'set', setName: 'My Set' } },
+        { id: 'reusable-template', name: 'Same Frame' },
+        { id: 'shared-template', name: 'Same Frame', ownership: { kind: 'shared' } },
+      ],
+      driveProjects: [], driveBindingFileId: null, localWorkFolders: [], personalAssets: [], workingDrafts: [],
+    });
+    expect(items).toHaveLength(3);
+    expect(items.find((item) => item.references.localTemplateId === 'set-template')?.details).toEqual(['Set Template', 'Owned by My Set']);
+    expect(items.find((item) => item.references.localTemplateId === 'reusable-template')?.details).toEqual(['Reusable personal Template', 'Reusable in Studio']);
+    expect(items.find((item) => item.references.localTemplateId === 'shared-template')?.details).toContain('Referenced by multiple Sets · review ownership');
+  });
+
   it('keeps provider-owned projects, assets, folders, and temporary drafts explicit', () => {
     const items = buildAccountLibraryItems({
       localSets: [],

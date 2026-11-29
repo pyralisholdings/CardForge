@@ -54,6 +54,9 @@ const indexOwners = (state: SetTemplateState) => {
 
 export const getTemplateReferenceSetIds = (state: SetTemplateState, templateId: string): string[] => [...(indexOwners(state).get(templateId) ?? [])];
 
+/** Working references used to explain Template ownership without changing it. */
+export const getTemplateReferenceSets = (state: SetTemplateState): ReadonlyMap<string, ReadonlySet<string>> => indexOwners(state);
+
 const resolveOwner = (state: SetTemplateState, templateId: string, owners: Map<string, Set<string>>): string | null => {
   if (!state.userTemplates.some((template) => template.id === templateId && template.templateSource !== 'default')) return null;
   const sets = owners.get(templateId);

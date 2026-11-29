@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  libraryReturnMatchesScope,
   readSurfaceReturnContext,
   storeSurfaceReturnContext,
   type SurfaceReturnContext,
@@ -67,6 +68,10 @@ describe('surface return context', () => {
         ...context,
         scope: 'personal',
         objectId: 'set:local-set',
+        openedSetId: 'local-set',
+        openedSetScope: 'account:one',
+        cardQuery: 'ace',
+        openedSetScrollTop: 80,
         sort: 'updates',
         updatesOnly,
       }, storage, 'library-updates-key', 2_002);
@@ -74,9 +79,20 @@ describe('surface return context', () => {
         ...context,
         scope: 'personal',
         objectId: 'set:local-set',
+        openedSetId: 'local-set',
+        openedSetScope: 'account:one',
+        cardQuery: 'ace',
+        openedSetScrollTop: 80,
         sort: 'updates',
         updatesOnly,
       });
+      const restored = readSurfaceReturnContext(updatesKey, storage, 2_003);
+      expect(restored?.kind).toBe('library');
+      if (restored?.kind === 'library') {
+        expect(libraryReturnMatchesScope(restored, 'account:one')).toBe(true);
+        expect(libraryReturnMatchesScope(restored, 'account:another')).toBe(false);
+        expect(libraryReturnMatchesScope({ ...restored, openedSetScope: undefined }, 'account:one')).toBe(false);
+      }
     }
   });
 

@@ -114,7 +114,7 @@ for (const surface of ['desk', 'library', 'library-edit'] as const) {
     if (surface === 'desk') {
       await expect(page.getByRole('button', { name: /^Select 100 Card Scale Set\./ })).toBeVisible();
     } else {
-      await expect(page.locator('[id^="library-object-"]').filter({ hasText: '100 Card Scale Set' })).toBeVisible();
+      await expect(page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' })).toBeVisible();
     }
     const document = createProjectScaleFixture(100);
     document.storedCards = document.storedCards.slice(0, 2);
@@ -194,7 +194,7 @@ for (const surface of ['desk', 'library', 'library-edit'] as const) {
       return;
     }
     const inspect = async () => {
-      await page.locator('[id^="library-object-"]').filter({ hasText: 'Saved folder Set' }).click();
+      await page.locator('[id="library-object-local-folder-work:folder-restored-set"]').click();
       await expect(page.getByRole('dialog')).toBeVisible();
     };
     await inspect();

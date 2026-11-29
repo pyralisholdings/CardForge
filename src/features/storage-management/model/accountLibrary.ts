@@ -147,6 +147,7 @@ interface LocalSetInput {
 interface LocalTemplateInput {
   id: string;
   name: string;
+  ownership?: { kind: 'set'; setName: string } | { kind: 'shared' } | { kind: 'unavailable' };
 }
 
 interface DriveProjectInput {
@@ -311,7 +312,10 @@ export const buildAccountLibraryItems = ({
       kind: 'template',
       name: template.name,
       locations: [{ source: 'device', status: 'available', label: 'Browser storage' }],
-      details: ['Personal Template', 'Reusable in Studio'],
+      details: template.ownership?.kind === 'set' ? ['Set Template', `Owned by ${template.ownership.setName}`]
+        : template.ownership?.kind === 'shared' ? ['Personal Template', 'Referenced by multiple Sets · review ownership']
+          : template.ownership?.kind === 'unavailable' ? ['Set Template', 'Owner Set unavailable']
+            : ['Reusable personal Template', 'Reusable in Studio'],
       sizeBytes: null,
       revision: null,
       updatedAt: null,

@@ -9,7 +9,7 @@ import { getGoogleDriveProjectBinding, loadGoogleDriveProjectLibrary, type Googl
 import { getLocalProjectFolderStatus, listLocalProjectWorkBindings, LOCAL_PROJECT_FOLDER_CHANGE_EVENT, type LocalProjectFolderStatus, type LocalProjectWorkBindingStatus } from '@/features/project/client/provider-local-folder';
 import { prepareSelectedSet } from '@/features/project/client/workspace';
 import { PROJECT_FONT_LIBRARY_CHANGE_EVENT } from '@/features/project/client/assets';
-import { hydrateProjectLibraryWorkspaceForScope, useProjectLibraryWorkspace } from '@/features/project/client/libraryWorkspace';
+import { getTemplateReferenceSets, hydrateProjectLibraryWorkspaceForScope, useProjectLibraryWorkspace } from '@/features/project/client/libraryWorkspace';
 import { getProjectPersistenceScope, type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { readProjectPreferenceSafely, writeProjectPreference } from '@/features/project/client/persistence-preferences';
 import {
@@ -567,6 +567,9 @@ export function useAccountLibraryProjection({
     return counts;
   }, [storedCards]);
 
+  const templateReferences = useMemo(() => getTemplateReferenceSets({ cardSets, storedCards, userTemplates }), [cardSets, storedCards, userTemplates]);
+  const setNames = useMemo(() => new Map(cardSets.map((set) => [set.id, set.name])), [cardSets]);
+
   const items = useMemo(() => applyAccountLibraryPrivateOrganization(buildAccountLibraryItems({
     localSets: cardSets.map((set) => ({
       id: set.id,
@@ -575,7 +578,16 @@ export function useAccountLibraryProjection({
       sizeBytes: null,
       metadata: set.metadata,
       })),
-    localTemplates: userTemplates.flatMap((template) => template.id ? [{ id: template.id, name: template.name }] : []),
+    localTemplates: userTemplates.flatMap((template) => {
+      if (!template.id) return [];
+      const owners = templateReferences.get(template.id);
+      const ids = template.templateSource === 'default' ? [] : [...(owners ?? [])];
+      const setName = ids.length === 1 ? setNames.get(ids[0]!) : undefined;
+      const ownership = ids.length > 1 ? { kind: 'shared' as const }
+        : ids.length === 1 ? setName ? { kind: 'set' as const, setName } : { kind: 'unavailable' as const }
+          : undefined;
+      return [{ id: template.id, name: template.name, ownership }];
+    }),
     localResources,
     driveProjects: driveLibrary?.projects ?? [],
     driveBindingFileId,
@@ -597,7 +609,7 @@ export function useAccountLibraryProjection({
       providerWebViewLink: item.providerWebViewLink,
     })),
     workingDrafts,
-  }), privateOrganization), [cardCounts, cardSets, driveBindingFileId, driveLibrary?.projects, localResources, localWorkFolders, personalLibrary?.items, privateOrganization, userTemplates, workingDrafts]);
+  }), privateOrganization), [cardCounts, cardSets, driveBindingFileId, driveLibrary?.projects, localResources, localWorkFolders, personalLibrary?.items, privateOrganization, setNames, templateReferences, userTemplates, workingDrafts]);
 
   const visibleItems = useMemo(() => {
     const normalizedQuery = deferredQuery.trim().toLocaleLowerCase();
