@@ -35,7 +35,7 @@ import { trackExportCompleted, trackExportFailed, trackExportStarted } from '@/f
 import { useBrandPresentation } from '@/features/brand-presentation/client';
 import { MAX_PDF_PAGES_PER_FILE, MAX_TOTAL_PDF_EXPORT_CARDS } from '../lib/pdfExportLimits';
 import { requestOutputDownload, useOutputActivity } from './OutputActivity';
-import { createOutputStage, type OutputStage } from '../lib/outputReadyStorage';
+import { createOutputStage, readReadyOutput, type OutputStage } from '../lib/outputReadyStorage';
 import { publishReadyOutput } from '../lib/outputReadyHandoff';
 import { getProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { validateCleanOutputAccess } from '../lib/outputCleanAccess';
@@ -364,7 +364,12 @@ export function SaveAsPdfButton({
       toast({ title: 'PDF export failed', description: message, variant: 'destructive' });
     } finally {
       if (directWriter) await directWriter.abort().catch(() => undefined);
-      if (stage && !published) await stage.abort();
+      try { if (stage && !published) await stage.abort(); }
+      catch {
+        const remaining = await readReadyOutput(startScope).catch(() => null);
+        if (remaining?.partial && activity?.isCurrent()) activity.hold(remaining, 'The browser could not clear it automatically.');
+        else activity?.finish('failed', 'The interrupted output could not be cleared. Reload Output to check it; your Set is unchanged.');
+      }
       setIsLoadingPdf(false);
     }
   };

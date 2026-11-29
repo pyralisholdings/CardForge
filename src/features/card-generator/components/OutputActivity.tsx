@@ -5,9 +5,9 @@ import { getProjectPersistenceScope, PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT } fr
 import { createReadyHandoffGuard, prepareReadyOutputHandoff } from '../lib/outputReadyHandoff';
 import { readReadyOutput, removeReadyOutput, ReadyOutputUnavailableError, type ReadyOutput } from '../lib/outputReadyStorage';
 
-type Activity = { name: string; phase: 'running' | 'checking' | 'removing' | 'ready' | 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed'; done?: number; total?: number; unit?: 'faces'; detail?: string; persistence?: 'device' | 'session'; canSaveAgain?: boolean; unavailable?: boolean };
-type Handle = { isCurrent: () => boolean; progress: (done: number, total: number, unit?: 'faces') => void; stage: (detail: string) => void; hold: (output: ReadyOutput, detail: string) => void; finish: (phase: 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed', detail?: string) => void; complete: (output: ReadyOutput, validate?: () => Promise<void>) => boolean };
-type OutputActivity = { activity: Activity | null; begin: (name: string, options?: { retained: boolean }) => Handle | null; dismiss: () => void; saveAgain: () => Promise<void>; remove: () => Promise<void>; saving: boolean };
+type Activity = { name: string; phase: 'restoring' | 'running' | 'checking' | 'removing' | 'ready' | 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed'; done?: number; total?: number; unit?: 'faces'; detail?: string; persistence?: 'device' | 'session'; canSaveAgain?: boolean; unavailable?: boolean; partial?: boolean; canCancel?: boolean };
+type Handle = { signal: AbortSignal; stopAcceptingCancellation: () => void; isCurrent: () => boolean; progress: (done: number, total: number, unit?: 'faces') => void; stage: (detail: string) => void; hold: (output: ReadyOutput, detail: string) => void; finish: (phase: 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed', detail?: string) => void; complete: (output: ReadyOutput, validate?: () => Promise<void>) => boolean };
+type OutputActivity = { activity: Activity | null; begin: (name: string, options?: { retained?: boolean; cancellable?: boolean }) => Handle | null; cancel: () => void; dismiss: () => void; saveAgain: () => Promise<void>; remove: () => Promise<void>; saving: boolean };
 const Context = createContext<OutputActivity | null>(null);
 
 /** Requests a browser download; browsers do not confirm the resulting disk save. */
@@ -24,11 +24,13 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<Activity | null>(null);
   const [saving, setSaving] = useState(false);
   const active = useRef(false);
+  const cancellation = useRef<AbortController | null>(null);
   const handoff = useRef(createReadyHandoffGuard());
   const restoring = useRef(true);
   const lifetime = useRef(true);
   const scope = useRef(getProjectPersistenceScope());
   const version = useRef(0);
+  const loadVersion = useRef(0);
   const ready = useRef<{ scope: string; output: ReadyOutput; validate?: () => Promise<void> } | null>(null);
   useEffect(() => {
     const live = lifetime;
@@ -37,54 +39,73 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     const load = () => {
       const next = getProjectPersistenceScope();
-      scope.current = next; const epoch = ++version.current;
+      scope.current = next; ++version.current; const epoch = ++loadVersion.current;
+      cancellation.current?.abort(); cancellation.current = null;
       active.current = false; handoff.current.invalidate(); restoring.current = true; ready.current = null;
-      setActivity({ name: 'Prepared output', phase: 'running', detail: 'Checking browser storage' }); setSaving(false);
+      setActivity({ name: 'Prepared output', phase: 'restoring', detail: 'Checking browser storage; another tab may still be preparing an output' }); setSaving(false);
       void readReadyOutput(next).then(output => {
-        if (!mounted || epoch !== version.current || next !== getProjectPersistenceScope()) return;
+        if (!mounted || epoch !== loadVersion.current || next !== getProjectPersistenceScope()) return;
         if (output) {
           ready.current = { scope: next, output };
-          setActivity({ name: output.name, phase: 'ready', persistence: output.persistence, canSaveAgain: output.canSaveAgain, unavailable: output.unavailable });
-        } else setActivity(null);
-      }).catch(() => {
-        if (mounted && epoch === version.current) setActivity({ name: 'Prepared output', phase: 'failed', detail: 'Could not check browser storage. Try again before preparing another copy.' });
-      }).finally(() => { if (mounted && epoch === version.current) restoring.current = false; });
+          if (!active.current) setActivity({ name: output.name, phase: 'ready', persistence: output.persistence, canSaveAgain: output.canSaveAgain, unavailable: output.unavailable, partial: output.partial });
+        } else if (!active.current) setActivity(previous => previous?.phase === 'restoring' ? null : previous);
+      }).catch(error => {
+        if (mounted && epoch === loadVersion.current && !active.current) setActivity({ name: 'Prepared output', phase: 'failed', detail: error instanceof Error ? error.message : 'Could not check browser storage. Try again before preparing another copy.' });
+      }).finally(() => { if (mounted && epoch === loadVersion.current) restoring.current = false; });
     };
     load(); window.addEventListener(PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT, load);
-    return () => { mounted = false; live.current = false; gate.invalidate(); ready.current = null; window.removeEventListener(PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT, load); };
+    return () => { mounted = false; live.current = false; cancellation.current?.abort(); cancellation.current = null; gate.invalidate(); ready.current = null; window.removeEventListener(PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT, load); };
   }, []);
-  const begin = useCallback((name: string, options?: { retained: boolean }): Handle | null => {
-    if (active.current || restoring.current || handoff.current.busy()) return null;
-    if (ready.current && options?.retained) { setActivity({ name: ready.current.output.name, phase: 'ready', persistence: ready.current.output.persistence, canSaveAgain: ready.current.output.canSaveAgain, unavailable: ready.current.output.unavailable, detail: 'Remove this prepared copy before preparing another.' }); return null; }
+  const begin = useCallback((name: string, options?: { retained?: boolean; cancellable?: boolean }): Handle | null => {
+    if (active.current || (restoring.current && options?.retained) || handoff.current.busy()) return null;
+    if (ready.current && options?.retained) { setActivity({ name: ready.current.output.name, phase: 'ready', persistence: ready.current.output.persistence, canSaveAgain: ready.current.output.canSaveAgain, unavailable: ready.current.output.unavailable, partial: ready.current.output.partial, detail: 'Remove this copy before preparing another.' }); return null; }
     const capturedScope = scope.current; const epoch = ++version.current;
     if (capturedScope === 'unscoped-disabled' || capturedScope !== getProjectPersistenceScope()) return null;
-    active.current = true; setActivity({ name, phase: 'running' });
+    const controller = new AbortController();
+    cancellation.current = options?.cancellable ? controller : null;
+    active.current = true; setActivity({ name, phase: 'running', canCancel: Boolean(options?.cancellable) });
     const current = () => lifetime.current && epoch === version.current && capturedScope === getProjectPersistenceScope();
+    const canCancel = () => cancellation.current === controller && !controller.signal.aborted;
     return {
+      signal: controller.signal,
+      stopAcceptingCancellation: () => {
+        controller.signal.throwIfAborted();
+        if (cancellation.current === controller) cancellation.current = null;
+        if (current()) setActivity(previous => previous?.phase === 'running' ? { ...previous, canCancel: false } : previous);
+      },
       isCurrent: current,
-      progress: (done, total, unit) => { if (current()) setActivity({ name, phase: 'running', done, total, unit }); },
-      stage: (detail) => { if (current()) setActivity({ name, phase: 'running', detail }); },
+      progress: (done, total, unit) => { if (current() && !controller.signal.aborted) setActivity({ name, phase: 'running', done, total, unit, canCancel: canCancel() }); },
+      stage: (detail) => { if (current() && !controller.signal.aborted) setActivity({ name, phase: 'running', detail, canCancel: canCancel() }); },
       finish: (phase, detail) => { if (current()) {
         active.current = false;
+        if (cancellation.current === controller) cancellation.current = null;
         const previous = ready.current;
-        if (previous) setActivity({ name: previous.output.name, phase: 'ready', persistence: previous.output.persistence, canSaveAgain: previous.output.canSaveAgain, unavailable: previous.output.unavailable, detail: phase === 'saved' ? `${name}: saved to the selected location.` : phase === 'cancelled' ? `${name}: save cancelled.` : phase === 'requested' ? `${name}: download requested. Check your browser downloads.` : phase === 'print-requested' ? `${name}: browser print requested.` : `${name}: export failed. ${detail ?? 'Retry from Output.'}` });
+        if (previous) setActivity({ name: previous.output.name, phase: 'ready', persistence: previous.output.persistence, canSaveAgain: previous.output.canSaveAgain, unavailable: previous.output.unavailable, partial: previous.output.partial, detail: phase === 'saved' ? `${name}: saved to the selected location.` : phase === 'cancelled' ? `${name}: save cancelled.` : phase === 'requested' ? `${name}: download requested. Check your browser downloads.` : phase === 'print-requested' ? `${name}: browser print requested.` : `${name}: export failed. ${detail ?? 'Retry from Output.'}` });
         else setActivity({ name, phase, detail });
       } },
       hold: (output, detail) => {
         if (!current()) return;
         active.current = false;
+        if (cancellation.current === controller) cancellation.current = null;
         const held = { ...output, canSaveAgain: false };
         ready.current = { scope: capturedScope, output: held };
-        setActivity({ name, phase: 'ready', persistence: output.persistence, canSaveAgain: false, detail });
+        setActivity({ name: output.name, phase: 'ready', persistence: output.persistence, canSaveAgain: false, unavailable: output.unavailable, partial: output.partial, detail });
       },
       complete: (output, validate) => {
         if (!current()) return false;
         active.current = false;
+        if (cancellation.current === controller) cancellation.current = null;
         ready.current = { scope: capturedScope, output, validate };
         try { requestOutputDownload(output.blob, output.fileName); setActivity({ name, phase: 'ready', persistence: output.persistence, canSaveAgain: true, detail: 'Download requested. Check your browser downloads.' }); return true; }
         catch { setActivity({ name, phase: 'ready', persistence: output.persistence, detail: 'Download could not be requested. Try Save again.' }); return false; }
       },
     };
+  }, []);
+  const cancel = useCallback(() => {
+    const controller = cancellation.current;
+    if (!active.current || !controller || controller.signal.aborted) return;
+    controller.abort();
+    setActivity(previous => previous?.phase === 'running' ? { ...previous, canCancel: false, detail: 'Stopping after the current work finishes' } : previous);
   }, []);
   const dismiss = useCallback(() => { if (!active.current) { ready.current = null; setActivity(null); } }, []);
   const saveAgain = useCallback(async () => {
@@ -113,20 +134,30 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
   const remove = useCallback(async () => {
     const selected = ready.current;
     if (!selected || active.current || saving || selected.scope !== getProjectPersistenceScope()) return;
-    if (!window.confirm(`Remove the prepared copy “${selected.output.name}” (${selected.output.fileName}) from this device? Finish any active downloads first. Files already saved are unchanged.`)) return;
+    if (!window.confirm(selected.output.partial ? 'Remove this interrupted output from this device? Your Set and already-saved files are unchanged.' : `Remove the prepared copy “${selected.output.name}” (${selected.output.fileName}) from this device? Finish any active downloads first. Files already saved are unchanged.`)) return;
     if (ready.current !== selected || selected.scope !== getProjectPersistenceScope() || active.current) return;
     const token = handoff.current.begin();
     if (!token) return;
     setSaving(true);
     setActivity({ name: selected.output.name, phase: 'removing', persistence: selected.output.persistence });
+    let removed = false;
     try {
       await removeReadyOutput(selected.scope, selected.output, () => lifetime.current && ready.current === selected);
-      if (ready.current === selected) { ready.current = null; setActivity(null); }
+      removed = true;
+      if (ready.current === selected) {
+        const next = await readReadyOutput(selected.scope);
+        if (ready.current !== selected || selected.scope !== getProjectPersistenceScope()) return;
+        ready.current = next ? { scope: selected.scope, output: next } : null;
+        setActivity(next ? { name: next.name, phase: 'ready', persistence: next.persistence, canSaveAgain: next.canSaveAgain, unavailable: next.unavailable, partial: next.partial } : null);
+      }
     } catch (error) {
-      if (ready.current === selected) setActivity({ name: selected.output.name, phase: 'ready', persistence: selected.output.persistence, canSaveAgain: selected.output.canSaveAgain, unavailable: selected.output.unavailable, detail: error instanceof Error ? error.message : 'Could not remove the prepared copy.' });
+      if (ready.current === selected) {
+        if (removed) { ready.current = null; setActivity({ name: 'Prepared output', phase: 'failed', detail: 'The selected copy was removed, but storage could not be checked for other copies. Reload Output before preparing another.' }); }
+        else setActivity({ name: selected.output.name, phase: 'ready', persistence: selected.output.persistence, canSaveAgain: selected.output.canSaveAgain, unavailable: selected.output.unavailable, partial: selected.output.partial, detail: error instanceof Error ? error.message : 'Could not remove the prepared copy.' });
+      }
     } finally { if (handoff.current.finish(token)) setSaving(false); }
   }, [saving]);
-  const value = useMemo(() => ({ activity, begin, dismiss, saveAgain, remove, saving }), [activity, begin, dismiss, saveAgain, remove, saving]);
+  const value = useMemo(() => ({ activity, begin, cancel, dismiss, saveAgain, remove, saving }), [activity, begin, cancel, dismiss, saveAgain, remove, saving]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
@@ -139,18 +170,19 @@ export function OutputActivityStatus() {
     ? `${activity.name}: removing the prepared copy from this device.`
     : activity.phase === 'checking'
     ? `${activity.name}: checking the prepared file. Keep this page open.`
+    : activity.phase === 'restoring' ? `${activity.name}: ${activity.detail}.`
     : activity.phase === 'running'
     ? `${activity.name}: ${activity.detail ?? (activity.total ? activity.done === activity.total ? 'Finishing output' : `Rendering ${activity.done ?? 0} of ${activity.total}${activity.unit ? ` ${activity.unit}` : ''}` : 'Building output')}. Keep this page open.`
     : activity.phase === 'ready'
-      ? activity.unavailable ? `${activity.name}: the previously prepared output is unavailable on this device. You can remove its stored copy and record. ${activity.detail ?? ''}` : `${activity.name}: previously prepared output ready on this device${activity.persistence === 'session' ? ' for this tab session' : ' while browser storage remains available'}. Changes made since preparation are not included. ${activity.detail ?? (activity.canSaveAgain === false ? 'This copy needs its original source to be prepared again; you can remove it.' : 'Save again when needed.')}`
+      ? activity.partial ? `An interrupted output remains on this device. It is not a finished download. Remove it before preparing another copy. ${activity.detail ?? ''}` : activity.unavailable ? `${activity.name}: the previously prepared output is unavailable on this device. You can remove its stored copy and record. ${activity.detail ?? ''}` : `${activity.name}: previously prepared output ready on this device${activity.persistence === 'session' ? ' for this tab session' : ' while browser storage remains available'}. Changes made since preparation are not included. ${activity.detail ?? (activity.canSaveAgain === false ? 'This copy needs its original source to be prepared again; you can remove it.' : 'Save again when needed.')}`
       : activity.phase === 'saved' ? `${activity.name}: saved. ${activity.detail ?? ''}`
-      : activity.phase === 'cancelled' ? `${activity.name}: save cancelled.`
+      : activity.phase === 'cancelled' ? `${activity.name}: ${activity.detail ?? 'save cancelled.'}`
       : activity.phase === 'requested' ? `${activity.name}: download requested. ${activity.detail ?? 'Check your browser downloads.'}`
         : activity.phase === 'print-requested' ? `${activity.name}: browser print requested. ${activity.detail ?? ''}`
         : `${activity.name}: export failed. ${activity.detail ?? 'Retry from Output.'}`;
   return <span role="status" aria-live="polite" className="flex shrink-0 items-center gap-2 text-xs">
-    {message}{(activity.phase === 'ready' || activity.phase === 'checking') && activity.canSaveAgain !== false ? <button type="button" disabled={output.saving} onClick={() => void output.saveAgain()}>{activity.phase === 'checking' ? 'Checking…' : 'Save again'}</button> : null}
-    {activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing' ? <button type="button" disabled={output.saving} onClick={() => void output.remove()}>{activity.phase === 'removing' ? 'Removing…' : 'Remove prepared copy'}</button> : null}
-    {activity.phase !== 'running' && activity.phase !== 'checking' && activity.phase !== 'removing' && activity.phase !== 'ready' ? <button type="button" onClick={output.dismiss} aria-label="Dismiss export status">Dismiss</button> : null}
+    {message}{activity.phase === 'running' && activity.canCancel ? <button type="button" onClick={output.cancel}>Cancel export</button> : null}{(activity.phase === 'ready' || activity.phase === 'checking') && activity.canSaveAgain !== false ? <button type="button" disabled={output.saving} onClick={() => void output.saveAgain()}>{activity.phase === 'checking' ? 'Checking…' : 'Save again'}</button> : null}
+    {activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing' ? <button type="button" disabled={output.saving} onClick={() => void output.remove()}>{activity.phase === 'removing' ? 'Removing…' : activity.partial ? 'Remove interrupted output' : 'Remove prepared copy'}</button> : null}
+    {activity.phase !== 'restoring' && activity.phase !== 'running' && activity.phase !== 'checking' && activity.phase !== 'removing' && activity.phase !== 'ready' ? <button type="button" onClick={output.dismiss} aria-label="Dismiss export status">Dismiss</button> : null}
   </span>;
 }

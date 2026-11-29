@@ -16,11 +16,13 @@ export interface ReadyOutput {
   clean?: boolean;
   canSaveAgain?: boolean;
   unavailable?: boolean;
+  partial?: boolean;
   storageFile?: string;
   storageSize?: number;
 }
 interface ReadyManifest { version: 1; scopeKey: string; file: string; name: string; fileName: string; restricted: boolean; clean?: boolean; size: number }
 export interface OutputStage {
+  destination: 'device' | 'memory';
   writable: WritableStream<Uint8Array>;
   publish: () => Promise<ReadyOutput>;
   abort: () => Promise<void>;
@@ -30,6 +32,15 @@ const scopeKey = async (scope: string) => {
   const bytes = new TextEncoder().encode(scope);
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, '0')).join('');
+};
+const isScopedFile = (key: string, file: string) => new RegExp(`^${key}-[a-f0-9-]+\\.bin$`, 'u').test(file);
+const partialOutput = (file: string): ReadyOutput => ({ name: 'Interrupted output', fileName: file, blob: new Blob(), persistence: 'device', restricted: false, canSaveAgain: false, unavailable: true, partial: true, storageFile: file });
+const findPartial = async (dir: FileSystemDirectoryHandle, key: string): Promise<ReadyOutput | null> => {
+  const entries = dir as FileSystemDirectoryHandle & { entries(): AsyncIterableIterator<[string, FileSystemHandle]> };
+  for await (const [file, handle] of entries.entries()) {
+    if (handle.kind === 'file' && isScopedFile(key, file)) return partialOutput(file);
+  }
+  return null;
 };
 const rootDirectory = async () => {
   if (!navigator.storage?.getDirectory || !navigator.locks?.request || !crypto?.subtle) return null;
@@ -63,13 +74,15 @@ export const readReadyOutput = async (scope: string): Promise<ReadyOutput | null
   const dir = await rootDirectory();
   if (!dir) return null;
   const key = await scopeKey(scope);
+  return navigator.locks.request('cardforge-output-ready-writer', async () => {
   const manifest = await readManifest(dir, key);
-  if (!manifest) return null;
+  if (!manifest) return findPartial(dir, key);
   try {
     const blob = await (await dir.getFileHandle(manifest.file)).getFile();
     if (blob.size === manifest.size) return { name: manifest.name, fileName: manifest.fileName, blob, persistence: 'device', restricted: manifest.restricted, clean: manifest.clean === true, canSaveAgain: !manifest.restricted };
   } catch { /* Keep the exact record addressable for explicit removal. */ }
   return { name: manifest.name, fileName: manifest.fileName, blob: new Blob(), persistence: 'device', restricted: manifest.restricted, clean: manifest.clean === true, canSaveAgain: false, unavailable: true, storageFile: manifest.file, storageSize: manifest.size };
+  });
 };
 
 export class ReadyOutputUnavailableError extends Error {
@@ -104,6 +117,14 @@ export const removeReadyOutput = async (scope: string, selected: ReadyOutput, is
     await navigator.locks.request(`cardforge-output-ready:${key}`, async () => {
       if (getProjectPersistenceScope() !== scope || !isCurrent()) throw new Error('The active workspace changed.');
       const manifest = await readManifest(dir, key);
+      if (selected.partial) {
+        const file = selected.storageFile;
+        if (!file || !isScopedFile(key, file) || manifest?.file === file) throw new ReadyOutputUnavailableError();
+        if (getProjectPersistenceScope() !== scope || !isCurrent()) throw new ReadyOutputUnavailableError();
+        try { await dir.removeEntry(file); }
+        catch (error) { if (!(error instanceof DOMException) || error.name !== 'NotFoundError') throw error; }
+        return;
+      }
       const fileName = selected.unavailable ? selected.storageFile : (selected.blob as File).name;
       const fileSize = selected.unavailable ? selected.storageSize : selected.blob.size;
       if (!manifest || manifest.file !== fileName || manifest.size !== fileSize) throw new ReadyOutputUnavailableError();
@@ -133,7 +154,7 @@ export const createOutputStage = async (scope: string, name: string, fileName: s
       close() { ensureScope(); closed = true; },
       abort() { chunks.length = 0; },
     });
-    return { writable, publish: async () => { ensureScope(); if (!closed || !size) throw new Error('The output is incomplete.'); return { name, fileName, blob: new Blob(chunks), persistence: 'session', restricted, clean }; }, abort: async () => { chunks.length = 0; } };
+    return { destination: 'memory', writable, publish: async () => { ensureScope(); if (!closed || !size) throw new Error('The output is incomplete.'); return { name, fileName, blob: new Blob(chunks), persistence: 'session', restricted, clean }; }, abort: async () => { chunks.length = 0; } };
   }
   ensureScope();
   const estimate = await navigator.storage.estimate();
@@ -155,13 +176,21 @@ export const createOutputStage = async (scope: string, name: string, fileName: s
   try {
     ensureScope();
     if (await readManifest(dir, key)) throw new Error('Remove the previously prepared output before preparing another copy on this device.');
+    if (await findPartial(dir, key)) throw new Error('Reload Output, then remove the interrupted output from this device before preparing another.');
     ensureScope();
   } catch (error) { releaseLock(); await lockTask; throw error; }
   const file = `${key}-${crypto.randomUUID()}.bin`;
   let target: FileSystemFileHandle;
   let fileStream: FileSystemWritableFileStream;
   try { ensureScope(); target = await dir.getFileHandle(file, { create: true }); ensureScope(); fileStream = await target.createWritable(); ensureScope(); }
-  catch (error) { await dir.removeEntry(file).catch(() => undefined); releaseLock(); await lockTask; throw error; }
+  catch (error) {
+    let cleanupError: unknown;
+    try { await dir.removeEntry(file); }
+    catch (cleanup) { if (!(cleanup instanceof DOMException) || cleanup.name !== 'NotFoundError') cleanupError = cleanup; }
+    releaseLock(); await lockTask;
+    if (cleanupError) throw new Error('The interrupted output could not be cleared. Reload Output to remove it; your Set is unchanged.');
+    throw error;
+  }
   const writer = fileStream.getWriter();
   let size = 0;
   let checkedAt = 0;
@@ -188,9 +217,9 @@ export const createOutputStage = async (scope: string, name: string, fileName: s
   });
   const directory = dir;
   return {
+    destination: 'device',
     writable,
     publish: async () => {
-      try {
       ensureScope();
       if (!closed || !size) throw new Error('The output is incomplete.');
       const blob = await target.getFile();
@@ -207,14 +236,20 @@ export const createOutputStage = async (scope: string, name: string, fileName: s
         catch (error) { await metadata.abort().catch(() => undefined); if (previous) { const rollback = await (await directory.getFileHandle(`${key}.json`, { create: true })).createWritable(); await rollback.write(JSON.stringify(previous)); await rollback.close(); } else await directory.removeEntry(`${key}.json`).catch(() => undefined); throw error; }
       });
       ensureScope();
+      releaseLock(); await lockTask;
       return { name, fileName, blob, persistence: restricted ? 'session' : 'device', restricted, clean };
-      } finally { releaseLock(); await lockTask; }
     },
     abort: async () => {
       try {
-        await writer.abort().catch(() => undefined);
-        await directory.removeEntry(file).catch(() => undefined);
-        await navigator.locks.request(`cardforge-output-ready:${key}`, async () => { const current = await readManifest(directory, key); if (current?.file === file) await directory.removeEntry(`${key}.json`).catch(() => undefined); }).catch(() => undefined);
+        let abortError: unknown;
+        if (!closed) { try { await writer.abort(); } catch (error) { abortError = error; } }
+        await navigator.locks.request(`cardforge-output-ready:${key}`, async () => {
+          const current = await readManifest(directory, key);
+          if (current?.file === file) return;
+          try { await directory.removeEntry(file); }
+          catch (error) { if (!(error instanceof DOMException) || error.name !== 'NotFoundError') throw error; }
+        });
+        if (abortError) throw abortError;
       } finally { releaseLock(); await lockTask; }
     },
   };

@@ -331,8 +331,80 @@ test('keeps export progress and one download when leaving and reopening Output',
   await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeDisabled();
   const artifact = await download;
   expect(await artifact.failure()).toBeNull();
-  await expect(page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set: download requested. Check your browser downloads.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set: previously prepared output ready on this device' })).toContainText('Download requested. Check your browser downloads.');
+  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeEnabled();
+});
+
+test('cancels a PNG set after a face, discards its partial ZIP, and retries', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await seedGuestScaleWorkspace(page, 100, { staleToolTemplate: true, cardLimit: 4, exportSample: true });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await openScaleSet(page, 100);
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  let downloads = 0;
+  page.on('download', () => { downloads += 1; });
+  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
+  await expect(status).toContainText(/Rendering [1-7] of 8/);
+  await status.getByRole('button', { name: 'Cancel export', exact: true }).click();
+  await expect(status).toContainText('Export cancelled. No download was requested.');
+  expect(downloads).toBe(0);
+  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  expect(await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const directory = await root.getDirectoryHandle('cardforge-output-ready-v1');
+    const names: string[] = [];
+    for await (const name of (directory as FileSystemDirectoryHandle & { keys(): AsyncIterableIterator<string> }).keys()) names.push(name);
+    return names;
+  })).toEqual([]);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  const download = await pending;
+  const file = testInfo.outputPath('retried-arc.zip');
+  await download.saveAs(file);
+  expect(await download.failure()).toBeNull();
+  const zip = await JSZip.loadAsync(await readFile(file));
+  expect(Object.keys(zip.files).filter(name => name.endsWith('.png'))).toHaveLength(8);
+  expect(downloads).toBe(1);
+  await expect(status).toContainText('Download requested. Check your browser downloads.');
+  await expect(status.getByRole('button', { name: 'Save again', exact: true })).toBeVisible();
+});
+
+test('recovers an interrupted PNG export when the browser refuses cleanup', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedGuestScaleWorkspace(page, 100, { staleToolTemplate: true, cardLimit: 4, exportSample: true });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await openScaleSet(page, 100);
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await page.evaluate(async () => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('cardforge-output-ready-v1', { create: true });
+    const prototype = Object.getPrototypeOf(directory) as FileSystemDirectoryHandle;
+    const original = prototype.removeEntry;
+    let deny = true;
+    prototype.removeEntry = function (name: string, options?: FileSystemRemoveOptions) {
+      if (deny && name.endsWith('.bin')) { deny = false; return Promise.reject(new DOMException('simulated refusal', 'NotAllowedError')); }
+      return original.call(this, name, options);
+    };
+  });
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
+  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
+  await expect(status).toContainText(/Rendering [1-7] of 8/);
+  await status.getByRole('button', { name: 'Cancel export', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'An interrupted output remains' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  expect(downloads).toBe(0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const recovered = page.getByRole('status').filter({ hasText: 'An interrupted output remains' });
+  await expect(recovered).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await recovered.getByRole('button', { name: 'Remove interrupted output', exact: true }).click();
+  await expect(recovered).toHaveCount(0);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  expect(await (await pending).failure()).toBeNull();
 });
 
 test('browser print does not claim a saved PDF or retain a prepared copy', async ({ page }) => {
@@ -346,6 +418,29 @@ test('browser print does not claim a saved PDF or retain a prepared copy', async
   await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+});
+
+test('browser print remains available while another tab is preparing an output', async ({ page, context }) => {
+  await page.addInitScript(() => { window.print = () => { (window as unknown as { printRequests: number }).printRequests = 1; }; });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, staleToolTemplate: true, exportSample: true });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' }); await openScaleSet(page, 100);
+  const other = await context.newPage();
+  await other.goto('/account', { waitUntil: 'domcontentloaded' });
+  await other.evaluate(async () => {
+    let acquired!: () => void;
+    const locked = new Promise<void>(resolve => { acquired = resolve; });
+    void navigator.locks.request('cardforge-output-ready-writer', async () => {
+      acquired();
+      await new Promise<void>(resolve => { (window as unknown as { releaseOutputLock: () => void }).releaseOutputLock = resolve; });
+    });
+    await locked;
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
+  await other.evaluate(() => (window as unknown as { releaseOutputLock: () => void }).releaseOutputLock());
+  await other.close();
 });
 
 test('browser print fails closed if clean account access cannot be verified', async ({ page }) => {
