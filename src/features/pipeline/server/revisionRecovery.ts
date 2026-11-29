@@ -5,17 +5,25 @@ import { getSupabaseServerClient } from '@/infrastructure/database/supabaseServe
 import { PipelineRegistryCommandError } from '../lib/pipelineRegistryCommandsError';
 import { revisionRecoveryCommandSchema, revisionRecoverySnapshotSchema } from '../lib/revisionRecoveryContract';
 import { RevisionRecoveryError } from '../lib/revisionRecoveryError';
+import { isContributorAssetType } from '../lib/pipelineItems';
 
-async function actorDatabase(actorUserId: string, ensureContribution = false) {
+async function actorDatabase(actorUserId: string, submissionId: string, ensureContribution = false) {
   const access = await getAccountToolAccessForUserId(actorUserId);
-  if (!access.isOwner) {
-    const contribution = await (ensureContribution ? getContributorCapabilities(access) : readContributorCapabilities(access));
-    if (!contribution.active || !hasContributionScope(contribution.scopes, 'assets.submit')) {
-      throw new PipelineRegistryCommandError('Active Contributor access is required.', 403, 'revision_recovery_not_permitted');
-    }
-  }
   const db = getSupabaseServerClient();
   if (!db) throw unavailable();
+  if (!access.isOwner) {
+    const contribution = await (ensureContribution ? getContributorCapabilities(access) : readContributorCapabilities(access));
+    if (!contribution.active || (!hasContributionScope(contribution.scopes, 'assets.submit') && !hasContributionScope(contribution.scopes, 'library.submit'))) {
+      throw new PipelineRegistryCommandError('Active Contributor access is required.', 403, 'revision_recovery_not_permitted');
+    }
+    const { data, error } = await db.from('cardforge_contributor_asset_submissions')
+      .select('id,contributor_id,asset_type').eq('id', submissionId).maybeSingle();
+    if (error) throw unavailable();
+    const scope = data?.asset_type === 'templates' ? 'library.submit' : 'assets.submit';
+    if (!data || data.id !== submissionId || !isContributorAssetType(data.asset_type) || data.contributor_id !== access.user.id || !hasContributionScope(contribution.scopes, scope)) {
+      throw new PipelineRegistryCommandError('This exact revision is not available for your contribution lane.', 403, 'revision_recovery_not_permitted');
+    }
+  }
   return { db, isOwner: access.isOwner, actorUserId: access.user.id };
 }
 
@@ -39,7 +47,7 @@ export async function readRevisionRecovery(actorUserId: string, submissionId: st
   if (!z.guid().safeParse(submissionId).success) {
     throw new PipelineRegistryCommandError('Choose an exact revision UUID.', 400, 'revision_recovery_invalid');
   }
-  const actor = await actorDatabase(actorUserId);
+  const actor = await actorDatabase(actorUserId, submissionId);
   const { data, error } = await actor.db.rpc('cardforge_read_revision_recovery', {
     p_submission_id: submissionId, p_actor_user_id: actor.actorUserId, p_is_owner: actor.isOwner,
   });
@@ -50,7 +58,7 @@ export async function readRevisionRecovery(actorUserId: string, submissionId: st
 export async function changeRevisionRecovery(actorUserId: string, input: unknown) {
   const parsed = revisionRecoveryCommandSchema.safeParse(input);
   if (!parsed.success) throw new PipelineRegistryCommandError('Provide the exact observed revision state.', 400, 'revision_recovery_invalid');
-  const actor = await actorDatabase(actorUserId, true);
+  const actor = await actorDatabase(actorUserId, parsed.data.expected.submissionId, true);
   if (parsed.data.action === 'hold' && !actor.isOwner) {
     throw new PipelineRegistryCommandError('Owner access is required to change a retention hold.', 403, 'revision_recovery_not_permitted');
   }

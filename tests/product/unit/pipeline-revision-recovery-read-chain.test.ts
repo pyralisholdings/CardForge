@@ -29,9 +29,13 @@ beforeEach(() => {
     return { data: snapshot, error: null };
   });
   m.db.mockReturnValue({ rpc: m.rpc, from: (table: string) => {
+    if (table === 'cardforge_contributor_asset_submissions') {
+      const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { id, contributor_id: 'native-account', asset_type: 'icons' }, error: null }) };
+      return q;
+    }
     if (table !== 'cardforge_contributor_profiles') throw new Error(`Unexpected read table ${table}`);
     const q = { select: () => q, eq: () => q,
-      limit: async () => ({ data: [{ status: m.profileStatus, can_draft_campaigns: false }], error: null }),
+      limit: async () => ({ data: [{ status: m.profileStatus, can_draft_campaigns: false, can_submit_assets: true, can_submit_templates: true, can_review_assets: true }], error: null }),
       insert: m.write, update: m.write, upsert: m.write, delete: m.write };
     return q;
   } });

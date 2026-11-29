@@ -1036,6 +1036,24 @@ test('@golden Owner catalog Restore refreshes mounted Shared Trash without losin
   expect(evidence.errors).toEqual([]);
 });
 
+test('Owner People saves independently selected contribution jobs', async ({ page }) => {
+  const evidence = await mount(page, '?ownerPeople=committed');
+  await page.getByRole('button', { name: /Synthetic person person@example.invalid Connected/ }).click();
+  await expect(page.getByLabel('Submit media and resources')).toBeChecked();
+  await expect(page.getByLabel('Submit Templates and revisions')).toBeChecked();
+  await expect(page.getByLabel('Review and vote')).toBeChecked();
+  await page.getByLabel('Submit media and resources').uncheck();
+  await page.getByLabel('Review and vote').uncheck();
+  await page.getByLabel('Marketing: draft campaign packages').check();
+  await page.getByRole('button', { name: 'Save controls' }).click();
+  await expect(page.getByText('Person controls saved', { exact: true })).toBeVisible();
+  const requests = await page.evaluate(() => (window as unknown as { libraryRequests: { method:string;body?:string }[] }).libraryRequests);
+  const update = requests.find(request => request.method === 'PATCH');
+  expect(update).toBeDefined();
+  expect(JSON.parse(update!.body!).contributor).toMatchObject({ coreGrants: { submitAssets: false, submitTemplates: true, review: false }, canDraftCampaigns: true });
+  expect(evidence.errors).toEqual([]);
+});
+
 test('@golden Owner People committed deletion clears exact identity before failed refresh and permits only retained-history deactivation', async ({ page }) => {
   const evidence = await mount(page, '?ownerPeople=committed');
   await page.getByRole('button', { name: /Synthetic person person@example.invalid Connected/ }).click();

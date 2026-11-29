@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const m = vi.hoisted(() => ({ access: vi.fn(), contribution: vi.fn(), db: vi.fn(), rpc: vi.fn() }));
+const m = vi.hoisted(() => ({ access: vi.fn(), contribution: vi.fn(), db: vi.fn(), rpc: vi.fn(), row: {} as Record<string, unknown> }));
 vi.mock('@/features/account/server', () => ({ getAccountToolAccessForUserId: m.access }));
 vi.mock('@/features/contributor-access/server', () => ({ getContributorCapabilities: m.contribution, readContributorCapabilities: m.contribution,
   hasContributionScope: (scopes: string[], scope: string) => scopes.includes(scope) }));
@@ -18,7 +18,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   m.access.mockResolvedValue({ isOwner: false, user: { id: 'native-account-id' } });
   m.contribution.mockResolvedValue({ active: true, scopes: ['assets.submit'] });
-  m.db.mockReturnValue({ rpc: m.rpc }); m.rpc.mockResolvedValue({ data: snapshot, error: null });
+  m.row = { id, contributor_id: 'native-account-id', asset_type: 'icons' };
+  m.db.mockReturnValue({ rpc: m.rpc, from: () => { const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: m.row, error: null }) }; return q; } }); m.rpc.mockResolvedValue({ data: snapshot, error: null });
 });
 describe('exact revision recovery boundaries', () => {
   it('resolves authoritative account identity and leaves exact ownership to the native row check', async () => {
@@ -36,6 +37,16 @@ describe('exact revision recovery boundaries', () => {
       m.contribution.mockResolvedValue(capabilities);
       await expect(readRevisionRecovery('other', id)).rejects.toMatchObject({ status: 403 });
     }
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+  it('checks the exact owned revision against the matching submission lane', async () => {
+    m.row.asset_type = 'templates';
+    await expect(readRevisionRecovery('session', id)).rejects.toMatchObject({ status: 403 });
+    expect(m.rpc).not.toHaveBeenCalled();
+    m.contribution.mockResolvedValue({ active: true, scopes: ['library.submit'] });
+    expect(await readRevisionRecovery('session', id)).toEqual(snapshot);
+    m.row.contributor_id = 'other'; m.rpc.mockClear();
+    await expect(readRevisionRecovery('session', id)).rejects.toMatchObject({ status: 403 });
     expect(m.rpc).not.toHaveBeenCalled();
   });
   it('allows Owner recovery across contributor accounts and forbids Contributor holds', async () => {
