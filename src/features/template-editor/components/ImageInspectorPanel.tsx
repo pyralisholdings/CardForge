@@ -47,6 +47,7 @@ export function ImageInspectorPanel({
 }: ImageInspectorPanelProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const sourceAtFocus = useRef<string | undefined>(undefined);
+  const sourceEditRecorded = useRef(false);
   const scoped = fieldContracts?.find((field) => field.type === 'image' && field.elementId === element.id);
   const fieldKey = scoped?.key ?? getBoundImageFieldKey(element) ?? deriveImageFieldKey(element);
   const inherited = fieldContracts?.find((field) => field.type === 'image' && !field.elementId && field.key === fieldKey);
@@ -85,8 +86,11 @@ export function ImageInspectorPanel({
               id="element-image-source"
               className="h-8 rounded-[4px] border-[#2d3340] bg-[#0d1117] text-xs text-[#d8d1c4]"
               value={element.imageSource || element.content || ''}
-              onChange={(event) => onUpdateElement({ imageSource: event.target.value, content: event.target.value })}
-              onFocus={() => { sourceAtFocus.current = source; }}
+              onChange={(event) => {
+                onUpdateElement({ imageSource: event.target.value, content: event.target.value }, !sourceEditRecorded.current);
+                sourceEditRecorded.current = true;
+              }}
+              onFocus={() => { sourceAtFocus.current = source; sourceEditRecorded.current = false; }}
               onBlur={() => { onReconcileImageBinding(sourceAtFocus.current); sourceAtFocus.current = undefined; }}
             />
             <Button type="button" variant="outline" size="icon" onClick={() => imageInputRef.current?.click()} aria-label="Upload picture source">

@@ -98,6 +98,18 @@ describe('explicit image field rendering contracts', () => {
     expect(artwork && resolveFreeformImageUrl(artwork, card.data)).toBe(fallbackArtwork);
   });
 
+  it('renders a scoped authored default for absent and legacy-empty image values', () => {
+    const bound = { ...template, fieldContracts: [{ ...template.fieldContracts![0], defaultValue: fallbackArtwork }], freeformCanvas: { ...template.freeformCanvas!, elements: [{ ...artworkElement, imageSource: '{{artwork}}', content: '{{artwork}}' }] } };
+    for (const data of [{}, { artwork: '' }]) {
+      const card = { ...displayCard(data), template: bound };
+      const artwork = getCardFaceCanvas(card, 'front')?.elements[0];
+      expect(artwork && resolveFreeformImageUrl(artwork, data)).toBe(fallbackArtwork);
+    }
+    const cleared = setImageFieldValue({}, 'artwork', '');
+    const artwork = getCardFaceCanvas({ ...displayCard(cleared), template: bound }, 'front')?.elements[0];
+    expect(artwork && resolveFreeformImageUrl(artwork, cleared)).toBe('');
+  });
+
   it('uses the fixed artwork instead of a retained per-card value', () => {
     const fixed = { ...template, fieldContracts: [{ ...template.fieldContracts![0], fixed: true }] };
     const card = { ...displayCard({ artwork: cardArtwork }), template: fixed };

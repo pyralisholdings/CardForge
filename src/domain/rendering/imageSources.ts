@@ -41,7 +41,14 @@ export const resolveFreeformImageUrl = (
     return keyedFieldValue;
   }
 
-  const source = replacePlaceholdersLocal(element.imageSource || element.content, data, false);
+  // Older cards used an empty string to mean “use the Template picture”. An
+  // explicit clear has its own marker and was handled above.
+  let sourceData = data;
+  if (typeof keyedFieldValue === 'string' && !keyedFieldValue.trim()) {
+    sourceData = { ...data };
+    delete sourceData[imageFieldKey];
+  }
+  const source = replacePlaceholdersLocal(element.imageSource || element.content, sourceData, false);
   if (isRenderableImageSource(source)) return source;
 
   const keyedValue = source ? data[source] : undefined;

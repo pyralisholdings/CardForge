@@ -40,8 +40,10 @@ const materializeExplicitImageFieldBindings = (
       changed = true;
       return markFixedImage({ ...element, imageSource: fixedSource, content: fixedSource });
     }
-    if (!contract || !hasImageFieldInput(data, contract.key)) return element;
-    if (getBoundImageFieldKey(element) === contract.key) return element;
+    if (!contract) return element;
+    const boundKey = getBoundImageFieldKey(element);
+    if (!hasImageFieldInput(data, contract.key) && (contract.defaultValue === undefined || boundKey !== contract.key)) return element;
+    if (boundKey === contract.key && contract.defaultValue === undefined) return element;
 
     const fallback = contract.defaultValue ?? element.imageSource ?? element.content ?? '';
     changed = true;
