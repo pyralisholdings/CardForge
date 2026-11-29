@@ -25,14 +25,19 @@ async function mount(page: import('@playwright/test').Page, query = '') {
 }
 test('Drive location Delete identifies only the selected provider copy', async ({ page }) => {
   const evidence = await mount(page, '?storageContentsProof=1');
-  await page.getByRole('button', { name: /Google Drive projects/ }).click();
+  await page.getByRole('button', { name: 'Google Drive Google Drive' }).click();
   const contents = page.getByRole('region', { name: 'Google Drive project folder contents' });
   await expect(contents.getByText('Original Drive File.cardforge', { exact: true })).toBeVisible();
   await expect(contents.getByRole('button', { name: 'Move Disposable linked Set' })).toHaveCount(0);
   await contents.getByRole('button', { name: 'Delete Original Drive File.cardforge from Google Drive' }).click();
   const confirmation = page.getByRole('alertdialog');
   await expect(confirmation).toContainText('Original Drive File.cardforge');
-  await expect(confirmation).toContainText('Device and local-folder copies remain unchanged');
+  await expect(confirmation.getByRole('checkbox', { name: /Google Drive:.*Original Drive File/ })).not.toBeChecked();
+  await expect(confirmation.getByRole('checkbox', { name: /Browser storage:.*Disposable linked Set/ })).not.toBeChecked();
+  await expect(confirmation.getByRole('button', { name: 'Delete selected copies' })).toBeDisabled();
+  await confirmation.getByRole('checkbox', { name: /Google Drive:.*Original Drive File/ }).check();
+  await expect(confirmation.getByRole('checkbox', { name: /Browser storage:.*Disposable linked Set/ })).not.toBeChecked();
+  await expect(confirmation.getByRole('button', { name: 'Delete selected copies' })).toBeEnabled();
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: /Browser storage/ }).click();
   const device = page.getByRole('region', { name: 'Browser storage contents' });
@@ -565,7 +570,8 @@ test('@golden Library Drive-only Trash identifies the file and can be canceled',
  await page.getByRole('menuitem',{name:'Trash',exact:true}).click();
  const confirmation=page.getByRole('alertdialog');
  await expect(confirmation).toContainText('Synthetic Drive Set.cardforge');
- await expect(confirmation).toContainText('Google Drive file');
+ await expect(confirmation.getByRole('checkbox',{name:/Google Drive:.*Synthetic Drive Set\.cardforge/})).toBeChecked();
+ await expect(confirmation).toContainText('moves the file to Drive Trash');
  await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
  await menu.click();
  await expect(page.getByRole('menuitem',{name:'Manage locations',exact:true})).toHaveCount(0);
@@ -1263,6 +1269,29 @@ for (const decision of ['control', 'editorial'] as const) test(`@golden committe
   }
   expect(requests.filter(request => request.method === 'PUT')).toHaveLength(1);
   expect(evidence.mutations).toEqual([]); expect(evidence.errors).toEqual([]);
+});
+for (const receipt of ['missing', 'wrongTarget', 'inconsistent'] as const) test(`@golden Owner review ${receipt} receipt stays unconfirmed`, async ({ page }) => {
+  await mount(page, `?ownerDecisionReceipt=${receipt}`);
+  await page.getByRole('button', { name: 'Review & manage', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Review outcome', exact: true }).selectOption('pending');
+  await page.getByRole('button', { name: 'Save editorial review', exact: true }).click();
+  const status = page.getByRole('status').filter({ hasText: 'Editorial review not confirmed' });
+  await expect(status).toContainText('The exact decision receipt could not be confirmed.');
+  await expect(status).toContainText('Read this exact revision before any further write; do not replay automatically.');
+  await expect(page.getByRole('button', { name: 'Save editorial review', exact: true })).toBeVisible();
+  const requests = await page.evaluate(() => (window as typeof window & { libraryRequests: { method: string }[] }).libraryRequests);
+  expect(requests.filter(request => request.method === 'PUT')).toHaveLength(1);
+});
+for (const decision of ['control', 'editorial'] as const) test(`@golden Owner ${decision} commit preserves failed contextual refresh`, async ({ page }) => {
+  await mount(page, '?ownerDecisionReceipt=callbackFalse');
+  await page.getByRole('button', { name: 'Review & manage', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  if (decision === 'editorial') await page.getByRole('combobox', { name: 'Review outcome', exact: true }).selectOption('pending');
+  await page.getByRole('button', { name: decision === 'control' ? 'Save control' : 'Save editorial review', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: decision === 'control' ? 'Asset control committed' : 'Editorial review committed' })).toContainText('Refresh or activity is incomplete');
+  const requests = await page.evaluate(() => (window as typeof window & { libraryRequests: { method: string }[] }).libraryRequests);
+  expect(requests.filter(request => request.method === 'PUT')).toHaveLength(1);
 });
 test('@golden source evidence receipt preserves committed observations and audit refresh warnings', async ({ page }) => {
   const evidence = await mount(page, '?sourceEvidenceReceipt=followups');
