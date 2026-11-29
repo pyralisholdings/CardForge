@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Check } from 'lucide-react';
 
 import type { McpAllowance, McpUsagePlanKey } from '@/features/mcp-usage/lib/mcpUsage';
+import { getExportGateMessage } from '@/domain/entitlements';
 
 const defaultPlanHref = (planKey: McpUsagePlanKey): string => {
   if (planKey === 'free') return '/account';
@@ -35,8 +36,11 @@ export function PlanChoiceGrid({
             : defaultPlanHref(plan.planKey);
         const isFeatured = plan.planKey === featuredPlanKey;
         const checkoutPriceUnavailable = plan.priceAuthority === 'stripe' && plan.priceAvailable === false;
+        const summary = plan.featureSummary.split('\n').map((feature) => feature.trim()).filter(Boolean);
+        const betaTargets = summary.filter((feature) => /\bbeta\b.*\btarget\b|\btarget\b.*\bbeta\b/i.test(feature));
         const features = [
-          ...plan.featureSummary.split('\n').map((feature) => feature.trim()).filter(Boolean),
+          ...summary.filter((feature) => !betaTargets.includes(feature)),
+          ...(plan.planKey === 'free' ? [getExportGateMessage('free')! ] : []),
           plan.planKey === 'enterprise'
             ? 'Assistant-draft retention tailored to your team'
             : `Assistant drafts stay active for ${plan.draftRetentionHours} hours`,
@@ -51,12 +55,16 @@ export function PlanChoiceGrid({
               <p className="font-serif text-4xl font-semibold leading-none text-[var(--cf-text-strong)]">{plan.priceLabel}</p>
               <p className="mt-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--cf-text-subtle)]">{plan.priceNote}</p>
             </div>
-            <p className="mt-3 text-sm leading-6 text-[var(--cf-text-muted)]">{plan.description}</p>
             <ul className="mt-4 space-y-2 text-sm text-[var(--cf-text-muted)]">
               {features.map((feature) => (
                 <li key={feature} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--cf-accent)]" aria-hidden="true" /><span>{feature}</span></li>
               ))}
             </ul>
+            <details className="mt-4 text-sm leading-6 text-[var(--cf-text-muted)]">
+              <summary className="cursor-pointer font-semibold text-[var(--cf-text-strong)]">More about {plan.displayName}</summary>
+              <p className="mt-2">{plan.description}</p>
+              {betaTargets.length ? <ul className="mt-2 list-disc space-y-1 pl-5">{betaTargets.map((feature) => <li key={feature}>{feature}</li>)}</ul> : null}
+            </details>
             <div className="mt-auto pt-5">
               {isCurrent ? (
                 <span className="inline-flex min-h-11 w-full items-center justify-center border border-[var(--cf-success-border)] px-4 font-semibold text-[var(--cf-success)]">Your current plan</span>

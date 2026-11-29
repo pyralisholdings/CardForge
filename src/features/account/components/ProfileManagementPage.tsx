@@ -33,7 +33,7 @@ export function ProfileSetupFallback() {
         <h2 className="text-sm font-semibold text-[var(--cf-text-strong)]">Profile management is waiting on authentication setup</h2>
       </div>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--cf-text-muted)]">
-        Add the Clerk publishable and secret keys, then restart this environment to manage identity and security.
+        Account management is temporarily unavailable. Your work in this browser is still available.
       </p>
     </div>
   );
@@ -73,7 +73,7 @@ function ClerkProfileManagementPage() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--cf-border)] py-3">
         <div>
-          <p className="text-sm font-semibold text-[var(--cf-text-strong)]">Clerk-secured account</p>
+          <p className="text-sm font-semibold text-[var(--cf-text-strong)]">Your account</p>
           <p className="mt-0.5 text-xs text-[var(--cf-text-muted)]">{user.primaryEmailAddress?.emailAddress ?? 'Signed-in CardForge account'}</p>
         </div>
         <span className="inline-flex items-center gap-1.5 border border-[var(--cf-success-border)] px-2.5 py-1 text-xs font-semibold text-[var(--cf-success)]">
