@@ -512,7 +512,7 @@ for (const mobile of [false, true]) {
       await openTool('Output');
       const output = page.getByRole('region', { name: 'Output Creator loop Set', exact: true });
       await expect(output).toBeVisible();
-      await expect(output.getByRole('button', { name: /^Download PNG set/ })).toBeVisible();
+      await choosePngLayout(page, 'Individual images'); await expect(output.getByRole('button', { name: /^Download PNG set/ })).toBeVisible();
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(output).toBeVisible();
       await rail.getByRole('button', { name: 'Done', exact: true }).click();
@@ -781,6 +781,23 @@ for (const unavailableSource of [false, true]) {
     await openScaleSet(page, 100);
     await expect(page.getByRole('button', { name: 'Ordered Artifact navigator · 100', exact: true })).toBeVisible();
   });
+}
+
+
+async function chooseOutputFile(page: import('@playwright/test').Page, name: 'PNG' | 'PDF' | 'JPEG') {
+  const control = page.getByRole('combobox', { name: 'File type', exact: true });
+  if ((await control.textContent())?.trim() !== name) {
+    await control.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  }
+}
+async function choosePngLayout(page: import('@playwright/test').Page, name: 'Individual images' | 'Print images with bleed' | 'Spritesheets' | 'Tabletop Simulator') {
+  await chooseOutputFile(page, 'PNG');
+  const control = page.getByRole('combobox', { name: 'Layout', exact: true });
+  if ((await control.textContent())?.trim() !== name) {
+    await control.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  }
 }
 
 test('@golden waits for catalog Templates before opening a deep-linked Generate tool', async ({ page }) => {
