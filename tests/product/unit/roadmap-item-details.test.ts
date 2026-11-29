@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-const state = vi.hoisted(() => ({ values: {} as Record<string, unknown>, filters: {} as Record<string, unknown>, match: true }));
-vi.mock('@/features/roadmap/server/roadmapSettingsStore', () => ({ getRoadmapSettings: async () => ({ maxRoadmapSuggestionLength: 200 }) }));
+const state = vi.hoisted(() => ({ values: {} as Record<string, unknown>, filters: {} as Record<string, unknown>, match: true, settingsReads: 0, settingsUnavailable: false }));
+vi.mock('@/features/roadmap/server/roadmapSettingsStore', () => ({ getRoadmapSettings: async () => { state.settingsReads++; if (state.settingsUnavailable) throw new Error('settings unavailable'); return { maxRoadmapSuggestionLength: 200 }; } }));
 vi.mock('@/infrastructure/database/supabaseServer', () => ({
   getSupabaseServerConfigStatus: () => ({ configured: true }),
   getSupabaseServerClient: () => ({ from: (table: string) => {
@@ -21,7 +21,7 @@ vi.mock('@/infrastructure/database/supabaseServer', () => ({
 }));
 import { updateRoadmapItemDetails } from '@/features/roadmap/server/roadmapAdminStore';
 const common = { itemId: 'item', expectedUpdatedAt: '2026-11-27T00:00:00Z', itemType: 'feature', title: 'Clearer wording', description: 'A correction', visibleMonth: '2026-11' };
-beforeEach(() => { state.values = {}; state.filters = {}; state.match = true; });
+beforeEach(() => { state.values = {}; state.filters = {}; state.match = true; state.settingsReads = 0; state.settingsUnavailable = false; });
 it('updates only details at the expected revision, leaving votes and release records untouched', async () => {
   const result = await updateRoadmapItemDetails(common);
   expect(result.title).toBe('Clearer wording');
@@ -46,4 +46,18 @@ it('preserves untouched incomplete expense metadata while validating changed fie
   expect(state.values).toEqual({ title: 'Clearer wording', description: 'A correction', visible_month: '2026-11', monthly_cost_cents: 2500 });
   await expect(updateRoadmapItemDetails({ ...common, itemType: 'roi_checkpoint', monthlyCostCents: 0 })).rejects.toMatchObject({ status: 400 });
   await expect(updateRoadmapItemDetails({ ...common, itemType: 'roi_checkpoint', expenseSourceUrl: 'http://example.com' })).rejects.toMatchObject({ status: 400 });
+});
+
+it('writes only changed details without reading unrelated suggestion policy', async () => {
+  state.settingsUnavailable = true;
+  const identity = { itemId: common.itemId, itemType: 'roi_checkpoint', expectedUpdatedAt: common.expectedUpdatedAt };
+  await updateRoadmapItemDetails({ ...identity, description: 'New description' });
+  expect(state.values).toEqual({ description: 'New description' });
+  expect(state.settingsReads).toBe(0);
+  await updateRoadmapItemDetails({ ...identity, monthlyCostCents: 2100 });
+  expect(state.values).toEqual({ monthly_cost_cents: 2100 });
+  expect(state.settingsReads).toBe(0);
+  await expect(updateRoadmapItemDetails({ ...identity, title: 'Changed title' })).rejects.toThrow('settings unavailable');
+  expect(state.settingsReads).toBe(1);
+  await expect(updateRoadmapItemDetails(identity)).rejects.toMatchObject({ status: 400 });
 });
