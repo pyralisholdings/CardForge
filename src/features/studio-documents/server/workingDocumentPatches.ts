@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import type { CardData, StoredDisplayCard } from '@/domain/cards';
+import { imageClearKey, isImageClearKey, setImageFieldValue } from '@/domain/rendering';
+import { completeCardDataWithTemplateDefaults, getMissingRequiredFieldLabels } from '@/features/card-generator/server';
 import {
   extractTemplateFieldDefinitions,
   materializeTemplateFieldBindings,
@@ -236,15 +238,14 @@ const applyUnsets = (
       throw new StudioDocumentStoreError(`${face} field ${key} is neither in the current contract nor stored on this card.`, 404);
     }
     delete data[key];
+    delete data[imageClearKey(key)];
   }
 };
 
 const validateRequiredFields = (template: TCGCardTemplate, data: CardData, face: string, cardId: string) => {
-  const missing = getTemplateFields(template).filter((field) => (
-    field.required
-    && field.defaultValue === undefined
-    && (data[field.key] === undefined || String(data[field.key]).trim() === '')
-  ));
+  const fields = getTemplateFields(template);
+  const missingLabels = new Set(getMissingRequiredFieldLabels(fields, completeCardDataWithTemplateDefaults(fields, data, true), template));
+  const missing = fields.filter((field) => missingLabels.has(field.label));
   if (missing.length > 0) {
     throw new StudioDocumentStoreError(
       `${face} sparse patch would leave card ${cardId} without required fields: ${missing.map((field) => field.key).join(', ')}.`,
@@ -261,7 +262,7 @@ const warnLegacyFields = (
   warnings: string[],
 ) => {
   const allowed = new Set(getTemplateFields(template).map((field) => field.key));
-  const orphaned = Object.keys(data).filter((key) => !allowed.has(key));
+  const orphaned = Object.keys(data).filter((key) => !allowed.has(key) && !isImageClearKey(key));
   if (orphaned.length > 0) {
     warnings.push(`${face} card ${cardId} preserves legacy/orphaned fields not in the current Template contract: ${orphaned.join(', ')}.`);
   }
@@ -302,14 +303,23 @@ const applyCardPatches = ({
     }
     requireAllowedIncomingFields(front, patch.fields, 'Front');
     if (back) requireAllowedIncomingFields(back, patch.backingFields, 'Back');
-    const data: CardData = { ...card.data, ...(patch.fields ?? {}) };
-    const backingData: CardData | undefined = back
-      ? { ...(card.backingData ?? {}), ...(patch.backingFields ?? {}) }
+    let data: CardData = { ...card.data, ...(patch.fields ?? {}) };
+    const changesBack = patch.backingFields !== undefined || Boolean(patch.unsetBackingFields?.length);
+    let backingData: CardData | undefined = back
+      ? changesBack ? { ...(card.backingData ?? back.templatePreviewData ?? {}), ...(patch.backingFields ?? {}) } : card.backingData
       : undefined;
+    for (const field of getTemplateFields(front)) {
+      if (field.isImage && patch.fields && Object.hasOwn(patch.fields, field.key)) data = setImageFieldValue(data, field.key, String(patch.fields[field.key]));
+    }
+    if (back && patch.backingFields && backingData) {
+      for (const field of getTemplateFields(back)) {
+        if (field.isImage && Object.hasOwn(patch.backingFields, field.key)) backingData = setImageFieldValue(backingData, field.key, String(patch.backingFields[field.key]));
+      }
+    }
     applyUnsets(data, patch.unsetFields, front, 'Front');
     if (back && backingData) applyUnsets(backingData, patch.unsetBackingFields, back, 'Back');
     validateRequiredFields(front, data, 'Front', patch.cardId);
-    if (back) validateRequiredFields(back, backingData ?? {}, 'Back', patch.cardId);
+    if (back) validateRequiredFields(back, backingData ?? back.templatePreviewData ?? {}, 'Back', patch.cardId);
     warnLegacyFields(front, data, patch.cardId, 'Front', warnings);
     if (back) warnLegacyFields(back, backingData ?? {}, patch.cardId, 'Back', warnings);
     byId.set(card.uniqueId, { ...card, data, backingData });

@@ -9,6 +9,7 @@ import {
   getCardFaceTemplate,
   getCardPreviewLayout,
   getImageFieldKeyForElement,
+  isFixedImage,
   replacePlaceholdersLocal,
   resolveImageElementOverrides,
   TCG_ASPECT_RATIO,
@@ -296,7 +297,7 @@ export function CardPreview({
       })
       .map((element) => {
         const imageResolution = element.type === 'image'
-          ? resolveImageElementOverrides(element, dataToRender, getImageFieldKeyForElement(element))
+          ? resolveImageElementOverrides(element, isFixedImage(element) ? {} : dataToRender, getImageFieldKeyForElement(element))
           : null;
         const renderElement = imageResolution?.element ?? element;
         const borderWidth = borderWidthClassToPixels(renderElement.borderWidth);

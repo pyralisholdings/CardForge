@@ -285,6 +285,28 @@ describe('atomic MCP working-document workflow', () => {
 });
 
 describe('legacy compatibility and editing regressions', () => {
+  it('preserves a legacy back while setting, replacing, and unsetting an image field', async () => {
+    const current = makeCurrent();
+    const front = makeTemplate();
+    front.fieldContracts = [...(front.fieldContracts ?? []), { key: 'picture', elementId: 'art-1', type: 'image', required: false }];
+    front.freeformCanvas!.elements = front.freeformCanvas!.elements.map((element) => element.id === 'art-1' ? { ...element, imageSource: '{{picture}}' } : element);
+    const back: TCGCardTemplate = { ...makeTemplate(), id: 'back', name: 'Back', templateUsage: 'back-preset', templatePreviewData: { name: 'Legacy back' } };
+    const source = { ...current, document: { ...current.document, userTemplates: [front, back], storedCards: [{ ...current.document.storedCards[0], backingTemplateId: 'back' }] } };
+    storeMocks.getStudioDocument.mockResolvedValue(source);
+    const cleared = await upsertWorkingCards({ access, documentId: current.id, expectedRevision: 60, setId: 'set-1', writeMode: 'revise', cards: [{ cardId: 'card-1', data: { picture: '' } }] });
+    expect(cleared.document.document.storedCards[0]).toMatchObject({ data: { picture: '', '__cardforgeImageField.picture.cleared': 'true' } });
+    expect(cleared.document.document.storedCards[0].backingData).toBeUndefined();
+    const currentCleared = { ...source, document: { ...source.document, storedCards: [{ ...source.document.storedCards[0], data: { ...source.document.storedCards[0].data, picture: '', '__cardforgeImageField.picture.cleared': 'true' } }] } };
+    storeMocks.getStudioDocument.mockResolvedValue(currentCleared);
+    const replacement = await upsertWorkingCards({ access, documentId: current.id, expectedRevision: 60, setId: 'set-1', writeMode: 'revise', cards: [{ cardId: 'card-1', data: { picture: 'https://example.test/new.png' } }] });
+    expect(replacement.document.document.storedCards[0].data.picture).toBe('https://example.test/new.png');
+    expect(replacement.document.document.storedCards[0].data['__cardforgeImageField.picture.cleared']).toBeUndefined();
+    const unset = await patchWorkingDocument({ access, input: { documentId: current.id, expectedRevision: 60, operationId: 'clear-override', cardPatches: [{ setId: 'set-1', cardId: 'card-1', unsetFields: ['picture'] }] } });
+    expect(unset.document.document.storedCards[0].data.picture).toBeUndefined();
+    expect(unset.document.document.storedCards[0].data['__cardforgeImageField.picture.cleared']).toBeUndefined();
+    expect(unset.document.document.storedCards[0].backingData).toBeUndefined();
+    expect(unset.warnings.join(' ')).not.toContain('__cardforgeImageField');
+  });
   it('allows legacy stored fields to survive ordinary upsert_cards revise operations', async () => {
     const result = await upsertWorkingCards({
       access,

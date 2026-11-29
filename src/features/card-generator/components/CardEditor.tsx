@@ -20,7 +20,7 @@ import {
   initializeCardDataFromTemplate,
 } from '@/features/card-generator/lib/cardDataDefaults';
 import { optimizeLocalAssetFile, validateLocalAssetFile } from '@/features/project/client/persistence-storage';
-import { getCardFaceCanvas, hasCardBacking, type DisplayCard } from '@/domain/rendering';
+import { getCardFaceCanvas, getCardFaceData, hasCardBacking, setImageFieldValue, type DisplayCard } from '@/domain/rendering';
 
 interface CardEditorProps {
   card: DisplayCard | null;
@@ -36,8 +36,8 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
   const [pendingLeave, setPendingLeave] = useState<{ href?: string } | null>(null);
   const [editedData, setEditedData] = useState<CardData>(() => initializeCardDataFromTemplate(card?.template, card?.data, true)[1]);
   const [dynamicFields, setDynamicFields] = useState<TemplateFieldDefinition[]>(() => initializeCardDataFromTemplate(card?.template, card?.data, true)[0]);
-  const [editedBackingData, setEditedBackingData] = useState<CardData>(() => initializeCardDataFromTemplate(card?.backingTemplate, card?.backingData, true)[1]);
-  const [backingFields, setBackingFields] = useState<TemplateFieldDefinition[]>(() => initializeCardDataFromTemplate(card?.backingTemplate, card?.backingData, true)[0]);
+  const [editedBackingData, setEditedBackingData] = useState<CardData>(() => initializeCardDataFromTemplate(card?.backingTemplate, card ? getCardFaceData(card, 'back') : undefined, true)[1]);
+  const [backingFields, setBackingFields] = useState<TemplateFieldDefinition[]>(() => initializeCardDataFromTemplate(card?.backingTemplate, card ? getCardFaceData(card, 'back') : undefined, true)[0]);
   const [previewFace, setPreviewFace] = useArtifactFace(card?.uniqueId ?? '');
 
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -61,7 +61,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
   useEffect(() => {
     if (card) {
       const [fields, data] = generateFieldsAndData(card.template, card.data);
-      const [nextBackingFields, nextBackingData] = generateFieldsAndData(card.backingTemplate, card.backingData);
+      const [nextBackingFields, nextBackingData] = generateFieldsAndData(card.backingTemplate, getCardFaceData(card, 'back'));
       setDynamicFields(fields);
       setEditedData(data);
       setBackingFields(nextBackingFields);
@@ -76,7 +76,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
 
   const dirty = Boolean(card && (
     JSON.stringify(editedData) !== JSON.stringify(generateFieldsAndData(card.template, card.data)[1])
-    || JSON.stringify(editedBackingData) !== JSON.stringify(generateFieldsAndData(card.backingTemplate, card.backingData)[1])
+    || JSON.stringify(editedBackingData) !== JSON.stringify(generateFieldsAndData(card.backingTemplate, getCardFaceData(card, 'back'))[1])
   ));
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => {
@@ -129,7 +129,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
       reader.onload = (e) => {
         const dataUri = e.target?.result as string;
         const setFaceData = face === 'back' ? setEditedBackingData : setEditedData;
-        setFaceData(prev => ({ ...prev, [fieldKey]: dataUri }));
+        setFaceData(prev => setImageFieldValue(prev, fieldKey, dataUri));
         toast({ title: "Image Uploaded", description: `"${file.name}" loaded for the ${face} ${fieldKey} field.` });
       };
       reader.onerror = () => {
@@ -141,9 +141,9 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
 
   const validateRequiredFields = useCallback((): boolean => {
     const missingFields = [
-      ...getMissingRequiredFieldLabels(dynamicFields.filter((field) => !(field.isImage && editedData[field.key] === undefined)), editedData).map((label) => `Front: ${label}`),
+      ...getMissingRequiredFieldLabels(dynamicFields, editedData, card?.template).map((label) => `Front: ${label}`),
       ...(card?.backingTemplate
-        ? getMissingRequiredFieldLabels(backingFields.filter((field) => !(field.isImage && editedBackingData[field.key] === undefined)), editedBackingData).map((label) => `Back: ${label}`)
+        ? getMissingRequiredFieldLabels(backingFields, editedBackingData, card.backingTemplate).map((label) => `Back: ${label}`)
         : []),
     ];
     if (missingFields.length === 0) return true;
@@ -153,7 +153,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
       variant: 'destructive',
     });
     return false;
-  }, [backingFields, card?.backingTemplate, dynamicFields, editedBackingData, editedData, toast]);
+  }, [backingFields, card, dynamicFields, editedBackingData, editedData, toast]);
 
   const getEditedCard = useCallback((): DisplayCard | null => {
     if (!card) return null;
@@ -236,7 +236,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
             dynamicFields,
             editedData,
             fileInputRefs,
-            (fieldKey, value) => setEditedData(prev => ({ ...prev, [fieldKey]: value })),
+            (fieldKey, value) => setEditedData(prev => dynamicFields.some(field => field.key === fieldKey && field.isImage) ? setImageFieldValue(prev, fieldKey, value) : ({ ...prev, [fieldKey]: value })),
             'front',
             'This front design has no editable fields.',
           )}
@@ -250,7 +250,7 @@ export function CardEditor({ card, onSave, onDuplicate, onClose, onDirtyChange, 
               backingFields,
               editedBackingData,
               backingFileInputRefs,
-              (fieldKey, value) => setEditedBackingData(prev => ({ ...prev, [fieldKey]: value })),
+              (fieldKey, value) => setEditedBackingData(prev => backingFields.some(field => field.key === fieldKey && field.isImage) ? setImageFieldValue(prev, fieldKey, value) : ({ ...prev, [fieldKey]: value })),
               'back',
               'This back is a fixed design with no per-card fields. It will still appear in previews and exports.',
             )}

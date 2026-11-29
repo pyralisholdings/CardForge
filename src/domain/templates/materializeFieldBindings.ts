@@ -44,8 +44,8 @@ export const materializeTemplateFieldBindings = (template: TCGCardTemplate): TCG
     if (directContracts.length !== 1) return element;
 
     const contract = directContracts[0];
-    const fallback = contract.defaultValue ?? element.content ?? contract.example ?? '';
-    const content = buildTextBinding(contract.key, fallback);
+    const fallback = contract.defaultValue ?? element.content;
+    const content = fallback === undefined ? `{{${contract.key}}}` : buildTextBinding(contract.key, fallback);
     if (!content || content === element.content) return element;
 
     changed = true;
