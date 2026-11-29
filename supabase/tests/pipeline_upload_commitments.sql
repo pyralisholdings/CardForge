@@ -195,4 +195,32 @@ begin
  if public.cardforge_read_media_correction_upload('cleanup-author',parent,abandoned)->>'state'<>'discarded' then raise exception 'discard_receipt_missing'; end if;
  raise notice 'PASS private correction source ownership, author history, resubmission, purge compatibility and cleanup receipt';
 end $$;
+
+-- A reviewed correction in a live lineage must not replace its published file.
+do $$
+declare line uuid:=gen_random_uuid(); live_id uuid:=gen_random_uuid(); parent uuid:=gen_random_uuid(); child uuid:=gen_random_uuid();
+ asset text:='correction-live-'||line::text; reviewed timestamptz:=now(); version text; reservation jsonb; digest text:=repeat('b',64);
+ descriptor jsonb:='{"assetType":"icons","fileName":"proof.svg","fileSizeBytes":100,"mimeType":"image/svg+xml","transportExtension":"cfsvg"}';
+begin
+ insert into public.cardforge_pipeline_asset_lineages(id,registry_asset_id,revision_high_water) values(line,asset,2);
+ insert into public.cardforge_asset_registry(asset_id,name,asset_type,url,status,access_tier,library_source)
+ values(asset,'Live correction proof','icon','https://example.invalid/live.svg','published','free','contributor');
+ insert into public.cardforge_contributor_asset_submissions(id,lineage_id,contributor_id,asset_type,name,status,editorial_review_status,
+   calculated_access_tier,registry_asset_id,target_registry_asset_id,revision_number,published_at,source_url)
+ values(live_id,line,'live-correction-author','icons','Published original','published','approved','free',asset,asset,1,now(),'https://example.invalid/live.svg');
+ update public.cardforge_asset_registry set contributor_submission_id=live_id where asset_id=asset;
+ insert into public.cardforge_contributor_asset_submissions(id,lineage_id,contributor_id,asset_type,name,status,editorial_review_status,
+   editorial_reviewed_at,author_review_note,calculated_access_tier,target_registry_asset_id,revision_number,source_url)
+ values(parent,line,'live-correction-author','icons','Reviewed correction','voting','revise',reviewed,'Review note','contributor',asset,2,'https://example.invalid/reviewed.svg');
+ version:=public.cardforge_media_parent_content_version(parent);
+ reservation:=public.cardforge_reserve_pipeline_media_correction_upload('live-correction-author',child,parent,reviewed,version,descriptor,digest);
+ insert into storage.objects(bucket_id,name) values('cardforge-pipeline-correction-sources',reservation->>'storagePath');
+ if public.cardforge_create_media_author_revision_draft('live-correction-author',child,digest)<>child then raise exception 'live_correction_draft_failed'; end if;
+ if public.cardforge_submit_media_author_revision_draft('live-correction-author',child)<>child then raise exception 'live_correction_submit_failed'; end if;
+ if not exists(select 1 from public.cardforge_asset_registry where asset_id=asset and contributor_submission_id=live_id and url='https://example.invalid/live.svg')
+   or not exists(select 1 from public.cardforge_contributor_asset_submissions where id=live_id and status='published' and source_url='https://example.invalid/live.svg')
+   then raise exception 'live_source_or_pointer_changed'; end if;
+ if not exists(select 1 from public.cardforge_contributor_asset_submissions where id=child and status='submitted' and lineage_id=line and revision_number=3)
+   then raise exception 'live_correction_wrong_revision'; end if;
+end $$;
 rollback;
