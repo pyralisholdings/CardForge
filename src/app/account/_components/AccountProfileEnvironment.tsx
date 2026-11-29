@@ -186,7 +186,8 @@ function AccountProfileContent({
     setActiveUtility(initialUtility === 'identity' ? 'identity' : initialUtility === 'contributor' ? 'contributor' : initialUtility === 'owner' ? 'owner' : null);
   }, [checkoutStatus, initialPlanIntent, initialUtility]);
 
-  const visibleGroups = filterAccountProfileUtilityGroups(groups, query);
+  const visibleGroups = [...filterAccountProfileUtilityGroups(groups, query)]
+    .sort((left, right) => Number(right.id === 'account-utilities') - Number(left.id === 'account-utilities'));
 
   const openIdentity = () => {
     setActiveUtility('identity');
@@ -266,7 +267,7 @@ function AccountProfileContent({
           />
         </>
       )}
-      footerContent={<span>{isSignedIn ? accountEmail : 'Profile controls remain provider-owned'}</span>}
+      footerContent={<span>{isSignedIn ? accountEmail : 'Keep Sets in this browser or save them to a location you choose'}</span>}
       onCommand={() => searchRef.current?.focus()}
       onAction={runAction}
       onCloseDetail={() => {}}
@@ -275,19 +276,18 @@ function AccountProfileContent({
         <EnvironmentSurfaceHeader
           eyebrow="Profile"
           title={isSignedIn ? accountName : 'Your CardForge profile'}
-          body="Identity, security, access, and account utilities stay compact around you. Provider-sensitive controls remain with the provider that owns them."
+          body="See where your Sets are saved, manage your account and plan, and choose your saving preferences."
         />
         <AccountProfileSnapshot
           accountLabel={snapshot.accountLabel}
           identityLabel={snapshot.identityLabel}
           planLabel={snapshot.planLabel}
-          workspaceLabel="Local-first browser workspace"
-          authorityLabel={snapshot.authorityLabel}
+          workspaceLabel="In this browser, or in a location you choose"
         />
         {entitlementUnavailable ? (
           <EnvironmentBoundaryNotice
             title="Account access is unavailable"
-            message="CardForge is not presenting this account as signed-out or Free. Clerk profile controls and local work remain available."
+            message="Your browser work remains available. Try again to check your account access."
             actionLabel="Retry"
             onAction={() => { void entitlement.refreshEntitlement({ force: true }); }}
           />
@@ -296,7 +296,7 @@ function AccountProfileContent({
           <EnvironmentBoundaryNotice title="Contributor access is unavailable"
             message={contributorAccess.error} actionLabel="Retry" onAction={contributorAccess.retry} />
         ) : null}
-        {!activeUtility ? <SavingPreferencesPanel persistenceScope={persistenceScope} defaultAutosaveDelaySeconds={defaultAutosaveDelaySeconds} /> : null}
+        {!activeUtility ? <SavingPreferencesPanel persistenceScope={persistenceScope} defaultAutosaveDelaySeconds={defaultAutosaveDelaySeconds} accountState={isSignedIn ? 'signed-in' : entitlement.isLoadingEntitlement || entitlementUnavailable ? 'unavailable' : 'guest'} /> : null}
         {!activeUtility && isSignedIn ? (
           <div className="mt-4">
             <AccountMcpUsageSection presentation="summary" onOpenDetails={openBilling} />
@@ -310,7 +310,7 @@ function AccountProfileContent({
         {visibleGroups.map((group) => (
           <section key={group.id} className="mt-5" aria-labelledby={`profile-${group.id}-heading`}>
             <EnvironmentSectionHeading id={`profile-${group.id}-heading`} title={group.title} meta={`${group.items.length} ${group.items.length === 1 ? 'utility' : 'utilities'}`} />
-            {group.items.map((item) => {
+            {[...group.items].sort((left, right) => Number(right.target === 'storage') - Number(left.target === 'storage')).map((item) => {
               const record = toRecord(item);
               return <CompactSettingRow key={item.id} item={record} selected={false} onOpen={() => openUtility(item.target)} />;
             })}
@@ -321,11 +321,11 @@ function AccountProfileContent({
           <EnvironmentToolLayer
             id="profile-utility-title"
             eyebrow={activeUtility === 'billing' ? 'Plan & billing' : activeUtility === 'identity' ? 'Identity & security' : activeUtility === 'owner' ? 'Owner access' : 'Contributor'}
-            title={activeUtility === 'billing' ? 'Manage access, billing, and usage' : activeUtility === 'identity' ? 'Manage your Clerk account' : activeUtility === 'owner' ? 'Protected CardForge operations' : 'Your contribution access and work'}
+            title={activeUtility === 'billing' ? 'Manage access, billing, and usage' : activeUtility === 'identity' ? 'Manage your account' : activeUtility === 'owner' ? 'Protected CardForge operations' : 'Your contribution access and work'}
             summary={activeUtility === 'billing'
-              ? 'Your current access comes first. Stripe continues to own checkout, invoices, payment details, plan changes, and cancellation.'
+              ? 'Review your access, update payment details, view invoices, change plans, or cancel.'
               : activeUtility === 'identity'
-                ? 'Clerk owns profile details, verified addresses, sign-in methods, devices, sessions, and security operations.'
+                ? 'Update your profile, verified addresses, sign-in methods, devices, and security settings.'
                 : activeUtility === 'owner'
                   ? 'Privileged operational controls are composed here by their owning features. Provider credentials and provider-native configuration remain with each provider.'
                   : 'Personal access and progress live with your profile. Shared assets and campaigns remain in Library.'}
