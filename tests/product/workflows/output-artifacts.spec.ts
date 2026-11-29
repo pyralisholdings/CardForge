@@ -394,7 +394,7 @@ test('keeps export progress and one download when leaving and reopening Output',
   await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
   await expect(status).toBeVisible();
   await openOutput();
-  await expect(page.getByRole('button', { name: 'Print or save PDF', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeDisabled();
   await expect(page.getByRole('region', { name: /Output/ }).getByText(/PNG set .* export running/)).toBeVisible();
   await expect(page.getByRole('region', { name: /Output/ }).getByRole('button', { name: 'Cancel export', exact: true })).toBeVisible();
   const artifact = await download;
@@ -412,7 +412,9 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   await page.getByRole('button', { name: 'Output', exact: true }).click();
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
-  await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
+  await choosePngLayout(page, 'Individual images');
+  await page.getByRole('combobox', { name: 'Image detail' }).click(); await page.getByRole('option', { name: 'Standard', exact: true }).click();
+  await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
   await expect(status).toContainText(/Rendering [1-7] of 8/);
   await status.getByRole('button', { name: 'Cancel export', exact: true }).click();
@@ -427,6 +429,13 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
     for await (const name of (directory as FileSystemDirectoryHandle & { keys(): AsyncIterableIterator<string> }).keys()) names.push(name);
     return names;
   })).toEqual([]);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'File type' })).toHaveText('PNG');
+  await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toHaveText('Individual images');
+  await expect(page.getByRole('combobox', { name: 'Image detail' })).toHaveText('Standard');
+  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
   const pending = page.waitForEvent('download');
   await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const download = await pending;
@@ -596,6 +605,12 @@ test('exports a general PNG grid without a reserved game slot', async ({ page })
   await page.getByRole('button', { name: 'Output', exact: true }).click();
   await choosePngLayout(page, 'Spritesheets'); await page.getByLabel('Columns', { exact: true }).fill('2');
   await page.getByLabel('Rows', { exact: true }).fill('2');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'File type' })).toHaveText('PNG');
+  await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toHaveText('Spritesheets');
+  await expect(page.getByLabel('Columns', { exact: true })).toHaveValue('2');
+  await expect(page.getByLabel('Rows', { exact: true })).toHaveValue('2');
   await page.getByText('Preview grid', { exact: true }).click();
   await expect(page.getByText(/Showing up to the first 16 slots on the first sheet\. Empty slots/)).toBeVisible();
   await page.getByRole('button', { name: 'Preview backs', exact: true }).click();

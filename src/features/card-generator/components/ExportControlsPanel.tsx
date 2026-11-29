@@ -15,7 +15,7 @@ import type { DisplayCard, PaperSize, PdfDuplexLayout } from '@/domain/rendering
 import { PaperSizeSelector } from '@/features/card-generator/components/PaperSizeSelector';
 import { NativePrintButton } from '@/features/card-generator/components/NativePrintButton';
 import { CardPreview, CardWatermarkOverlay } from '@/features/card-rendering/client';
-import { useOutputActivity } from './OutputActivity';
+import { DEFAULT_OUTPUT_FORM_CHOICES, useOutputActivity, type OutputFormChoices } from './OutputActivity';
 import type { ZipExportKind } from '@/features/card-generator/hooks/useCardZipExportActions';
 import { createPrintProductionPreflight } from '@/features/card-generator/lib/printProductionPreflight';
 import {
@@ -34,6 +34,7 @@ import {
 } from '@/features/card-generator/lib/zipExport';
 
 interface ExportControlsPanelProps {
+  setId: string;
   setName?: string;
   beforeExport?: () => Promise<void>;
   canExportClean: boolean;
@@ -170,6 +171,7 @@ function GridPreview({
 }
 
 export function ExportControlsPanel({
+  setId,
   beforeExport,
   canExportClean,
   isEntitlementPending,
@@ -198,12 +200,19 @@ export function ExportControlsPanel({
   onStartCheckout,
 }: ExportControlsPanelProps) {
   const outputActivity = useOutputActivity();
-  const [fileType, setFileType] = useState<'pdf' | 'png' | 'jpeg'>('pdf');
-  const [pngLayout, setPngLayout] = useState<'individual' | 'print' | 'spritesheet' | 'tabletop'>('individual');
-  const [tabletopQuality, setTabletopQuality] = useState<TabletopSimulatorExportQuality>('standard');
-  const [pdfLayout, setPdfLayout] = useState<'sheets' | 'cards'>('sheets');
-  const [spriteColumns, setSpriteColumns] = useState(4);
-  const [spriteRows, setSpriteRows] = useState(4);
+  const [localChoices, setLocalChoices] = useState<OutputFormChoices>(DEFAULT_OUTPUT_FORM_CHOICES);
+  const choices = outputActivity ? outputActivity.formChoices.get(setId) ?? DEFAULT_OUTPUT_FORM_CHOICES : localChoices;
+  const { fileType, pngLayout, tabletopQuality, pdfLayout, spriteColumns, spriteRows } = choices;
+  const updateChoices = (update: Partial<OutputFormChoices>) => {
+    if (outputActivity) outputActivity.updateFormChoices(setId, update);
+    else setLocalChoices(previous => ({ ...previous, ...update }));
+  };
+  const setFileType = (value: OutputFormChoices['fileType']) => updateChoices({ fileType: value });
+  const setPngLayout = (value: OutputFormChoices['pngLayout']) => updateChoices({ pngLayout: value });
+  const setTabletopQuality = (value: TabletopSimulatorExportQuality) => updateChoices({ tabletopQuality: value });
+  const setPdfLayout = (value: OutputFormChoices['pdfLayout']) => updateChoices({ pdfLayout: value });
+  const setSpriteColumns = (value: number) => updateChoices({ spriteColumns: value });
+  const setSpriteRows = (value: number) => updateChoices({ spriteRows: value });
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
   const [imagePreviewFace, setImagePreviewFace] = useState<'front' | 'back'>('front');
   const firstCard = generatedDisplayCards[0];
