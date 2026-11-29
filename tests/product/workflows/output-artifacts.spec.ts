@@ -534,7 +534,7 @@ test('does not download a clean spritesheet if current access cannot be verified
   await expect(page.getByText('This output has no CardForge watermark.')).toBeVisible();
   let downloads = 0; page.on('download', () => { downloads += 1; }); allowAccess = false;
   await page.getByRole('button', { name: 'Download PNG spritesheets', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Clean download access could not be verified' })).toBeVisible();
+  await expect(page.locator('[role="status"][aria-live="polite"]').filter({ hasText: 'Clean download access could not be verified' })).toBeVisible();
   expect(downloads).toBe(0);
 });
 
