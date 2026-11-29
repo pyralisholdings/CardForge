@@ -13,7 +13,9 @@ export async function GET() {
     const access = await getCurrentPipelineRequestAccess();
     // Reading a contributor's own published lineages must not require the
     // broader Forge Review scope.
-    requirePipelineRequestScope(access, 'assets.submit');
+    if (!access.scopes.includes('assets.submit') && !access.scopes.includes('library.submit')) {
+      requirePipelineRequestScope(access, 'assets.submit');
+    }
     return createNoStoreJsonResponse({
       submissions: await getOwnPublishedPipelineSubmissions(access.user.id),
     });
