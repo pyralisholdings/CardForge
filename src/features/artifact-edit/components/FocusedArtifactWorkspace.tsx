@@ -421,7 +421,7 @@ export function FocusedArtifactWorkspace({
           <Layers aria-hidden="true" />
           <strong>This belongs to the Template</strong>
           <p>Its position, appearance, and structure are shared by every linked Artifact. Artifact Edit changes only this card&apos;s variable content.</p>
-          <Button type="button" variant="outline" onClick={designTemplate}><Pencil className="mr-2 h-4 w-4" aria-hidden="true" />{dirty ? 'Save & Design Template' : 'Design Template'}</Button>
+          <Button type="button" variant="outline" onClick={designTemplate}><Layers className="mr-2 h-4 w-4" aria-hidden="true" />{dirty ? 'Save & Design Template' : 'Design Template'}</Button>
         </div> : <div className={styles.artifactInspectorPrompt}>
           <Pencil aria-hidden="true" />
           <strong>Edit where you are looking</strong>
