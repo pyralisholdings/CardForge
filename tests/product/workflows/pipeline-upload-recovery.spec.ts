@@ -286,8 +286,8 @@ for (const loseReply of [false, true]) test(`cancel a correction without claimin
     if (url.pathname === '/__private-correction-upload') { uploads++; return route.abort('failed'); }
     if (url.pathname === `/api/pipeline/${parent}/correction`) {
       const body = request.postDataJSON();
-      if (body.action === 'read' || body.action === 'fence') return route.fulfill({ json: { receipt: { state: cancelled ? 'cancelled' : attemptId ? 'pending' : 'absent', submissionId: null } } });
-      if (body.action === 'prepare') { attemptId = body.attemptId; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
+      if (body.action === 'read' || body.action === 'fence') return route.fulfill({ json: { receipt: { state: body.attemptId !== attemptId ? 'absent' : cancelled ? 'cancelled' : 'pending', submissionId: null } } });
+      if (body.action === 'prepare') { attemptId = body.attemptId; cancelled = false; return route.fulfill({ json: { upload: { signedUrl: 'http://localhost:9002/__private-correction-upload', storagePath: `pipeline-revision-v1/${attemptId}/source.png`, lineageId: '44444444-4444-4444-8444-444444444444', objectExists: false } } }); }
       if (body.action === 'discard') { cancelCalls++; cancelled = true; return loseReply ? route.abort('failed') : route.fulfill({ json: { cancelled: true, cleanupPending: true } }); }
     }
     return route.abort();
@@ -304,7 +304,11 @@ for (const loseReply of [false, true]) test(`cancel a correction without claimin
   }
   await expect(page.getByText('Correction cancelled.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create correction draft' })).toBeVisible();
-  expect(cancelCalls).toBe(1); expect(uploads).toBe(1);
+  const firstAttempt = attemptId;
+  await page.getByLabel('Corrected source file').setInputFiles({ name: 'next.png', mimeType: 'image/png', buffer: Buffer.from([5, 6, 7, 8]) });
+  await page.getByRole('button', { name: 'Create correction draft' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(attemptId).not.toBe(firstAttempt); expect(cancelCalls).toBe(1); expect(uploads).toBe(2);
 });
 
 test('can cancel while the correction upload is in progress', async ({ page }) => {
