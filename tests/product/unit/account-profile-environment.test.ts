@@ -11,7 +11,7 @@ const guest = {
 describe('account profile environment', () => {
   it('presents unresolved identity, access, and authority without inventing a guest account', () => {
     expect(buildAccountProfileSnapshot({ ...guest, entitlementLoading: true })).toMatchObject({
-      accountLabel: 'Checking account', identityLabel: 'Checking Clerk account',
+      accountLabel: 'Checking account', identityLabel: 'Checking account',
       planLabel: 'Checking access', authorityLabel: 'Checking authority',
     });
     expect(buildAccountProfileSnapshot({ ...guest, entitlementUnavailable: true })).toMatchObject({
@@ -57,7 +57,7 @@ describe('account profile environment', () => {
   ])('preserves verified $authorityLabel identity and access', ({ authorityLabel, ...access }) => {
     const signedIn = { ...guest, ...access, isSignedIn: true, accountEmail: 'maker@example.com' };
     expect(buildAccountProfileSnapshot(signedIn)).toMatchObject({
-      accountLabel: 'maker@example.com', identityLabel: 'Clerk identity connected',
+      accountLabel: 'maker@example.com', identityLabel: 'Signed in',
       planLabel: access.planLabel, authorityLabel,
     });
     expect(buildAccountProfileSnapshot({ ...signedIn, entitlementLoading: true })).toMatchObject({
