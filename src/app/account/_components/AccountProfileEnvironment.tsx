@@ -186,7 +186,8 @@ function AccountProfileContent({
     setActiveUtility(initialUtility === 'identity' ? 'identity' : initialUtility === 'contributor' ? 'contributor' : initialUtility === 'owner' ? 'owner' : null);
   }, [checkoutStatus, initialPlanIntent, initialUtility]);
 
-  const visibleGroups = filterAccountProfileUtilityGroups(groups, query);
+  const visibleGroups = [...filterAccountProfileUtilityGroups(groups, query)]
+    .sort((left, right) => Number(right.id === 'account-utilities') - Number(left.id === 'account-utilities'));
 
   const openIdentity = () => {
     setActiveUtility('identity');
@@ -286,7 +287,7 @@ function AccountProfileContent({
         {entitlementUnavailable ? (
           <EnvironmentBoundaryNotice
             title="Account access is unavailable"
-            message="CardForge is not presenting this account as signed-out or Free. Clerk profile controls and local work remain available."
+            message="Your browser work remains available. Try again to check your account access."
             actionLabel="Retry"
             onAction={() => { void entitlement.refreshEntitlement({ force: true }); }}
           />
@@ -309,7 +310,7 @@ function AccountProfileContent({
         {visibleGroups.map((group) => (
           <section key={group.id} className="mt-5" aria-labelledby={`profile-${group.id}-heading`}>
             <EnvironmentSectionHeading id={`profile-${group.id}-heading`} title={group.title} meta={`${group.items.length} ${group.items.length === 1 ? 'utility' : 'utilities'}`} />
-            {group.items.map((item) => {
+            {[...group.items].sort((left, right) => Number(right.target === 'storage') - Number(left.target === 'storage')).map((item) => {
               const record = toRecord(item);
               return <CompactSettingRow key={item.id} item={record} selected={false} onOpen={() => openUtility(item.target)} />;
             })}
@@ -322,7 +323,7 @@ function AccountProfileContent({
             eyebrow={activeUtility === 'billing' ? 'Plan & billing' : activeUtility === 'identity' ? 'Identity & security' : activeUtility === 'owner' ? 'Owner access' : 'Contributor'}
             title={activeUtility === 'billing' ? 'Manage access, billing, and usage' : activeUtility === 'identity' ? 'Manage your account' : activeUtility === 'owner' ? 'Protected CardForge operations' : 'Your contribution access and work'}
             summary={activeUtility === 'billing'
-              ? 'Your current access comes first. Stripe continues to own checkout, invoices, payment details, plan changes, and cancellation.'
+              ? 'Review your access, update payment details, view invoices, change plans, or cancel.'
               : activeUtility === 'identity'
                 ? 'Update your profile, verified addresses, sign-in methods, devices, and security settings.'
                 : activeUtility === 'owner'
