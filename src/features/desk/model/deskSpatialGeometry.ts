@@ -164,6 +164,37 @@ export const getDefaultDeskWorldPosition = (index: number): DeskWorldPosition =>
   });
 };
 
+/** Find an arrival beside existing work without changing any existing position. */
+export const getDeskArrivalPosition = (
+  items: readonly DeskWorldItemRect[],
+  viewport: DeskRect,
+  size: { width: number; height: number },
+): { position: DeskWorldPosition; visible: boolean } => {
+  const width = Math.max(82, size.width);
+  const height = Math.max(126, size.height);
+  const gap = 12;
+  const centerX = (viewport.left + viewport.right) / 2;
+  const centerY = (viewport.top + viewport.bottom) / 2;
+  const z = Math.min(10_000, Math.max(0, ...items.map((item) => item.z)) + 1);
+  const free = (x: number, y: number) => items.every((item) => (
+    x + width + gap <= item.x || x >= item.x + item.width + gap
+    || y + height + gap <= item.y || y >= item.y + item.height + gap
+  ));
+  for (let ring = 0; ring <= 12; ring += 1) {
+    for (let row = -ring; row <= ring; row += 1) {
+      for (let column = -ring; column <= ring; column += 1) {
+        if (Math.max(Math.abs(row), Math.abs(column)) !== ring) continue;
+        const x = centerX - width / 2 + column * (width + gap);
+        const y = centerY - height / 2 + row * (height + gap);
+        if (x < viewport.left || y < viewport.top || x + width > viewport.right || y + height > viewport.bottom) continue;
+        if (free(x, y)) return { position: normalizeDeskWorldPosition({ x, y, z })!, visible: true };
+      }
+    }
+  }
+  const x = Math.max(viewport.right, ...items.map((item) => item.x + item.width)) + gap;
+  return { position: normalizeDeskWorldPosition({ x, y: centerY - height / 2, z })!, visible: false };
+};
+
 export const collectDeskWorldItems = ({
   tiles,
   bounds,

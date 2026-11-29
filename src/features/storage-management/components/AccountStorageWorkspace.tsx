@@ -81,10 +81,10 @@ export function LibraryStorageConnectionsTool({
 
   const locations = useMemo<StorageToolLocation[]>(() => [
     {
-      id: 'browser-workspace', kind: 'storage-location', eyebrow: 'Browser-owned', title: 'This device',
+      id: 'browser-workspace', kind: 'storage-location', eyebrow: 'Browser-owned', title: 'Browser storage',
       summary: 'Local Sets, cards, Templates, artwork, quota health, portable estimates, and device-only removal.',
       status: 'Available in this browser', tone: 'success', value: 'Browser workspace', icon: Laptop,
-      actionSources: [{ id: 'storage:browser-workspace', label: 'This device', source: 'browser-local', currentRevisionAvailable: true }],
+      actionSources: [{ id: 'storage:browser-workspace', label: 'Browser storage', source: 'browser-local', currentRevisionAvailable: true }],
       meta: [['Ownership', 'This browser'], ['Removal', 'Only the named local Set and its local cards']],
       focus: 'device', content: <>{focusedStorageContent(workspaceStorage, 'device')}<StorageLocationContents source="device" /><RetainedGuestWorkControl /></>,
     },
@@ -138,11 +138,11 @@ export function LibraryStorageConnectionsTool({
     >
       {mobileDetail && selected ? <StorageToolDetail location={selected} onClose={closeDetail} /> : <div className={`grid min-w-0 gap-5 ${mobileDetail ? '' : 'grid-cols-[minmax(16rem,0.72fr)_minmax(0,1.28fr)]'}`}>
         <div className="min-w-0">
-          <EnvironmentSectionHeading id="storage-location-list-heading" title="Owners & locations" meta={`${locations.length} locations`} />
+          <EnvironmentSectionHeading id="storage-location-list-heading" title="Locations" meta={`${locations.length} locations`} />
           {locations.map((location) => <CompactSettingRow key={location.id} item={location} selected={selectedId === location.id} showSummary={false} onOpen={() => setSelectedId(location.id)} />)}
         </div>
         {!mobileDetail ? <aside className="min-w-0 border-l border-[var(--cf-border-subtle)] pl-5" aria-live="polite">
-          {selected ? <StorageToolDetail location={selected} onClose={closeDetail} /> : <div className="py-8"><p className="font-serif text-xl text-[var(--cf-text-strong)]">Choose a location</p><p className="mt-2 max-w-md text-sm leading-6 text-[var(--cf-text-muted)]">Actions stay with the location they affect, so removing a local copy, provider file, index reference, or temporary draft cannot be mistaken for deleting authored work everywhere.</p></div>}
+          {selected ? <StorageToolDetail location={selected} onClose={closeDetail} /> : <div className="py-8"><p className="font-serif text-xl text-[var(--cf-text-strong)]">Choose a location</p><p className="mt-2 max-w-md text-sm leading-6 text-[var(--cf-text-muted)]">See what is saved there and the actions available for each item.</p></div>}
         </aside> : null}
       </div>}
     </section>

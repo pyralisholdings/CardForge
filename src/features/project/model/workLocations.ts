@@ -30,7 +30,7 @@ export const getWorkLocationCapabilities = ({
   localFolderSupported,
 }: WorkLocationContext): WorkLocationCapability[] => [
   {
-    id: 'device', label: 'This device', available: true, reason: null,
+    id: 'device', label: 'Browser storage', available: true, reason: null,
     create: true, read: true, write: true, remove: true, revisionSafe: false, serverReachable: false,
   },
   {

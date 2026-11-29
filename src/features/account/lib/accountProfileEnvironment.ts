@@ -162,7 +162,7 @@ export function buildAccountProfileUtilityGroups({
       tone: 'neutral',
       target: 'storage',
       meta: [
-        ['Durable locations', 'This device, project files, local folders, and Google Drive'],
+        ['Durable locations', 'Browser storage, project files, local folders, and Google Drive'],
         ['Temporary AI work', 'Retention-managed CardForge workspace'],
         ['Provider permissions', 'Managed at the source'],
         ['Management', 'Open location controls'],

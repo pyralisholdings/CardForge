@@ -9,7 +9,7 @@ export const toLocalLibraryPickerResources = (resources: readonly LocalLibraryRe
     kind: resource.collection === 'image' ? 'image' : resource.kind,
     role: resource.collection === 'image' ? resource.kind === 'frame' || resource.kind === 'border' ? 'frame' : 'artwork' : resource.kind,
     source: 'project',
-    sourceLabel: 'This device',
+    sourceLabel: 'Browser storage',
     ...(resource.mimeType ? { mimeType: resource.mimeType } : {}),
     previewUrl: resource.kind === 'font' ? null : resource.previewSource,
     materialization: 'already-local',

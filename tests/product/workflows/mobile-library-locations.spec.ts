@@ -224,11 +224,11 @@ test.describe('mobile Library location tools', () => {
     await page.goto(surface === 'Desk' ? '/account' : '/account?section=library&tool=locations', { waitUntil: 'domcontentloaded', timeout: 120_000 });
     if (surface === 'Desk') await page.getByTitle('Open Locations & connections').click();
     const tool = page.getByRole('region', { name: 'Locations & connections', exact: true });
-    await tool.getByRole('button', { name: /This device/ }).click();
-    const contents = tool.getByRole('region', { name: 'This device contents' });
-    const row = contents.locator('div').filter({ has: page.getByText('Touch Companion Set 1', { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Delete Touch Companion Set 1 from this device', exact: true }) }).last();
+    await tool.getByRole('button', { name: /Browser storage/ }).click();
+    const contents = tool.getByRole('region', { name: 'Browser storage contents' });
+    const row = contents.locator('div').filter({ has: page.getByText('Touch Companion Set 1', { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Delete Touch Companion Set 1 from browser storage', exact: true }) }).last();
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: 'Delete Touch Companion Set 1 from this device', exact: true }).click();
+    await row.getByRole('button', { name: 'Delete Touch Companion Set 1 from browser storage', exact: true }).click();
     const confirm = page.getByRole('alertdialog');
     await expect(confirm).toContainText('Touch Companion Set 1');
     await expect(confirm).toContainText('permanently deleted');
@@ -275,10 +275,10 @@ test.describe('mobile Library location tools', () => {
     }).toBe(true);
 
     const storage = tool.getByRole('region', { name: 'Storage and connections', exact: true });
-    const deviceLocation = storage.getByRole('button', { name: /This device/ });
+    const deviceLocation = storage.getByRole('button', { name: /Browser storage/ });
     await expectTouchTarget(deviceLocation);
     await deviceLocation.tap();
-    await expect(tool.getByRole('heading', { name: 'This device', exact: true })).toBeVisible();
+    await expect(tool.getByRole('heading', { name: 'Browser storage', exact: true })).toBeVisible();
 
     const scrollState = await storage.evaluate((element) => {
       let owner: HTMLElement | null = element.parentElement;
@@ -297,7 +297,7 @@ test.describe('mobile Library location tools', () => {
     expect(scrollState!.scrollHeight).toBeGreaterThan(scrollState!.clientHeight);
     expect(scrollState!.after).toBeGreaterThan(scrollState!.before);
 
-    await tool.getByRole('button', { name: 'Close This device', exact: true }).tap();
+    await tool.getByRole('button', { name: 'Close Browser storage', exact: true }).tap();
     const driveLocation = storage.getByRole('button', { name: /Google Drive projects/ });
     await expectTouchTarget(driveLocation);
     await driveLocation.tap();

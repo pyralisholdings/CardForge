@@ -49,7 +49,7 @@ const agentLabel = (item: AccountLibraryItem): string => {
   if (workflow === 'revision-safe') return 'Agent editable';
   if (workflow === 'working-document') return 'Agent workspace';
   if (workflow === 'read-only') return 'Agent can search';
-  return 'Device only';
+  return 'Not available to agent';
 };
 
 const safePreviewUrl = (url: string | null): string | null => (

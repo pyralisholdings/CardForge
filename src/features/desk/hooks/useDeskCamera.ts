@@ -79,6 +79,7 @@ export type DeskCamera = ReturnType<typeof useSpatialGestures> & {
   showMinimap: boolean;
   minimapViewport: { left: number; top: number; width: number; height: number };
   centerOnMinimapPoint: (point: SpatialPoint) => void;
+  revealArrival: (rect: SpatialRect) => void;
   projectClientPoint: (point: ClientSpatialPoint) => SpatialPoint;
   edgePan: (point: ClientSpatialPoint, elapsedMs: number) => boolean;
   capture: () => DeskCameraSnapshot;
@@ -367,6 +368,11 @@ export function useDeskCamera({
     });
   }, [commitCamera, enterCustom, wholeRect]);
 
+  const revealArrival = useCallback((rect: SpatialRect) => {
+    const target = fitSpatialCameraToRect({ bounds: rect, viewport: viewportStateRef.current, padding: DESK_FIT_PADDING, minZoom: MIN_DESK_ZOOM, maxZoom: MAX_DESK_ZOOM });
+    animateCameraTo({ ...target, zoom: Math.min(target.zoom, cameraRef.current.zoom) }, 'custom', false);
+  }, [animateCameraTo]);
+
   return {
     ...gestures,
     mode,
@@ -389,6 +395,7 @@ export function useDeskCamera({
     showMinimap: mode === 'custom' && hasItems,
     minimapViewport,
     centerOnMinimapPoint,
+    revealArrival,
     projectClientPoint,
     edgePan,
     capture,

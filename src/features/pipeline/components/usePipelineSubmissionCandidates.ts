@@ -25,10 +25,10 @@ const assetTypeByCollection = {
 } as const;
 
 const sourceLabelByCollection = {
-  texture: 'This device · texture',
-  divider: 'This device · divider',
-  icon: 'This device · icon',
-  image: 'This device · image',
+  texture: 'Browser storage · texture',
+  divider: 'Browser storage · divider',
+  icon: 'Browser storage · icon',
+  image: 'Browser storage · image',
 } as const;
 
 /** One projection of personal objects that can cross the Forge Review boundary. */
@@ -74,7 +74,7 @@ export function usePipelineSubmissionCandidates() {
       return {
         id: `set-${set.id}`,
         name: set.name,
-        sourceLabel: 'Personal Library · This device',
+        sourceLabel: 'Personal Library · Browser storage',
         assetType: 'sets',
         fileName: `${fileNameStem}.cardforge`,
         helperText: 'A complete portable Set package with cards, Templates, settings, and embedded assets.',

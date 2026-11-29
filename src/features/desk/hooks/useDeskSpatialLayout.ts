@@ -9,13 +9,15 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { useToast } from '@/components/ui/use-toast';
 
-import { readProjectPreferenceSafely, writeProjectPreference } from '@/features/project/client/persistence-preferences';
+import { readProjectPreferenceSafely, updateProjectPreference } from '@/features/project/client/persistence-preferences';
 import {
   collectDeskWorldItems,
   DEFAULT_DESK_GRID_SIZE_MM,
   DESK_SPATIAL_VERSION,
   getDefaultDeskWorldPosition,
+  getDeskArrivalPosition,
   getDeskMarqueeSelection,
   getDeskWorldBounds,
   getDeskWorldSize,
@@ -65,6 +67,7 @@ const rectFromPoints = (left: number, top: number, right: number, bottom: number
 export function useDeskSpatialLayout({
   positionKey,
   itemIds,
+  orderResolved,
   visibleItemIds,
   focused,
   snapToGrid,
@@ -73,12 +76,14 @@ export function useDeskSpatialLayout({
 }: {
   positionKey: string;
   itemIds: readonly string[];
+  orderResolved: boolean;
   visibleItemIds: readonly string[];
   focused: boolean;
   snapToGrid: boolean;
   selectedIds: readonly string[];
   onSelectionChange: SelectionChange;
 }) {
+  const { toast } = useToast();
   const workGridRef = useRef<HTMLDivElement | null>(null);
   const workWorldRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DeskDragState | null>(null);
@@ -87,10 +92,13 @@ export function useDeskSpatialLayout({
   const edgePanFrameRef = useRef<number | null>(null);
   const edgePanLastTimeRef = useRef<number | null>(null);
   const cameraApiRef = useRef<ReturnType<typeof useDeskCamera> | null>(null);
+  const activePositionKeyRef = useRef<string | null>(null);
+  const knownItemsRef = useRef<{ key: string; ids: Set<string>; positions: Record<string, DeskWorldPosition>; pending: boolean } | null>(null);
   const emptyHoldRef = useRef<((point: { clientX: number; clientY: number }, pointerId: number, viewport: HTMLDivElement) => void) | null>(null);
   const [storedPositions, setStoredPositions] = useState<Record<string, DeskWorldPosition>>({});
   const [positionsWritable, setPositionsWritable] = useState(false);
   const [positionsResolved, setPositionsResolved] = useState(false);
+  const [resolvedPositionKey, setResolvedPositionKey] = useState<string | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const scenePresentedRef = useRef(false);
   const [marquee, setMarquee] = useState<DeskRect | null>(null);
@@ -116,10 +124,16 @@ export function useDeskSpatialLayout({
 
   useEffect(() => stopEdgePan, [stopEdgePan]);
 
+  useLayoutEffect(() => {
+    activePositionKeyRef.current = positionKey;
+    return () => { if (activePositionKeyRef.current === positionKey) activePositionKeyRef.current = null; };
+  }, [positionKey]);
+
   useEffect(() => {
     let cancelled = false;
     setPositionsWritable(false);
     setPositionsResolved(false);
+    setResolvedPositionKey(null);
     setSceneReady(false);
     scenePresentedRef.current = false;
     setFramingItems([]);
@@ -127,6 +141,7 @@ export function useDeskSpatialLayout({
       if (cancelled) return;
       if (result.kind === 'unavailable') {
         setStoredPositions({});
+        setResolvedPositionKey(positionKey);
         setPositionsResolved(true);
         return;
       }
@@ -134,9 +149,10 @@ export function useDeskSpatialLayout({
       const geometry = normalizeDeskWorldGeometry(raw);
       setStoredPositions(geometry.positions);
       setPositionsWritable(true);
+      setResolvedPositionKey(positionKey);
       setPositionsResolved(true);
       if (result.kind === 'available' && isLegacyDeskWorldGeometry(raw)) {
-        void writeProjectPreference(positionKey, geometry);
+        void updateProjectPreference(positionKey, normalizeDeskWorldGeometry).catch(() => {});
       }
     });
     return () => { cancelled = true; };
@@ -167,6 +183,71 @@ export function useDeskSpatialLayout({
     onEmptySpaceHold: (point, pointerId, viewport) => emptyHoldRef.current?.(point, pointerId, viewport),
   });
   cameraApiRef.current = camera;
+  useEffect(() => {
+    if (!positionsResolved || resolvedPositionKey !== positionKey || !orderResolved) return;
+    if (knownItemsRef.current?.key !== positionKey) {
+      knownItemsRef.current = { key: positionKey, ids: new Set(itemIds), positions, pending: false };
+      return;
+    }
+    const state = knownItemsRef.current;
+    if (state.pending) return;
+    const known = state.ids;
+    const arrivals = itemIds.filter((id) => id.startsWith('set:') && !known.has(id) && !storedPositions[id]);
+    if (!arrivals.length) {
+      itemIds.forEach((id) => known.add(id));
+      state.positions = positions;
+      return;
+    }
+    if (!positionsWritable) {
+      arrivals.forEach((id) => known.add(id));
+      toast({ title: 'Desk position could not be saved', description: 'Your Set is still available. Check browser storage and move it again.', variant: 'destructive' });
+      return;
+    }
+    state.pending = true;
+
+    // Capture the old implicit positions before admitting new work. Older
+    // layouts used the order index as their position, so recalculating them
+    // after an insertion would otherwise move the creator's existing work.
+    const previous = state.positions;
+    const measurements = new Map(worldItems.map((item) => [item.id, item]));
+    const width = Math.max(82, ...worldItems.map((item) => item.width));
+    const height = Math.max(126, ...worldItems.map((item) => item.height));
+    const zoom = Math.max(0.04, camera.zoom);
+    const viewport = { left: camera.x - camera.surfaceWidth / zoom / 2, right: camera.x + camera.surfaceWidth / zoom / 2, top: camera.y - camera.surfaceHeight / zoom / 2, bottom: camera.y + camera.surfaceHeight / zoom / 2 };
+    const occupied: DeskWorldItemRect[] = Object.entries(previous).map(([id, position]) => ({ id, ...position, width: measurements.get(id)?.width ?? width, height: measurements.get(id)?.height ?? height }));
+    const assigned: Record<string, DeskWorldPosition> = {};
+    let needsReveal = false;
+    for (const id of arrivals) {
+      const arrival = getDeskArrivalPosition(occupied, viewport, { width, height });
+      assigned[id] = arrival.position;
+      occupied.push({ id, ...arrival.position, width, height });
+      if (!arrival.visible) needsReveal = true;
+    }
+    if (needsReveal) {
+      const points = Object.values(assigned);
+      const left = Math.min(...points.map((point) => point.x));
+      const top = Math.min(...points.map((point) => point.y));
+      const right = Math.max(...points.map((point) => point.x + width));
+      const bottom = Math.max(...points.map((point) => point.y + height));
+      camera.revealArrival({ x: left, y: top, width: right - left, height: bottom - top });
+    }
+    void updateProjectPreference(positionKey, (value) => {
+      const current = normalizeDeskWorldGeometry(value);
+      return { version: DESK_SPATIAL_VERSION, positions: { ...previous, ...assigned, ...current.positions } };
+    }).then((saved) => {
+      if (knownItemsRef.current === state && activePositionKeyRef.current === positionKey) {
+        arrivals.forEach((id) => known.add(id));
+        state.pending = false;
+        setStoredPositions((current) => ({ ...saved.positions, ...current }));
+      }
+    }).catch(() => {
+      state.pending = false;
+      if (knownItemsRef.current !== state || activePositionKeyRef.current !== positionKey) return;
+      arrivals.forEach((id) => known.add(id));
+      setStoredPositions((current) => ({ ...previous, ...assigned, ...current }));
+      toast({ title: 'Desk position could not be saved', description: 'Your Set is still available. Move it on the Desk to retry saving its position.', variant: 'destructive' });
+    });
+  }, [camera, itemIds, orderResolved, positionKey, positions, positionsResolved, positionsWritable, resolvedPositionKey, storedPositions, toast, worldItems]);
   emptyHoldRef.current = (point, pointerId, viewport) => {
     const world = camera.projectClientPoint(point);
     camera.enterCustom();
@@ -245,9 +326,19 @@ export function useDeskSpatialLayout({
     });
   }, [camera.zoom, positions]);
 
-  const persistPositions = useCallback((next: Record<string, DeskWorldPosition>) => {
-    if (positionsWritable) void writeProjectPreference(positionKey, { version: DESK_SPATIAL_VERSION, positions: next });
-  }, [positionKey, positionsWritable]);
+  const persistPositions = useCallback((changed: Record<string, DeskWorldPosition>) => {
+    if (resolvedPositionKey !== positionKey) return;
+    if (!positionsWritable) {
+      toast({ title: 'Desk position could not be saved', description: 'Your Set is still available. Check browser storage and move it again.', variant: 'destructive' });
+      return;
+    }
+    void updateProjectPreference(positionKey, (value) => ({
+      version: DESK_SPATIAL_VERSION,
+      positions: { ...normalizeDeskWorldGeometry(value).positions, ...changed },
+    })).catch(() => {
+      if (activePositionKeyRef.current === positionKey) toast({ title: 'Desk position could not be saved', description: 'Your Set is still available. Move it on the Desk to retry saving its position.', variant: 'destructive' });
+    });
+  }, [positionKey, positionsWritable, resolvedPositionKey, toast]);
 
   const processDragPointer = useCallback((drag: DeskDragState, pointer: ClientPoint) => {
     const cameraApi = cameraApiRef.current;
@@ -321,7 +412,7 @@ export function useDeskSpatialLayout({
     const topZ = Math.max(0, ...authoredItems.map((position) => position.z)) + 1;
     let liftIndex = 0;
     const liftedItems = authoredItems.map((item) => selected.includes(item.id)
-      ? { ...item, z: topZ + liftIndex++ }
+      ? { ...item, z: Math.min(10_000, topZ + liftIndex++) }
       : item);
     const point = { clientX: event.clientX, clientY: event.clientY };
     dragRef.current = {
@@ -357,10 +448,9 @@ export function useDeskSpatialLayout({
     dragRef.current = null;
     if (!drag.moved) return;
     suppressedActivationRef.current = drag.itemId;
-    const next = { ...storedPositions, ...drag.latestPositions };
-    setStoredPositions(next);
-    persistPositions(next);
-  }, [cancelPointerGesture, persistPositions, stopEdgePan, storedPositions]);
+    setStoredPositions((current) => ({ ...current, ...drag.latestPositions }));
+    persistPositions(drag.latestPositions);
+  }, [cancelPointerGesture, persistPositions, stopEdgePan]);
 
   const nudgeSelection = useCallback((delta: { x: number; y: number }) => {
     camera.enterCustom();
@@ -371,10 +461,9 @@ export function useDeskSpatialLayout({
       delta,
       snap: snapToGrid ? DEFAULT_DESK_GRID_SIZE_MM : 0,
     });
-    const next = { ...storedPositions, ...moved.positions };
-    setStoredPositions(next);
-    persistPositions(next);
-  }, [camera, persistPositions, positions, selectedIds, snapToGrid, storedPositions]);
+    setStoredPositions((current) => ({ ...current, ...moved.positions }));
+    persistPositions(moved.positions);
+  }, [camera, persistPositions, positions, selectedIds, snapToGrid]);
 
   const beginMarquee = useCallback((event: ReactPointerEvent<HTMLDivElement>, allowTouch = false) => {
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;

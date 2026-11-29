@@ -87,7 +87,7 @@ const useDefaultWorkLocation = (capabilities: ReturnType<typeof getWorkLocationC
       .catch(() => {
         if (!cancelled) toast({
           title: 'Default location is unavailable',
-          description: 'CardForge could not read this browser preference. This device remains the safe default.',
+          description: 'CardForge could not read this browser preference. Browser storage remains the safe default.',
           variant: 'destructive',
         });
       });
@@ -117,7 +117,7 @@ export function DefaultWorkLocationControl({ isSignedIn, canUseProjectFiles, dri
   return <div className={styles.locationPreference}>
     <div><strong>Preferred save destination</strong><span>Shown first when choosing where to save a Set. Existing attachments keep their destination.</span></div>
     <Select value={defaultLocation} onValueChange={(value) => { void changeDefault(value as WorkLocationId); }}>
-      <SelectTrigger aria-label="Preferred save destination" className={styles.defaultSelect}><span>{capabilities.find((capability) => capability.id === defaultLocation)?.label ?? 'This device'}</span></SelectTrigger>
+      <SelectTrigger aria-label="Preferred save destination" className={styles.defaultSelect}><span>{capabilities.find((capability) => capability.id === defaultLocation)?.label ?? 'Browser storage'}</span></SelectTrigger>
       <SelectContent>{capabilities.map((capability) => <SelectItem key={capability.id} value={capability.id} disabled={!capability.available || !capability.create}>{capability.label}</SelectItem>)}</SelectContent>
     </Select>
   </div>;
@@ -286,7 +286,7 @@ export function ProjectWorkLocationDialog({
           <div><strong>Preferred save destination</strong><span>Shown first for new saves. Existing attachments keep their destination.</span></div>
           <Select value={defaultLocation} onValueChange={(value) => { void changeDefault(value as WorkLocationId); }}>
             <SelectTrigger aria-label="Preferred save destination" className={styles.defaultSelect}>
-              <span>{capabilities.find((capability) => capability.id === defaultLocation)?.label ?? 'This device'}</span>
+              <span>{capabilities.find((capability) => capability.id === defaultLocation)?.label ?? 'Browser storage'}</span>
             </SelectTrigger>
             <SelectContent>{capabilities.map((capability) => <SelectItem key={capability.id} value={capability.id} disabled={!capability.available || !capability.create}>{capability.label}</SelectItem>)}</SelectContent>
           </Select>

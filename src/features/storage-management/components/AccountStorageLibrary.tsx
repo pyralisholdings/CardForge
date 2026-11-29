@@ -42,7 +42,7 @@ function StorageMetric({ health, detail }: { health: BrowserStorageHealth | null
     <div className="border-y border-[var(--cf-border-subtle)] py-4">
       <div className="flex items-center gap-2 text-[var(--cf-accent-strong)]">
         <HardDrive className="h-4 w-4" />
-        <span className="text-xs font-semibold uppercase tracking-[0.16em]">This device</span>
+        <span className="text-xs font-semibold uppercase tracking-[0.16em]">Browser storage</span>
       </div>
       <p className="mt-2 font-serif text-xl text-[var(--cf-text-strong)]">
         {health?.usageBytes !== null && health?.usageBytes !== undefined ? `${formatBytes(health.usageBytes)} used` : 'Browser storage'}
@@ -132,7 +132,7 @@ export function AccountStorageLibrary({
                 <Database className="h-5 w-5" />
                 <span className="text-xs font-semibold uppercase tracking-[0.18em]">CardForge workspace storage</span>
               </div>
-              <h2 id="storage-library-title" className="mt-2 font-serif text-2xl text-[var(--cf-text-strong)]">This device and temporary working drafts</h2>
+              <h2 id="storage-library-title" className="mt-2 font-serif text-2xl text-[var(--cf-text-strong)]">Browser storage and temporary working drafts</h2>
               <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--cf-text-muted)]">Inspect the local workspace or manage temporary AI work. Durable provider projects remain with their named provider.</p>
             </div>
           ) : <span className="text-xs leading-5 text-[var(--cf-text-muted)]">Refresh this location before managing a local copy.</span>}

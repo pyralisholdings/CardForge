@@ -291,7 +291,7 @@ for (const surface of ['desk', 'library', 'library-edit'] as const) {
       await expect(page.locator('[data-set-spatial-stage]')).toBeVisible();
       await page.getByTitle('Open Locations & connections').click();
       const locations = page.getByRole('region', { name: 'Locations & connections', exact: true });
-      await locations.getByRole('button', { name: /This device/ }).click();
+      await locations.getByRole('button', { name: /Browser storage/ }).click();
       await locations.getByRole('button', { name: 'Move Saved folder Set', exact: true }).click();
       const move = page.getByRole('dialog', { name: 'Move Saved folder Set' });
       await expect(move.getByRole('button', { name: 'Save as new copy', exact: true })).toHaveCount(0);

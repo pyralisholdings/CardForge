@@ -30,7 +30,7 @@ describe('account library model', () => {
     const [item] = buildAccountLibraryItems({ localSets: [], localResources: [image], driveProjects: [], driveBindingFileId: null, localWorkFolders: [], personalAssets: [], workingDrafts: [] });
     expect(item?.localResource?.objectId).toBe('native-image-id');
     expect(item?.sizeBytes).toBeNull();
-    expect(item?.locations).toEqual([{ source: 'device', status: 'available', label: 'This device' }]);
+    expect(item?.locations).toEqual([{ source: 'device', status: 'available', label: 'Browser storage' }]);
     expect(getAccountLibraryAvailableActions(item!)).toEqual([]);
     expect(getAccountLibraryMcpWorkflow(item!).availability).toBe('browser-only');
     expect(getLocalLibrarySelectionValue([image], image.id)).toBe(localAsset().url);

@@ -288,10 +288,10 @@ export const buildAccountLibraryItems = ({
       id: `set:${localSet.id}`,
       kind: 'set',
       name: localSet.name,
-      locations: [{ source: 'device', status: 'available', label: 'This device' }],
+      locations: [{ source: 'device', status: 'available', label: 'Browser storage' }],
       details: [
         `${localSet.cardCount} card${localSet.cardCount === 1 ? '' : 's'}`,
-        'Device only',
+        'Browser storage only',
       ],
       sizeBytes: localSet.sizeBytes,
       revision: null,
@@ -310,7 +310,7 @@ export const buildAccountLibraryItems = ({
       id: `template:${template.id}`,
       kind: 'template',
       name: template.name,
-      locations: [{ source: 'device', status: 'available', label: 'This device' }],
+      locations: [{ source: 'device', status: 'available', label: 'Browser storage' }],
       details: ['Personal Template', 'Reusable in Studio'],
       sizeBytes: null,
       revision: null,
@@ -327,7 +327,7 @@ export const buildAccountLibraryItems = ({
       id: resource.id,
       kind: 'asset',
       name: resource.name,
-      locations: [{ source: 'device', status: resource.status === 'available' ? 'available' : 'unavailable', label: 'This device' }],
+      locations: [{ source: 'device', status: resource.status === 'available' ? 'available' : 'unavailable', label: 'Browser storage' }],
       details: [resource.kind === 'font' ? 'Project font' : `Local ${resource.kind}`, resource.status === 'missing-source' ? 'Source missing; restore a backup' : resource.status === 'unavailable' ? 'Source unavailable; retry this collection' : 'Reusable in Studio'],
       sizeBytes: resource.sizeBytes,
       revision: null,
@@ -357,7 +357,7 @@ export const buildAccountLibraryItems = ({
       matchingWork.references.driveProjectRevision = project.projectRevision ?? undefined;
       matchingWork.revision = project.projectRevision;
       // Provider modifiedAt describes the saved file, not the browser edits.
-      matchingWork.details = matchingWork.details.filter((detail) => detail !== 'Device only');
+      matchingWork.details = matchingWork.details.filter((detail) => detail !== 'Browser storage only');
       matchingWork.details.push('Google Drive · browser working data', `Drive saved ${project.modifiedAt}`);
       matchingWork.webViewLink = project.webViewLink;
       if (project.thumbnailLink) matchingWork.workPreview = { kind: 'image', url: project.thumbnailLink };
@@ -485,7 +485,7 @@ export const applyAccountLibraryPrivateOrganization = (
 
 export const getAccountLibrarySourceLabel = (source: AccountLibrarySource): string => {
   switch (source) {
-    case 'device': return 'This device';
+    case 'device': return 'Browser storage';
     case 'google-drive': return 'Google Drive';
     case 'local-folder': return 'Local folder';
     case 'assistant-draft': return 'Private draft';

@@ -34,8 +34,8 @@ test('Drive location Delete identifies only the selected provider copy', async (
   await expect(confirmation).toContainText('Original Drive File.cardforge');
   await expect(confirmation).toContainText('Device and local-folder copies remain unchanged');
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByRole('button', { name: /This device/ }).click();
-  const device = page.getByRole('region', { name: 'This device contents' });
+  await page.getByRole('button', { name: /Browser storage/ }).click();
+  const device = page.getByRole('region', { name: 'Browser storage contents' });
   await device.getByRole('button', { name: 'Move Disposable linked Set' }).click();
   const move = page.getByRole('dialog', { name: 'Move Disposable linked Set' });
   await expect(move.getByRole('button', { name: 'Move here' })).toBeVisible();

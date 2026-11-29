@@ -59,14 +59,18 @@ export function useDeskLayout({
   const [deskOrderIds, setDeskOrderIds] = useState<string[]>([]);
   const [orderPreferencesWritable, setOrderPreferencesWritable] = useState(false);
   const [orderPreferencesResolved, setOrderPreferencesResolved] = useState(false);
+  const [resolvedOrderKey, setResolvedOrderKey] = useState<string | null>(null);
   const orderKey = `${DESK_ORDER_KEY}:${persistenceScope}`;
+  const orderReady = orderPreferencesResolved && resolvedOrderKey === orderKey;
   useEffect(() => {
     let cancelled = false;
     setOrderPreferencesWritable(false);
     setOrderPreferencesResolved(false);
+    setResolvedOrderKey(null);
     void readProjectPreferenceSafely<unknown>(orderKey).then((result) => {
       if (cancelled) return;
       if (result.kind === 'unavailable') {
+        setResolvedOrderKey(orderKey);
         setOrderPreferencesResolved(true);
         return;
       }
@@ -75,20 +79,21 @@ export function useDeskLayout({
         setDeskOrderIds(value.filter((entry): entry is string => typeof entry === 'string'));
       } else setDeskOrderIds([]);
       setOrderPreferencesWritable(true);
+      setResolvedOrderKey(orderKey);
       setOrderPreferencesResolved(true);
     });
     return () => { cancelled = true; };
   }, [orderKey]);
 
   const persistedDeskOrder = useMemo(
-    () => orderPreferencesResolved ? preserveDeskOrder(workItems.map((item) => item.id), deskOrderIds) : deskOrderIds,
-    [deskOrderIds, orderPreferencesResolved, workItems],
+    () => orderReady ? preserveDeskOrder(workItems.map((item) => item.id), deskOrderIds) : [],
+    [deskOrderIds, orderReady, workItems],
   );
   useEffect(() => {
-    if (!orderPreferencesResolved || persistedDeskOrder.join('\u0000') === deskOrderIds.join('\u0000')) return;
+    if (!orderReady || persistedDeskOrder.join('\u0000') === deskOrderIds.join('\u0000')) return;
     setDeskOrderIds(persistedDeskOrder);
     if (orderPreferencesWritable) void writeProjectPreference(orderKey, persistedDeskOrder);
-  }, [deskOrderIds, orderKey, orderPreferencesResolved, orderPreferencesWritable, persistedDeskOrder]);
+  }, [deskOrderIds, orderKey, orderPreferencesWritable, orderReady, persistedDeskOrder]);
 
   const normalizedDeskOrder = useMemo(
     () => normalizeDeskOrder(workItems.map((item) => item.id), persistedDeskOrder),
@@ -130,6 +135,7 @@ export function useDeskLayout({
     worldSize,
   } = useDeskSpatialLayout({
     positionKey: `${DESK_ORDER_KEY}:positions:${persistenceScope}`,
+    orderResolved: orderReady && orderPreferencesWritable,
     // The stored world contains every authorized item, not only the filtered
     // projection. Filtering or a later-arriving provider therefore cannot
     // drop positions, pins, or relative order.
@@ -152,7 +158,7 @@ export function useDeskLayout({
     moveMarquee,
     nudgeSelection,
     positions,
-    preferencesResolved: orderPreferencesResolved,
+    preferencesResolved: orderReady,
     sceneReady,
     shouldSuppressActivation,
     sourceFacets,

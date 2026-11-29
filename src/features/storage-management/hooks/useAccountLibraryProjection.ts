@@ -340,7 +340,7 @@ export function useAccountLibraryProjection({
       .then(() => { if (!cancelled) setHydrated(true); })
       .catch((error) => {
         if (cancelled) return;
-        setHydrationFailure(sourceFailure('workspace', error, 'This device workspace is unavailable.'));
+        setHydrationFailure(sourceFailure('workspace', error, 'Browser storage workspace is unavailable.'));
         setHydrated(true);
       });
     return () => { cancelled = true; };
@@ -459,7 +459,7 @@ export function useAccountLibraryProjection({
       })
       .catch((error) => {
         if (!current()) return;
-        const failure = sourceFailure('device-assets', error, 'This device library is unavailable.');
+        const failure = sourceFailure('device-assets', error, 'Browser storage library is unavailable.');
         setFailure(failure, 'device-assets');
         setLocalResourceSource((previous) => settleScopedSourceFailure(previous, persistenceScope, failure));
       })
@@ -631,7 +631,7 @@ export function useAccountLibraryProjection({
   const sourceStatuses = useMemo<AccountLibrarySourceStatus[]>(() => [
     {
       id: 'workspace',
-      label: 'This device',
+      label: 'Browser storage',
       phase: !hydrated ? 'loading' : hydrationFailure ? sourcePhaseForFailure(hydrationFailure.kind) : 'ready',
       failure: hydrationFailure,
     },

@@ -538,7 +538,7 @@
 
 .deskMarquee {
   position: absolute;
-  z-index: 30;
+  z-index: 10002;
   border: 1px solid var(--cf-accent-strong);
   background: color-mix(in srgb, var(--cf-accent-strong) 16%, transparent);
   pointer-events: none;
@@ -616,6 +616,11 @@
   z-index: 10;
   filter: brightness(1.08);
 
+}
+
+/* Selection is a temporary lift above every persisted depth, not a move. */
+.workTile[data-positioned="true"][data-selected="true"] {
+  z-index: 10001;
 }
 
 .workTileMain {

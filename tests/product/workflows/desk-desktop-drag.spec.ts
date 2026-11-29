@@ -10,6 +10,79 @@ const READY_TIMEOUT = 120_000;
 test.describe('Desk desktop spatial interaction', () => {
   test.describe.configure({ timeout: READY_TIMEOUT });
 
+  test('a new Set arrives visibly without rearranging the existing Desk', async ({ page }) => {
+    await seedGuestScaleWorkspace(page, 100, { additionalSets: 8, cardLimit: 0 });
+    await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
+    await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 30_000 });
+    const tiles = page.locator('[data-desk-set-object-id]');
+    await expect(tiles).toHaveCount(9);
+    const positions = () => tiles.evaluateAll((nodes) => Object.fromEntries(nodes.map((node) => [
+      (node as HTMLElement).dataset.deskSetObjectId,
+      ['--desk-x', '--desk-y', '--desk-z'].map((name) => (node as HTMLElement).style.getPropertyValue(name)),
+    ])));
+    const before = await positions();
+    await page.getByRole('button', { name: 'New Set', exact: true }).click();
+    await page.getByRole('button', { name: 'Fresh Set', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Set name', exact: true }).fill('Disposable arrival');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('This Set is ready for its first card', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
+    const arrival = page.getByRole('button', { name: /^(Select|Selected) Disposable arrival/ });
+    await expect(arrival).toBeInViewport({ ratio: 0.9 });
+    await expect.poll(() => arrival.evaluate((button) => {
+      const tile = button.closest('[data-desk-set-object-id]')!;
+      const rect = tile.getBoundingClientRect();
+      return Array.from(document.querySelectorAll('[data-desk-set-object-id]')).filter((other) => other !== tile).every((other) => {
+        const box = other.getBoundingClientRect();
+        return rect.right <= box.left || rect.left >= box.right || rect.bottom <= box.top || rect.top >= box.bottom;
+      });
+    })).toBe(true);
+    await expect.poll(async () => {
+      const current = await positions();
+      return Object.entries(before).every(([id, value]) => JSON.stringify(current[id]) === JSON.stringify(value));
+    }).toBe(true);
+    const after = await positions();
+    await page.getByRole('button', { name: 'Fit Work', exact: true }).click();
+    expect(await positions()).toEqual(after);
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
+    await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible();
+    await expect.poll(positions).toEqual(after);
+  });
+
+  test('a crowded Desk keeps a new Set visible when saving its position fails', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await seedGuestScaleWorkspace(page, 100, { additionalSets: 8, cardLimit: 0 });
+    await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
+    await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 30_000 });
+    for (let index = 0; index < 8; index += 1) await page.getByRole('button', { name: 'Zoom Desk in', exact: true }).click();
+    await page.evaluate(() => {
+      const original = IDBObjectStore.prototype.put;
+      (window as typeof window & { restorePositionPut?: () => void }).restorePositionPut = () => { IDBObjectStore.prototype.put = original; };
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (typeof key === 'string' && key.startsWith('project-preferences:home-desk-order:positions:')) throw new DOMException('Position write failed', 'QuotaExceededError');
+        return original.call(this, value, key);
+      };
+    });
+    await page.getByRole('button', { name: 'New Set', exact: true }).click();
+    await page.getByRole('button', { name: 'Fresh Set', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Set name', exact: true }).fill('Disposable retry');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Desk position could not be saved', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
+    const arrival = page.getByRole('button', { name: /^(Select|Selected) Disposable retry/ });
+    await expect(arrival).toBeInViewport({ ratio: 0.9 });
+    await page.evaluate(() => (window as typeof window & { restorePositionPut?: () => void }).restorePositionPut?.());
+    const box = await arrival.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width / 2 + 30, box!.y + box!.height / 2 + 20, { steps: 5 });
+    await page.mouse.up();
+    const position = await arrival.evaluate((node) => ['--desk-x', '--desk-y'].map((name) => (node.closest('[data-desk-set-object-id]') as HTMLElement).style.getPropertyValue(name)));
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
+    await expect.poll(() => page.getByRole('button', { name: /^(Select|Selected) Disposable retry/ }).evaluate((node) => ['--desk-x', '--desk-y'].map((name) => (node.closest('[data-desk-set-object-id]') as HTMLElement).style.getPropertyValue(name)))).toEqual(position);
+  });
+
   test('overlapping tile actions keep the invoking Set for Details and Trash', async ({ page }) => {
     await seedGuestScaleWorkspace(page, 100, { additionalSets: 2, cardLimit: 0 });
     await page.evaluate(async () => {
@@ -21,7 +94,7 @@ test.describe('Desk desktop spatial interaction', () => {
       const value = JSON.stringify({ version: 4, positions: {
         'set:scale-set-100': { x: 170, y: 0, z: 1 },
         'set:touch-companion-1': { x: 0, y: 0, z: 2 },
-        'set:touch-companion-2': { x: 42, y: 0, z: 3 },
+        'set:touch-companion-2': { x: 42, y: 0, z: 10000 },
       } });
       await new Promise<void>((resolve, reject) => {
         const transaction = db.transaction('key-value', 'readwrite');
@@ -32,7 +105,7 @@ test.describe('Desk desktop spatial interaction', () => {
       db.close();
     });
     await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
-    await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible();
+    await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 30_000 });
     const secondActions = page.getByRole('button', { name: 'Actions for Touch Companion Set 2' });
     const firstTile = page.locator('[data-desk-set-object-id="set:touch-companion-1"]');
     const secondTile = page.locator('[data-desk-set-object-id="set:touch-companion-2"]');
@@ -48,9 +121,19 @@ test.describe('Desk desktop spatial interaction', () => {
     });
     expect(hiddenActionHit).toBe(false);
     const first = page.getByRole('button', { name: /^(Select|Selected) Touch Companion Set 1/ });
-    await first.focus();
-    await first.press('Space');
+    const originalPosition = await firstTile.evaluate((tile) => ({
+      x: (tile as HTMLElement).style.getPropertyValue('--desk-x'),
+      y: (tile as HTMLElement).style.getPropertyValue('--desk-y'),
+      z: (tile as HTMLElement).style.getPropertyValue('--desk-z'),
+    }));
+    await first.click({ position: { x: 5, y: 20 } });
     await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => firstTile.evaluate((tile) => Number(getComputedStyle(tile).zIndex))).toBeGreaterThan(10000);
+    expect(await firstTile.evaluate((tile) => ({
+      x: (tile as HTMLElement).style.getPropertyValue('--desk-x'),
+      y: (tile as HTMLElement).style.getPropertyValue('--desk-y'),
+      z: (tile as HTMLElement).style.getPropertyValue('--desk-z'),
+    }))).toEqual(originalPosition);
     await secondTile.hover();
     await secondActions.hover();
     const hitIsSecondAction = await secondActions.evaluate((button) => {
@@ -90,6 +173,17 @@ test.describe('Desk desktop spatial interaction', () => {
     await expect(page.getByRole('menu', { name: 'Actions for Touch Companion Set 1' })).toBeVisible();
     await expect(firstPressed).toHaveAttribute('aria-pressed', 'true');
     await expect(secondPressed).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    const secondButton = secondTile.getByRole('button', { name: /^(Select|Selected) Touch Companion Set 2/ });
+    const box = await secondButton.boundingBox();
+    const beforeDragX = await secondTile.evaluate((tile) => (tile as HTMLElement).style.getPropertyValue('--desk-x'));
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width - 5, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width + 20, box!.y + box!.height / 2 + 15, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => secondTile.evaluate((tile) => (tile as HTMLElement).style.getPropertyValue('--desk-x'))).not.toBe(beforeDragX);
+    await expect.poll(() => secondTile.evaluate((tile) => Number((tile as HTMLElement).style.getPropertyValue('--desk-z')))).toBeLessThanOrEqual(10_000);
   });
 
   test('@golden @preview desktop Desk uses direct grab-and-drag movement without entering Move mode', async ({ page }) => {
