@@ -41,9 +41,9 @@ export function buildAccountProfileSnapshot({
       : entitlementUnavailable ? 'Account unavailable'
         : entitlementLoading ? 'Checking account' : 'Guest creator';
   const identityLabel = !authConfigured ? 'Authentication setup required'
-    : isSignedIn ? 'Clerk identity connected'
+    : isSignedIn ? 'Signed in'
       : entitlementUnavailable ? 'Identity verification unavailable'
-        : entitlementLoading ? 'Checking Clerk account' : 'Guest workspace';
+        : entitlementLoading ? 'Checking account' : 'Guest workspace';
   const identityTone: AccountProfileUtilityTone = !authConfigured ? 'warning'
     : isSignedIn ? 'success'
       : entitlementUnavailable ? 'danger' : entitlementLoading ? 'neutral' : 'warning';
@@ -87,14 +87,14 @@ export function buildAccountProfileUtilityGroups({
         ? 'Verifying account access'
         : 'Current account access';
   const accessTone = snapshot.accessTone;
-  const securityValue = authConfigured && isSignedIn ? 'Managed by Clerk' : identityValue;
+  const securityValue = authConfigured && isSignedIn ? 'Manage sign-in' : identityValue;
   const storageValue = !authConfigured
     ? 'Local workspace only'
     : entitlementUnavailable
       ? 'Account locations unavailable'
       : entitlementLoading
         ? 'Checking locations'
-        : 'Device and provider locations';
+        : 'Browser and saved locations';
 
   const groups: AccountProfileUtilityGroup[] = [{
     id: 'identity-security',
@@ -140,7 +140,7 @@ export function buildAccountProfileUtilityGroups({
       kind: 'profile-plan-billing',
       eyebrow: 'Access',
       title: 'Plan, billing & usage',
-      summary: 'Product access, Stripe billing, and assisted-work usage',
+      summary: 'Your plan, billing, and assisted-work usage',
       value: accessValue,
       status: accessStatus,
       tone: accessTone,
@@ -156,9 +156,9 @@ export function buildAccountProfileUtilityGroups({
       kind: 'profile-storage-connections',
       eyebrow: 'Connections',
       title: 'Storage & connections',
-      summary: 'Provider permissions, durable locations, and temporary AI work',
+      summary: 'Find your saved Sets and manage connected locations',
       value: storageValue,
-      status: 'Managed by source',
+      status: 'Manage locations',
       tone: 'neutral',
       target: 'storage',
       meta: [
