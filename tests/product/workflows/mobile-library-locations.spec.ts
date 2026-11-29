@@ -7,6 +7,50 @@ import { buildCardForgeProjectSnapshot, createCardForgeProjectPackageBlob } from
 test.use({ ...devices['Pixel 7'] });
 
 test.describe('mobile Library location tools', () => {
+  test('opens a Set from a readable secondary folder without changing the primary folder', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(FileSystemDirectoryHandle.prototype, 'queryPermission', { configurable: true, value: async function (this: FileSystemDirectoryHandle, options?: { mode?: string }) {
+        if (this.name !== 'secondary-folder') return 'granted';
+        return options?.mode === 'readwrite' ? 'denied' : sessionStorage.getItem('secondary-read') ?? 'prompt';
+      } });
+      Object.defineProperty(FileSystemDirectoryHandle.prototype, 'requestPermission', { configurable: true, value: async function (this: FileSystemDirectoryHandle, options?: { mode?: string }) {
+        if (this.name !== 'secondary-folder') return 'granted';
+        if (options?.mode === 'readwrite') return 'denied';
+        sessionStorage.setItem('secondary-read', 'granted'); return 'granted';
+      } });
+    });
+    await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
+    const document = createProjectScaleFixture(100);
+    document.storedCards = document.storedCards.slice(0, 2);
+    const snapshot = await buildCardForgeProjectSnapshot({ document, name: 'Secondary folder copy' });
+    const bytes = Array.from(new Uint8Array(await (await createCardForgeProjectPackageBlob(snapshot)).arrayBuffer()));
+    await page.evaluate(async (packageBytes) => {
+      const root = await navigator.storage.getDirectory();
+      const primary = await root.getDirectoryHandle('primary-folder', { create: true });
+      const secondary = await root.getDirectoryHandle('secondary-folder', { create: true });
+      const writable = await (await secondary.getFileHandle('secondary.cardforge', { create: true })).createWritable();
+      await writable.write(new Uint8Array(packageBytes)); await writable.close();
+      const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('cardforge-browser-storage'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('key-value', 'readwrite'); const store = tx.objectStore('key-value');
+        const a = { handle: primary, folderName: 'primary-folder', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+        const b = { handle: secondary, folderName: 'secondary-folder', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+        for (const scope of ['guest', 'local']) { store.put(a, `project-assets:${scope}:local-project-folder-binding`); store.put([a, b], `project-assets:${scope}:local-project-folder-list`); }
+        tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    }, bytes);
+    await page.goto('/account?section=library&tool=locations', { waitUntil: 'domcontentloaded' });
+    const locations = page.getByRole('region', { name: 'Locations & connections', exact: true });
+    await locations.getByRole('button', { name: /Local folders/ }).click();
+    await locations.getByRole('button', { name: 'secondary-folder', exact: true }).click();
+    await locations.getByRole('button', { name: 'Reconnect secondary-folder', exact: true }).click();
+    await locations.getByRole('button', { name: 'Open secondary.cardforge', exact: true }).click();
+    await expect(page.locator('[data-desk="focused"]').first()).toBeVisible();
+    await page.getByTitle('Open Locations & connections').click();
+    await page.getByRole('button', { name: /Local folders/ }).click();
+    await expect(page.getByText('Primary: primary-folder', { exact: true })).toBeVisible();
+  });
   test('finishes an interrupted folder move and reopens the same Set', async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -105,8 +149,8 @@ test.describe('mobile Library location tools', () => {
     await page.getByTitle('Open Locations & connections').click();
     const locations = page.getByRole('region', { name: 'Locations & connections', exact: true });
     await locations.getByRole('button', { name: /Local folders/ }).click();
-    await locations.getByRole('button', { name: 'Make primary', exact: true }).click();
-    await locations.getByRole('button', { name: 'Reconnect folder', exact: true }).click();
+    await locations.getByRole('button', { name: 'Reconnect partial-copy-folder', exact: true }).click();
+    await expect(locations.getByText('Primary: partial-copy-folder', { exact: true })).toBeVisible();
     await expect(locations.getByRole('region', { name: 'Local project folder contents' })).toContainText('100 Card Scale Set');
     await locations.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await locations.getByRole('button', { name: 'Reconnect partial-copy-folder', exact: true }).click();
@@ -306,6 +350,7 @@ test.describe('mobile Library location tools', () => {
   test('@golden Profile makes the Desk-only Drive autosave opt-in explicit', async ({ page }) => {
     await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
     await page.goto('/account?section=profile');
+    await page.getByText('Google Drive autosave settings', { exact: true }).click();
     const optIn = page.getByRole('checkbox', { name: 'Autosave the focused, linked Set to Google Drive' });
     await expect(optIn).toBeEnabled();
     await expect(optIn).not.toBeChecked();
@@ -329,6 +374,7 @@ test.describe('mobile Library location tools', () => {
       db.close(); return saved;
     })).toBe(true);
     await page.reload();
+    await page.getByText('Google Drive autosave settings', { exact: true }).click();
     await expect(optIn).toBeChecked();
   });
 
@@ -411,11 +457,11 @@ test.describe('mobile Library location tools', () => {
     expect(scrollState!.after).toBeGreaterThan(scrollState!.before);
 
     await tool.getByRole('button', { name: 'Close Browser storage', exact: true }).tap();
-    const driveLocation = storage.getByRole('button', { name: /Google Drive projects/ });
+    const driveLocation = storage.getByRole('button', { name: /Google Drive/ });
     await expectTouchTarget(driveLocation);
     await driveLocation.tap();
 
-    await expect(tool.getByRole('heading', { name: 'Google Drive projects', exact: true })).toBeVisible();
+    await expect(tool.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
     const signIn = tool.getByRole('link', { name: 'Sign in to connect', exact: true });
     await expectTouchTarget(signIn);
     await signIn.click({ trial: true });

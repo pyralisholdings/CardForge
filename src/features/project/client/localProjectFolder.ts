@@ -733,6 +733,7 @@ const openProjectDirectory = async (
   assertCurrent?: () => void,
   selectedFileName?: string,
   expectedSelectedRevision?: string,
+  updatePrimary = true,
 ): Promise<LocalProjectFolderBinding> => {
   assertFolderScope(namespace);
   let fileHandle: FileSystemFileHandle;
@@ -812,7 +813,7 @@ const openProjectDirectory = async (
       await writeStructuredBrowserValue(getWorkBindingStorageKey(binding.workId, namespace), binding);
       await indexWorkBinding(binding.workId, namespace);
     }
-    await persistBinding(binding, namespace);
+    if (updatePrimary) await persistBinding(binding, namespace);
   } catch (error) {
     assertFolderScope(namespace);
     if (imported.activeSetId) throw new LocalFolderOpenedUnlinkedError(imported.activeSetId, namespace);
@@ -845,6 +846,7 @@ const openNamedProjectInDirectory = async (
   namespace: string,
   expectedState: ReturnType<typeof useProjectStore.getState>,
   decision?: { choice: LocalFolderReconnectChoice; action: 'reconnect' | 'copy' },
+  updatePrimary = true,
 ): Promise<LocalProjectFolderBinding> => {
   const matches: Array<LocalProjectFolderBinding & { workId: string }> = [];
   const missing: Array<LocalProjectFolderBinding & { workId: string }> = [];
@@ -881,14 +883,14 @@ const openNamedProjectInDirectory = async (
   }
   if (decision && !decisionMatched) throw new ProjectPackageError('The saved folder link changed. Review the file before choosing again; existing work was left unchanged.');
   if (reconnect && await fileExists(directory, decision!.choice.previousFileName)) throw new ProjectPackageError('The previous folder file is available again. Review both files before reconnecting; existing work was left unchanged.');
-  const opened = await openProjectDirectory(directory, namespace, expectedState, matches[0] ?? reconnect, false, undefined, fileName, decision?.choice.sourceRevision);
+  const opened = await openProjectDirectory(directory, namespace, expectedState, matches[0] ?? reconnect, false, undefined, fileName, decision?.choice.sourceRevision, updatePrimary);
   const finalBinding = reconnect ? { ...opened, fileName } : opened;
   try {
     if (reconnect) {
       assertFolderScope(namespace);
       await writeStructuredBrowserValue(getWorkBindingStorageKey(reconnect.workId, namespace), finalBinding);
     }
-    if (matches[0] || reconnect) await persistBinding(finalBinding, namespace);
+    if (updatePrimary && (matches[0] || reconnect)) await persistBinding(finalBinding, namespace);
   } catch (error) {
     assertFolderScope(namespace);
     if (finalBinding.workId && useProjectStore.getState().cardSets.some((set) => set.id === finalBinding.workId)) {
@@ -906,12 +908,13 @@ export const openSelectedProjectFromFolder = async (presented: LocalProjectFolde
   const namespace = getScopedProjectStorageNamespace('project-assets');
   const expectedState = useProjectStore.getState();
   return await serializeFolderSave(namespace, async () => {
-    const attached = await readAttachedBinding(namespace);
+    const known = await listKnownLocalProjectFolders();
     assertFolderScope(namespace);
-    if (!attached || !await attached.handle.isSameEntry(presented.handle)) throw new ProjectPackageError('The selected folder changed. Refresh its contents before opening a file.');
-    if (await getPermission(attached.handle, false, 'read') !== 'granted') throw new ProjectPackageError('Reconnect this folder to open its files.');
+    const selected = (await Promise.all(known.map(async (folder) => await folder.binding.handle.isSameEntry(presented.handle) ? folder : null))).find(Boolean);
+    if (!selected || !selected.connected) throw new ProjectPackageError('The selected folder is disconnected. Reconnect it before opening a file.');
+    if (await getPermission(selected.binding.handle, false, 'read') !== 'granted') throw new ProjectPackageError('Reconnect this folder to open its files.');
     assertFolderScope(namespace);
-    return await openNamedProjectInDirectory(attached.handle, fileName, namespace, expectedState, decision);
+    return await openNamedProjectInDirectory(selected.binding.handle, fileName, namespace, expectedState, decision, selected.primary);
   });
 };
 
@@ -1006,7 +1009,7 @@ export const reconnectAttachedProjectFolder = async (presentedHandle?: FileSyste
 export const reconnectKnownLocalProjectFolder = async (presented: LocalProjectFolderBinding): Promise<void> => {
   requireFolderCoordination();
   const namespace = getScopedProjectStorageNamespace('project-assets');
-  await requireWritePermission(presented.handle);
+  if (await getPermission(presented.handle, true, 'read') !== 'granted') throw new LocalFolderPermissionRequired('CardForge needs read permission to reopen this folder. Existing files and browser work remain unchanged.');
   await serializeFolderSave(namespace, async () => {
     assertFolderScope(namespace);
     await reconnectFolderUnderLock(presented.handle, namespace, false);
