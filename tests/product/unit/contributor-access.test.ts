@@ -28,6 +28,7 @@ import { getVisibleCampaignDerivatives } from '@/features/marketing-content/serv
 describe('Contributor access', () => {
   it('resolves independent job grants without conferring Owner or unrelated authority', () => {
     const base = { isOwner: false, profileStatus: 'active' as const, canDraftCampaigns: false };
+    expect(resolveContributorScopes(base)).toEqual([]);
     expect(resolveContributorScopes({ ...base, coreGrants: { submitAssets: true, submitTemplates: false, review: false } })).toEqual(['assets.submit']);
     expect(resolveContributorScopes({ ...base, coreGrants: { submitAssets: false, submitTemplates: true, review: false } })).toEqual(['library.submit']);
     expect(resolveContributorScopes({ ...base, coreGrants: { submitAssets: false, submitTemplates: false, review: true } })).toEqual(['assets.review']);
