@@ -7,7 +7,7 @@ import type {
   RefObject,
   WheelEvent as ReactWheelEvent,
 } from 'react';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { FreeformCardElement } from '@/domain/templates';
 import { useCanvasPointerInteractions } from '@/features/template-editor/hooks/useCanvasPointerInteractions';
@@ -44,6 +44,15 @@ interface CompactWorkspaceSwipeState {
   startedAt: number;
 }
 
+const compactCanvasQuery = '(max-width: 639px)';
+const subscribeCompactCanvas = (callback: () => void) => {
+  const media = window.matchMedia(compactCanvasQuery);
+  media.addEventListener('change', callback);
+  return () => media.removeEventListener('change', callback);
+};
+const isCompactCanvas = () => window.matchMedia(compactCanvasQuery).matches;
+const isServer = () => false;
+
 const WORKSPACE_SWIPE_DISTANCE = 72;
 const WORKSPACE_SWIPE_MAX_DURATION_MS = 700;
 
@@ -52,6 +61,7 @@ export function resolveCanvasFitZoom({
   stageHeight,
   stagePaddingX = 0,
   stagePaddingY = 0,
+  gutter = CANVAS_GUTTER,
   canvasWidth,
   canvasHeight,
 }: {
@@ -59,10 +69,11 @@ export function resolveCanvasFitZoom({
   stageHeight: number;
   stagePaddingX?: number;
   stagePaddingY?: number;
+  gutter?: number;
   canvasWidth: number;
   canvasHeight: number;
 }) {
-  const frameChrome = CANVAS_RULER_WIDTH + CANVAS_GUTTER * 2;
+  const frameChrome = CANVAS_RULER_WIDTH + gutter * 2;
   const overflowBuffer = 6;
   const widthFit = Math.max(1, stageWidth - stagePaddingX - frameChrome - overflowBuffer) / canvasWidth;
   const heightFit = Math.max(1, stageHeight - stagePaddingY - frameChrome - overflowBuffer) / canvasHeight;
@@ -128,6 +139,8 @@ export function useTemplateEditorViewport({
   const touchPointersRef = useRef<Map<number, TouchPoint>>(new Map());
   const touchGestureRef = useRef<TouchGestureState | null>(null);
   const compactWorkspaceSwipeRef = useRef<CompactWorkspaceSwipeState | null>(null);
+  const compactCanvas = useSyncExternalStore(subscribeCompactCanvas, isCompactCanvas, isServer);
+  const gutter = compactCanvas ? 16 : CANVAS_GUTTER;
   const [zoom, setZoom] = useState(0.62);
   const [autoFitCanvas, setAutoFitCanvas] = useState(true);
   const [mobilePanel, setMobilePanel] = useState<MobileMakerPanel>('canvas');
@@ -149,10 +162,11 @@ export function useTemplateEditorViewport({
       stageHeight: height,
       stagePaddingX,
       stagePaddingY,
+      gutter,
       canvasWidth: canvas.width,
       canvasHeight: canvas.height,
     });
-  }, [canvas.height, canvas.width]);
+  }, [canvas.height, canvas.width, gutter]);
 
   const fitCanvasNow = useCallback(() => {
     const fitted = calculateFitZoom();
@@ -371,6 +385,7 @@ export function useTemplateEditorViewport({
     centerCanvasViewport,
     fitCanvasToViewport,
     gridSize,
+    gutter,
     handleCanvasKeyDown,
     handleDrop,
     handleStagePointerDownCapture,

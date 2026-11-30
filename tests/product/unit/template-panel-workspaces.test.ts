@@ -45,5 +45,8 @@ describe('Template panel workspaces', () => {
 
     expect(desktopFit).toBeLessThanOrEqual((720 - 64 - 98) / 880);
     expect(compactFit).toBeLessThanOrEqual((540 - 16 - 98) / 880);
+    const phoneFit = resolveCanvasFitZoom({ stageWidth: 320, stageHeight: 587, stagePaddingX: 16, stagePaddingY: 16, gutter: 16, canvasWidth: 630, canvasHeight: 880 });
+    expect(phoneFit).toBeLessThanOrEqual((320 - 16 - 28 - 32 - 6) / 630);
+    expect(phoneFit).toBeGreaterThan(resolveCanvasFitZoom({ stageWidth: 320, stageHeight: 587, stagePaddingX: 16, stagePaddingY: 16, canvasWidth: 630, canvasHeight: 880 }));
   });
 });
