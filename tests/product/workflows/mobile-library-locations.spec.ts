@@ -486,12 +486,13 @@ test.describe('mobile Library location tools', () => {
     await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: 120_000 });
 
     const search = page.getByRole('searchbox', { name: 'Search Desk work', exact: true });
-    await expectTouchTarget(search);
+    const searchTrigger = page.getByRole('button', { name: 'Search Desk work', exact: true });
+    await expectTouchTarget(searchTrigger);
     await expect(page.getByRole('button', { name: 'Open commands', exact: true })).toHaveCount(0);
     const appHeader = page.locator('header[data-context="false"]');
     await expect(appHeader).toBeVisible();
     await expect(appHeader.getByRole('link', { name: 'Open the CardForge public site', exact: true })).toBeVisible();
-    await expect(appHeader.getByPlaceholder('Search Desk work')).toBeVisible();
+    await expect(searchTrigger).toBeVisible();
 
     const deskViewport = page.locator('[data-desk-viewport]');
     await expect(deskViewport).toBeVisible();
@@ -520,8 +521,10 @@ test.describe('mobile Library location tools', () => {
     await expect(viewMenu).toBeVisible();
     await gridToggle.tap();
     await expect(viewMenu).toBeVisible();
-    await page.getByPlaceholder('Search Desk work').tap();
+    await searchTrigger.tap();
+    await expect(search).toBeFocused();
     await expect(viewMenu).toBeHidden();
+    await page.getByRole('button', { name: 'Close search' }).tap();
 
     await filters.tap();
     await expect(toolbar.locator('[data-mobile-desk-filters]')).toHaveAttribute('open', '');
@@ -530,8 +533,9 @@ test.describe('mobile Library location tools', () => {
     const filterMenu = page.getByRole('menu');
     await filterMenu.getByRole('menuitemcheckbox', { name: 'My work', exact: true }).tap();
     await expect(filterMenu).toBeVisible();
-    await page.getByPlaceholder('Search Desk work').tap();
+    await searchTrigger.tap();
     await expect(toolbar.locator('[data-mobile-desk-filters]')).not.toHaveAttribute('open', '');
+    await page.getByRole('button', { name: 'Close search' }).tap();
 
     const status = page.locator('footer[aria-label="Environment status"]');
     const statusItems = status.locator('[data-environment-status-items]');

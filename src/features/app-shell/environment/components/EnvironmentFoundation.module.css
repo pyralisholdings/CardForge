@@ -1473,3 +1473,14 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Compact search temporarily uses the command band, without adding a row. */
+@media (max-width: 639px) {
+  .commandBand:has([data-environment-search][data-open="true"]) > :nth-child(2) {
+    grid-column: 1 / -1 !important;
+    grid-row: 1 !important;
+    z-index: 1;
+  }
+  .commandBand:has([data-environment-search][data-open="true"]) > :first-child,
+  .commandBand:has([data-environment-search][data-open="true"]) > :last-child { display: none; }
+}
