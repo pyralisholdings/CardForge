@@ -63,6 +63,8 @@ const driveWorkingNeedsAttention = (phase: GoogleDriveWorkingSessionPhase) => (
 
 interface DeskControllerOptions {
   protectedEditWorkId?: string | null;
+  cardEditDirty?: boolean;
+  requestCardEditExit?: (resume: () => void) => void;
   defaultAutosaveDelaySeconds?: StudioAutosaveDelaySeconds;
   transitionToDesk?: (commit: () => void) => void;
   persistenceScope: ProjectPersistenceScope;
@@ -77,6 +79,8 @@ interface DeskControllerOptions {
 
 export function useDeskController({
   protectedEditWorkId,
+  cardEditDirty,
+  requestCardEditExit,
   defaultAutosaveDelaySeconds = DEFAULT_EXPERIENCE_SETTINGS.studioAutosaveDelaySeconds,
   transitionToDesk,
   persistenceScope,
@@ -196,7 +200,7 @@ export function useDeskController({
     setDirtyCloseRequested,
     setInspectorWorkId,
     setInteractionSession,
-  } = useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtifactId, transitionToDesk, toolLayerOwnsHistory: Boolean(reviewWork) });
+  } = useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtifactId, transitionToDesk, toolLayerOwnsHistory: Boolean(reviewWork), cardEditDirty, requestCardEditExit });
   const deskMounted = useRef(false);
   useEffect(() => { deskMounted.current = true; return () => { deskMounted.current = false; }; }, []);
   const openContext = useRef({ scope: persistenceScope, session: interactionSession });

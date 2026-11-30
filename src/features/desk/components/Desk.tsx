@@ -195,7 +195,11 @@ function DeskContent({
   const artifactEditId = artifactEditSession?.card.uniqueId ?? null;
   const [artifactDiscardOpen, setArtifactDiscardOpen] = useState(false);
   const [touchMultiSelect, setTouchMultiSelect] = useState(false);
-  const pendingArtifactExitRef = useRef<(() => void) | null>(null);
+  const pendingArtifactExitRef = useRef<{ scope: ProjectPersistenceScope; session: typeof artifactEditSession; resume: () => void } | null>(null);
+  const requestCardEditHistoryExit = useCallback((resume: () => void) => {
+    pendingArtifactExitRef.current = { scope: persistenceScope, session: artifactEditSession, resume };
+    setArtifactDiscardOpen(true);
+  }, [artifactEditSession, persistenceScope]);
   const {
     actions,
     addLibrarySetToDesk,
@@ -368,6 +372,8 @@ function DeskContent({
     zones,
   } = useDeskController({
     protectedEditWorkId: artifactEditSession?.scope === persistenceScope ? artifactEditItem?.id : null,
+    cardEditDirty: cardEdit.dirty,
+    requestCardEditExit: requestCardEditHistoryExit,
     defaultAutosaveDelaySeconds,
     transitionToDesk,
     persistenceScope,
@@ -445,7 +451,11 @@ function DeskContent({
       setArtifactEditItem(null);
     }
   }, [artifactEditId, artifactEditSession, clearCardEdit, focusedArtifactId, persistenceScope]);
-  useEffect(() => { setArtifactEditItem(null); }, [persistenceScope]);
+  useEffect(() => { setArtifactEditItem(null); pendingArtifactExitRef.current = null; setArtifactDiscardOpen(false); }, [persistenceScope]);
+  useEffect(() => {
+    const pending = pendingArtifactExitRef.current;
+    if (pending && pending.session !== artifactEditSession) { pendingArtifactExitRef.current = null; setArtifactDiscardOpen(false); }
+  }, [artifactEditSession]);
   const startArtifactEdit = (artifactId: string) => {
     if (!focusedLocalSetId || !cardEdit.begin(focusedLocalSetId, artifactId)) { toast({ title: 'Card unavailable', description: 'Refresh this Set before editing. No work was changed.', variant: 'destructive' }); return; }
     setArtifactEditItem(focusedItem);
@@ -460,15 +470,16 @@ function DeskContent({
       afterExit();
       return;
     }
-    pendingArtifactExitRef.current = afterExit;
+    pendingArtifactExitRef.current = { scope: persistenceScope, session: artifactEditSession, resume: afterExit };
     setArtifactDiscardOpen(true);
   };
   const confirmArtifactDiscard = () => {
-    const afterExit = pendingArtifactExitRef.current;
+    const pending = pendingArtifactExitRef.current;
     pendingArtifactExitRef.current = null;
     setArtifactDiscardOpen(false);
+    if (!pending || pending.scope !== persistenceScope || pending.session !== artifactEditSession) return;
     finishArtifactEdit();
-    afterExit?.();
+    pending.resume();
   };
   const openSelectedRevision = () => {
     if (!focusedItem || !selectedCards.length) return;
