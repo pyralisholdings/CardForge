@@ -27,6 +27,20 @@ const workspaceWriterId = typeof globalThis.crypto?.randomUUID === 'function'
   ? globalThis.crypto.randomUUID()
   : `writer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let workspaceRevisionChannel: BroadcastChannel | null = null;
+// Ephemeral view returns belong to the currently loaded workspace, not merely
+// its account. This is deliberately not stored in the workspace record.
+let workspaceReturnGeneration = 0;
+
+export type ProjectWorkspaceReturnGuard = { scope: string; writerId: string; generation: number };
+
+export const captureProjectWorkspaceReturnGuard = (): ProjectWorkspaceReturnGuard | null => (
+  activeProjectPersistenceScope === DISABLED_SCOPE ? null : {
+    scope: activeProjectPersistenceScope, writerId: workspaceWriterId, generation: workspaceReturnGeneration,
+  }
+);
+export const isProjectWorkspaceReturnGuardValid = (guard: ProjectWorkspaceReturnGuard): boolean => (
+  activeProjectPersistenceScope === guard.scope && workspaceWriterId === guard.writerId && workspaceReturnGeneration === guard.generation
+);
 
 export const BROWSER_WORKSPACE_REMOTE_CHANGE_EVENT = 'cardforge:workspace-remote-change';
 export const PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT = 'cardforge:project-persistence-scope-change';
@@ -62,6 +76,7 @@ const getWorkspaceRevisionChannel = () => {
       if (message.namespace !== `project-workspace:${activeProjectPersistenceScope}`) return;
       const observed = workspaceRevisions.get(getWorkspaceRevisionKey(message.namespace, message.key)) ?? 0;
       if (message.revision <= observed || typeof window === 'undefined') return;
+      workspaceReturnGeneration += 1;
       window.dispatchEvent(new CustomEvent(BROWSER_WORKSPACE_REMOTE_CHANGE_EVENT, { detail: message }));
     });
   }
@@ -70,6 +85,7 @@ const getWorkspaceRevisionChannel = () => {
 
 export const setProjectPersistenceScope = (scope: ProjectPersistenceScope) => {
   if (activeProjectPersistenceScope === scope) return;
+  workspaceReturnGeneration += 1;
   activeProjectPersistenceScope = scope;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT, { detail: { scope } }));
@@ -92,6 +108,25 @@ export interface BrowserWorkspaceRecoveryState {
 }
 
 const WORKSPACE_STORAGE_KEY = 'workspace';
+export const isProjectWorkspaceReturnCurrent = async (guard: ProjectWorkspaceReturnGuard): Promise<boolean> => {
+  const current = () => isProjectWorkspaceReturnGuardValid(guard);
+  if (!current()) return false;
+  const scope = activeProjectPersistenceScope;
+  if (scope === DISABLED_SCOPE) return false;
+  const namespace = getScopedProjectStorageNamespace('project-workspace', scope);
+  const revisionKey = getWorkspaceRevisionKey(namespace, WORKSPACE_STORAGE_KEY);
+  try {
+    return await enqueueWorkspaceWrite(revisionKey, async () => {
+      if (!current() || restoredWorkspaces.has(revisionKey) || !workspaceRevisions.has(revisionKey)) return false;
+      const saved = await createBrowserKeyValueStorage(namespace).getItem(WORKSPACE_STORAGE_KEY);
+      if (!current()) return false;
+      // Without a saved record there is no readback proving the same workspace.
+      if (saved === null) return false;
+      const record = parseBrowserWorkspaceRecord(saved);
+      return !record.legacy && isValidWorkspacePayload(record.value) && record.revision === workspaceRevisions.get(revisionKey);
+    });
+  } catch { return false; }
+};
 const workspaceAssetKeys = (scope: ProjectPersistenceScope | typeof DISABLED_SCOPE) => [
   CUSTOM_TEXTURE_ASSETS_STORAGE_KEY, CUSTOM_DIVIDER_ASSETS_STORAGE_KEY, CUSTOM_ICON_ASSETS_STORAGE_KEY,
   CUSTOM_IMAGE_ASSETS_STORAGE_KEY, CUSTOM_FONT_ASSETS_STORAGE_KEY,
@@ -148,6 +183,7 @@ export const restoreBrowserWorkspaceRecovery = async (source: BrowserWorkspaceRe
     workspaceRevisions.set(revisionKey, revision);
     workspaceValues.set(revisionKey, value);
     restoredWorkspaces.add(revisionKey);
+    workspaceReturnGeneration += 1;
     getWorkspaceRevisionChannel()?.postMessage({ namespace, key: WORKSPACE_STORAGE_KEY, revision, writerId: workspaceWriterId });
     // Quarantine is retained until explicitly discarded, including after restore.
     return true;
@@ -316,11 +352,12 @@ export const confirmBrowserWorkspaceValue = async (value: string, assertCurrent:
 };
 
 /** One native commit for imported workspace state and its asset catalogs. */
-export const commitBrowserWorkspaceImport = async ({ value, relatedWrites, beforeCommit, signal }: {
+export const commitBrowserWorkspaceImport = async ({ value, relatedWrites, beforeCommit, signal, replaceWholeWorkspace = false }: {
   value: string;
   relatedWrites: readonly { key: string; value: string; expectedValue: string | null }[];
   beforeCommit: () => void;
   signal: AbortSignal;
+  replaceWholeWorkspace?: boolean;
 }): Promise<void> => {
   const scope = activeProjectPersistenceScope;
   const namespace = getScopedProjectStorageNamespace('project-workspace', scope);
@@ -342,6 +379,7 @@ export const commitBrowserWorkspaceImport = async ({ value, relatedWrites, befor
     });
     workspaceRevisions.set(revisionKey, revision);
     workspaceValues.set(revisionKey, externalized.storedValue);
+    if (replaceWholeWorkspace) workspaceReturnGeneration += 1;
     getWorkspaceRevisionChannel()?.postMessage({ namespace, key: WORKSPACE_STORAGE_KEY, revision, writerId: workspaceWriterId });
   });
 };

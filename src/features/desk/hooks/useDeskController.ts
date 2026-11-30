@@ -18,7 +18,7 @@ import {
   type ActionOperationResult,
   type EnvironmentViewer,
 } from '@/features/app-shell/client/environment';
-import { createDeskReturnHref, normalizeStudioReturnTo, readSurfaceReturnContext, storeSurfaceReturnContext } from '@/features/app-shell/client/navigation';
+import { createDeskReturnHref, normalizeStudioReturnTo, readSurfaceReturnContext, rememberDeskOverviewReturn, storeSurfaceReturnContext, takeDeskOverviewReturn, type DeskSurfaceReturnContext } from '@/features/app-shell/client/navigation';
 import type { AccountExperienceProjection } from '@/features/account/client/experience';
 import { DEFAULT_EXPERIENCE_SETTINGS, type StudioAutosaveDelaySeconds } from '@/features/experience-settings/client';
 import { getEditorPreferences, useEditorPreferences } from '@/features/editor-preferences/client';
@@ -28,7 +28,7 @@ import {
   type GoogleDriveWorkingSessionPhase,
 } from '@/features/project/client/provider-google-drive';
 import { prepareSelectedSet, useSpatialWorkspacePreferences, type PreparedSelectedSet } from '@/features/project/client/workspace';
-import { getProjectPersistenceScope, type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
+import { captureProjectWorkspaceReturnGuard, getProjectPersistenceScope, isProjectWorkspaceReturnCurrent, isProjectWorkspaceReturnGuardValid, type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { createPublishedSetCopy } from '@/features/project/client/published-sets';
 import { createGoogleDriveProjectThumbnail } from '@/features/card-generator/client';
 import { useWorkspaceUpdates } from '@/features/project/client/ui';
@@ -115,6 +115,12 @@ export function useDeskController({
   const cardStageRef = useRef<HTMLDivElement | null>(null);
   const returnContextRestoredRef = useRef(false);
   const [returnContextResolved, setReturnContextResolved] = useState(!initialReturnContextKey);
+  const [overviewReturn, setOverviewReturn] = useState<DeskSurfaceReturnContext | null>(null);
+  const overviewReturnChecked = useRef(false);
+  const [overviewReturnResolved, setOverviewReturnResolved] = useState(false);
+  const overviewApplied = useRef(false);
+  const overviewFocusRestored = useRef(false);
+  const [overviewSelectionReady, setOverviewSelectionReady] = useState(false);
   const initialToolHandledRef = useRef(false);
   const viewer: EnvironmentViewer = { signedIn: isSignedIn, contributor: experience.contributor.active, owner: experience.owner };
   const searchParams = useSearchParams();
@@ -255,6 +261,21 @@ export function useDeskController({
   const deviceWorkspaceReady = projection.sourceStatuses.some((source) => source.id === 'workspace' && source.phase === 'ready');
   const localSetIds = useMemo(() => projection.items.flatMap((item) => item.references.localSetId ? [item.references.localSetId] : []), [projection.items]);
   const deskMembership = useDeskMembership(persistenceScope, deviceWorkspaceReady, localSetIds);
+  useEffect(() => {
+    const workspace = projection.sourceStatuses.find((source) => source.id === 'workspace');
+    if (!navigationReady || !workspace || workspace.phase === 'loading' || overviewReturnChecked.current) return;
+    overviewReturnChecked.current = true;
+    const saved = takeDeskOverviewReturn();
+    if (!deviceWorkspaceReady || !saved?.overview || initialReturnContextKey || initialFocusedWorkId || initialTool || handoffReference) {
+      setOverviewReturnResolved(true);
+      return;
+    }
+    void isProjectWorkspaceReturnCurrent(saved.overview.guard).then((current) => {
+      if (getProjectPersistenceScope() !== persistenceScope) return;
+      if (current) setOverviewReturn(saved);
+      setOverviewReturnResolved(true);
+    });
+  }, [deviceWorkspaceReady, handoffReference, initialFocusedWorkId, initialReturnContextKey, initialTool, navigationReady, persistenceScope, projection.sourceStatuses]);
   const addDeskMembership = deskMembership.add;
   const placeOnDesk = useCallback(async (setId: string) => {
     await addDeskMembership(setId);
@@ -298,6 +319,23 @@ export function useDeskController({
       .finally(() => { if (focusedPlacementAttempt.current === attempt) setFocusedPlacementSettled(attempt); });
   }, [deskMembership.ids, deskMembership.status, focusedItem, focusedPlacementIdentity, placeOnDesk, toast]);
   const remoteWorkspaceItem = remoteWorkspaceId ? itemById.get(remoteWorkspaceId) ?? null : null;
+  useEffect(() => {
+    if (!overviewReturn?.overview || !isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard) || overviewApplied.current || deskMembership.status !== 'ready') return;
+    overviewApplied.current = true;
+    const allowed = new Set(workItems.map((item) => item.id));
+    if (overviewReturn.overview.selectedIds.some((id) => !allowed.has(id)) && !isDeskSourceSnapshotReady(deskProjection.isLoading, deskProjection.sourceStatuses)) {
+      overviewApplied.current = false;
+      return;
+    }
+    const ids = overviewReturn.overview.selectedIds.filter((id) => allowed.has(id));
+    const anchor = overviewReturn.overview.anchorId && ids.includes(overviewReturn.overview.anchorId) ? overviewReturn.overview.anchorId : ids[0] ?? null;
+    setQuery(overviewReturn.query);
+    setInteractionSession((current) => selectCreatorDeskSets(current, ids, anchor));
+    setOverviewSelectionReady(true);
+  }, [deskMembership.status, deskProjection.isLoading, deskProjection.sourceStatuses, overviewReturn, setInteractionSession, setQuery, workItems]);
+  const rememberedCamera = useMemo(() => overviewReturn?.overview ? { camera: { x: overviewReturn.overview.camera.x, y: overviewReturn.overview.camera.y, zoom: overviewReturn.overview.camera.zoom }, mode: overviewReturn.overview.camera.mode } : null, [overviewReturn]);
+  const returnCamera = overviewSelectionReady && overviewReturn?.overview && isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard)
+    && (rememberedCamera?.mode !== 'fit-selection' || selectedDeskIds.length > 0) ? rememberedCamera : null;
   const {
     beginDrag: beginDeskDrag,
     beginMarquee: beginDeskMarquee,
@@ -334,8 +372,23 @@ export function useDeskController({
     focusedItemId: focusedItem?.id ?? null,
     snapToGrid,
     selectedIds: selectedDeskIds,
+    returnCamera,
     onSelectionChange: (ids, anchorId) => setInteractionSession((current) => selectCreatorDeskSets(current, ids, anchorId)),
   });
+  useEffect(() => {
+    if (!overviewReturn?.overview || !isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard) || overviewFocusRestored.current || !overviewSelectionReady || !deskSceneReady) return;
+    overviewFocusRestored.current = true;
+    const anchor = interactionSession.deskSelectionAnchorId;
+    const priorFocus = document.activeElement;
+    if (!anchor) return;
+    const guard = overviewReturn.overview.guard;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(`set-${anchor}`);
+      if (isProjectWorkspaceReturnGuardValid(guard) && (document.activeElement === priorFocus || document.activeElement === document.body)
+        && target?.getAttribute('aria-pressed') === 'true' && !target.closest('[inert]')) target.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [deskSceneReady, interactionSession.deskSelectionAnchorId, overviewReturn, overviewSelectionReady]);
   const inspectorItem = inspectorWorkId ? itemById.get(inspectorWorkId) ?? null : null;
   const focusedLocalSetId = focusedItem?.references.localSetId ?? null;
   const savingPreferences = useEditorPreferences();
@@ -459,14 +512,17 @@ export function useDeskController({
   const focusedLocalSetReady = deviceWorkspaceReady && focusedItem?.kind === 'set'
     && focusedSetTemplatesReady && focusedDestinationReady
     && !initialTool && !handoffReference && interactionSession.toolStack.length === 0;
-  const arrivalAcquisitionReady = (initialSourceSnapshotReady || focusedLocalSetReady)
+  const warmOverviewReady = Boolean(overviewSelectionReady && overviewReturn?.overview
+    && isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard)
+    && overviewReturn.overview.selectedIds.every((id) => workItems.some((item) => item.id === id)));
+  const arrivalAcquisitionReady = (initialSourceSnapshotReady || focusedLocalSetReady || warmOverviewReady)
     && (!deviceWorkspaceReady || deskMembership.status !== 'loading')
     && (!focusedPlacementIdentity || deskMembership.status !== 'ready' || focusedPlacementSettled === focusedPlacementIdentity)
     && (projection.privateOrganizationReady || projection.privateOrganizationUnavailable)
     && (deskViewPreferences.ready || deskViewPreferences.unavailable)
     && deskLayoutPreferencesResolved
     && (spatialPreferencesReady || spatialPreferencesUnavailable)
-    && returnContextResolved;
+    && returnContextResolved && overviewReturnResolved;
   const deskArrival = useDeskArrival({
     scopeKey: persistenceScope,
     acquisitionReady: arrivalAcquisitionReady,
@@ -993,7 +1049,21 @@ export function useDeskController({
     requestAnimationFrame(() => cardStageRef.current?.focus());
   };
 
+  const rememberDeskBeforeLeaving = () => {
+    const guard = captureProjectWorkspaceReturnGuard();
+    if (!guard || !deskArrival.ready) { rememberDeskOverviewReturn(null); return; }
+    const snapshot = deskCamera.capture();
+    const selectedIds = focusedWorkId ? [focusedWorkId] : [...selectedDeskIds];
+    const anchorId = focusedWorkId ?? interactionSession.deskSelectionAnchorId ?? selectedIds[0] ?? null;
+    rememberDeskOverviewReturn({
+      kind: 'desk', focusedWorkId: null, inspectorWorkId: null, query, sourceFilter, sort: 'desk',
+      selectedCardIds: [], cardQuery: '', tagFilter: 'all', scrollTop: 0,
+      overview: { guard, camera: { ...snapshot.camera, mode: snapshot.mode }, selectedIds, anchorId },
+    });
+  };
+
   return {
+    rememberDeskBeforeLeaving,
     actions,
     addLibrarySetToDesk,
     deskMembership,

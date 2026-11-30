@@ -72,6 +72,7 @@ export function useDeskSpatialLayout({
   focused,
   snapToGrid,
   selectedIds,
+  returnCamera,
   onSelectionChange,
 }: {
   positionKey: string;
@@ -81,6 +82,7 @@ export function useDeskSpatialLayout({
   focused: boolean;
   snapToGrid: boolean;
   selectedIds: readonly string[];
+  returnCamera: DeskCameraSnapshot | null;
   onSelectionChange: SelectionChange;
 }) {
   const { toast } = useToast();
@@ -101,6 +103,7 @@ export function useDeskSpatialLayout({
   const [resolvedPositionKey, setResolvedPositionKey] = useState<string | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const scenePresentedRef = useRef(false);
+  const restoredCameraRef = useRef<DeskCameraSnapshot | null>(null);
   const [marquee, setMarquee] = useState<DeskRect | null>(null);
   const [framingItems, setFramingItems] = useState<DeskWorldItemRect[]>([]);
 
@@ -257,6 +260,14 @@ export function useDeskSpatialLayout({
 
   const itemKey = itemIds.join('\u0000');
   const visibleItemKey = visibleItemIds.join('\u0000');
+  useLayoutEffect(() => {
+    if (!returnCamera || restoredCameraRef.current === returnCamera || focused || !positionsResolved || !orderResolved
+      || (returnCamera.mode === 'fit-selection' && !selectionBounds)) return;
+    restoredCameraRef.current = returnCamera;
+    camera.restore(returnCamera);
+    scenePresentedRef.current = true;
+    setSceneReady(true);
+  }, [camera, focused, orderResolved, positionsResolved, returnCamera, selectionBounds]);
   useEffect(() => {
     if (!focused && positionsResolved && visibleItemIds.length === 0) {
       scenePresentedRef.current = true;

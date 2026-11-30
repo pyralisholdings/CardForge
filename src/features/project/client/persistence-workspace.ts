@@ -18,6 +18,9 @@ export type {
 export { adoptGuestWorkspaceForAccount } from '../persistence/guestWorkspaceAdoption';
 export {
   BROWSER_WORKSPACE_REMOTE_CHANGE_EVENT,
+  captureProjectWorkspaceReturnGuard,
+  isProjectWorkspaceReturnGuardValid,
+  isProjectWorkspaceReturnCurrent,
   PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT,
   createProjectPersistenceScope,
   createScopedProjectStorage,
@@ -27,4 +30,4 @@ export {
   LEGACY_PROJECT_WORKSPACE_NAMESPACE,
   setProjectPersistenceScope,
 } from '../persistence/projectPersistenceScope';
-export type { ProjectPersistenceScope } from '../persistence/projectPersistenceScope';
+export type { ProjectPersistenceScope, ProjectWorkspaceReturnGuard } from '../persistence/projectPersistenceScope';

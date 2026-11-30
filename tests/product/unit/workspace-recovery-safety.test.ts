@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BROWSER_STORAGE_DATABASE, compareAndSetBrowserWorkspaceValue, createBrowserKeyValueStorage, getBrowserWorkspaceSaveStatus } from '@/features/project/persistence/indexedDbStorage';
-import { confirmBrowserWorkspaceValue, createScopedProjectStorage, restoreBrowserWorkspaceRecovery, setProjectPersistenceScope } from '@/features/project/persistence/projectPersistenceScope';
+import { captureProjectWorkspaceReturnGuard, commitBrowserWorkspaceImport, confirmBrowserWorkspaceValue, createScopedProjectStorage, isProjectWorkspaceReturnCurrent, restoreBrowserWorkspaceRecovery, setProjectPersistenceScope } from '@/features/project/persistence/projectPersistenceScope';
 import { BrowserWorkspaceConflictError, parseBrowserWorkspaceRecord } from '@/features/project/persistence/workspaceRevision';
 import { clearEditorPreferenceStorage, readEditorPreferenceStorage } from '@/features/project/client/editorPreferenceStorage';
 import * as structured from '@/features/project/persistence/structuredBrowserStorage';
@@ -21,6 +21,34 @@ describe('workspace recovery failure safety', () => {
     namespace = `project-workspace:${scope}`;
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it('does not assume two unversioned workspace records are the same view', async () => {
+    await createBrowserKeyValueStorage(namespace).setItem('workspace', payload('legacy'));
+    await createScopedProjectStorage('project-workspace').getItem('workspace');
+    const guard = captureProjectWorkspaceReturnGuard()!;
+    await expect(isProjectWorkspaceReturnCurrent(guard)).resolves.toBe(false);
+  });
+
+  it('keeps a view return across local edits but invalidates it for replacement, scope changes, and unseen remote writes', async () => {
+    const storage = createScopedProjectStorage('project-workspace');
+    await storage.getItem('workspace');
+    await expect(isProjectWorkspaceReturnCurrent(captureProjectWorkspaceReturnGuard()!)).resolves.toBe(false);
+    await storage.setItem('workspace', payload('before'));
+    const guard = captureProjectWorkspaceReturnGuard()!;
+    await storage.setItem('workspace', payload('ordinary edit'));
+    await expect(isProjectWorkspaceReturnCurrent(guard)).resolves.toBe(true);
+    await commitBrowserWorkspaceImport({ value: payload('same workspace import'), relatedWrites: [], beforeCommit: () => {}, signal: new AbortController().signal });
+    await expect(isProjectWorkspaceReturnCurrent(guard)).resolves.toBe(true);
+    await commitBrowserWorkspaceImport({ value: payload('replacement'), relatedWrites: [], beforeCommit: () => {}, signal: new AbortController().signal, replaceWholeWorkspace: true });
+    await expect(isProjectWorkspaceReturnCurrent(guard)).resolves.toBe(false);
+    const afterReplacement = captureProjectWorkspaceReturnGuard()!;
+    await compareAndSetBrowserWorkspaceValue({ namespace, key: 'workspace', value: payload('other tab'), expectedRevision: 4, writerId: 'other' });
+    await expect(isProjectWorkspaceReturnCurrent(afterReplacement)).resolves.toBe(false);
+    expect(parseBrowserWorkspaceRecord((await createBrowserKeyValueStorage(namespace).getItem('workspace'))!).value).toBe(payload('other tab'));
+    setProjectPersistenceScope('guest');
+    setProjectPersistenceScope(`account:recovery-safety-${sequence}`);
+    await expect(isProjectWorkspaceReturnCurrent(afterReplacement)).resolves.toBe(false);
+  });
 
   it('reuses only a still-current native workspace receipt and never overwrites newer work', async () => {
     const storage = createScopedProjectStorage('project-workspace');
@@ -76,7 +104,9 @@ describe('workspace recovery failure safety', () => {
     await storage.getItem('workspace');
     await storage.setItem('workspace', payload('first'));
     await storage.setItem('workspace', payload('second'));
+    const oldView = captureProjectWorkspaceReturnGuard()!;
     await expect(restoreBrowserWorkspaceRecovery('previous')).resolves.toBe(true);
+    await expect(isProjectWorkspaceReturnCurrent(oldView)).resolves.toBe(false);
     const raw = createBrowserKeyValueStorage(namespace);
     const restored = parseBrowserWorkspaceRecord((await raw.getItem('workspace'))!);
     expect(restored).toMatchObject({ revision: 3, value: payload('first') });

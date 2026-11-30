@@ -123,12 +123,22 @@ export function LibraryCollection({
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
   const filterContentRef = useRef<HTMLDivElement>(null);
   const filterEscapeRef = useRef(false);
+  const filterOpenRef = useRef(false);
   const compact = useSyncExternalStore(
     (callback) => { const media = window.matchMedia('(max-width: 767px)'); media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); },
     () => window.matchMedia('(max-width: 767px)').matches,
     () => false,
   );
-  useEffect(() => { if (!compact) setFiltersOpen(false); }, [compact]);
+  useEffect(() => { if (!compact) { filterOpenRef.current = false; setFiltersOpen(false); } }, [compact]);
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const frame = requestAnimationFrame(() => {
+      if (filterOpenRef.current && (document.activeElement === filterTriggerRef.current || document.activeElement === document.body)) {
+        filterContentRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [filtersOpen]);
   const [includeSearch, setIncludeSearch] = useState(true);
   const [savingView, setSavingView] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -172,13 +182,15 @@ export function LibraryCollection({
       ? <OwnerMarketingPanel onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialNotice={campaignNotice} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} />
       : <CampaignLibraryWorkspace onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialCampaignId={campaignTargetId} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} /> : <>
       <fieldset disabled={interactionDisabled} className={`${styles.toolbar} min-w-0`} aria-label="Library toolbar" data-server-filtered={serverFiltered}>
-        {!serverFiltered && compact ? <Popover open={filtersOpen} onOpenChange={(open) => { if (open) filterEscapeRef.current = false; setFiltersOpen(open); }}>
+        {!serverFiltered && compact ? <Popover open={filtersOpen} onOpenChange={(open) => { filterOpenRef.current = open; if (open) filterEscapeRef.current = false; setFiltersOpen(open); }}>
           <PopoverTrigger asChild><Button ref={filterTriggerRef} type="button" variant="outline" className={styles.filterDisclosure} aria-label={`Filters & views${activeFilters ? `, ${activeFilters} active` : ''}`}>
             <span>Filters &amp; views</span>{activeFilters ? <span aria-hidden="true" className={styles.activeFilterCount}>{activeFilters}</span> : null}
           </Button></PopoverTrigger>
           <PopoverContent ref={filterContentRef} align="start" collisionPadding={8} className={styles.compactFilterPopover} aria-label="Library filters and views"
+            onOpenAutoFocus={(event) => event.preventDefault()}
             onEscapeKeyDown={() => { filterEscapeRef.current = true; }}
             onCloseAutoFocus={(event) => {
+              if (filterOpenRef.current) { event.preventDefault(); return; }
               if (!filterEscapeRef.current) return;
               filterEscapeRef.current = false;
               event.preventDefault();

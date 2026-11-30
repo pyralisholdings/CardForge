@@ -1,5 +1,11 @@
 export type DeskSurfaceReturnContext = {
   kind: 'desk';
+  overview?: {
+    guard: { scope: string; writerId: string; generation: number };
+    camera: { x: number; y: number; zoom: number; mode: 'fit-work' | 'fit-selection' | 'whole' | 'custom' };
+    selectedIds: string[];
+    anchorId: string | null;
+  };
   updatesOnly?: boolean;
   focusedWorkId: string | null;
   inspectorWorkId: string | null;
@@ -78,6 +84,17 @@ const normalizeContext = (value: unknown): SurfaceReturnContext | null => {
   const attention = typeof record.updatesOnly === 'boolean' ? { updatesOnly: record.updatesOnly } : {};
 
   if (record.kind === 'desk') {
+    const candidate = record.overview && typeof record.overview === 'object' ? record.overview as Record<string, unknown> : null;
+    const guard = candidate?.guard && typeof candidate.guard === 'object' ? candidate.guard as Record<string, unknown> : null;
+    const camera = candidate?.camera && typeof candidate.camera === 'object' ? candidate.camera as Record<string, unknown> : null;
+    const mode = oneOf(camera?.mode, ['fit-work', 'fit-selection', 'whole', 'custom'] as const);
+    const selection = Array.isArray(candidate?.selectedIds) ? candidate.selectedIds.slice(0, MAX_SELECTION_COUNT).map(textValue).filter((id): id is string => id !== null) : null;
+    const anchorId = nullableTextValue(candidate?.anchorId);
+    const overview = guard && textValue(guard.scope) && textValue(guard.writerId) && Number.isSafeInteger(guard.generation)
+      && camera && typeof camera.x === 'number' && Number.isFinite(camera.x) && typeof camera.y === 'number' && Number.isFinite(camera.y)
+      && typeof camera.zoom === 'number' && Number.isFinite(camera.zoom) && camera.zoom > 0 && mode && selection && anchorId !== undefined
+      ? { guard: { scope: guard.scope as string, writerId: guard.writerId as string, generation: guard.generation as number }, camera: { x: camera.x, y: camera.y, zoom: camera.zoom, mode }, selectedIds: selection, anchorId }
+      : undefined;
     const focusedWorkId = nullableTextValue(record.focusedWorkId);
     const inspectorWorkId = nullableTextValue(record.inspectorWorkId);
     const query = textValue(record.query);
@@ -98,7 +115,7 @@ const normalizeContext = (value: unknown): SurfaceReturnContext | null => {
     const deskTypes = Array.isArray(record.deskTypes) ? record.deskTypes.map(textValue).filter((value): value is string => value !== null).slice(0, 40) : undefined;
     const deskTags = Array.isArray(record.deskTags) ? record.deskTags.map(textValue).filter((value): value is string => value !== null).slice(0, 40) : undefined;
     const deskTagMatch = oneOf(record.deskTagMatch, ['any', 'all'] as const) ?? undefined;
-    return { kind: 'desk', focusedWorkId, inspectorWorkId, query, sourceFilter, sort, selectedCardIds, cardQuery, tagFilter, scrollTop, ...attention, ...(deskViews ? { deskViews } : {}), ...(deskSources ? { deskSources } : {}), ...(deskTypes ? { deskTypes } : {}), ...(deskTags ? { deskTags } : {}), ...(deskTagMatch ? { deskTagMatch } : {}) };
+    return { kind: 'desk', focusedWorkId, inspectorWorkId, query, sourceFilter, sort, selectedCardIds, cardQuery, tagFilter, scrollTop, ...attention, ...(overview ? { overview } : {}), ...(deskViews ? { deskViews } : {}), ...(deskSources ? { deskSources } : {}), ...(deskTypes ? { deskTypes } : {}), ...(deskTags ? { deskTags } : {}), ...(deskTagMatch ? { deskTagMatch } : {}) };
   }
 
   if (record.kind === 'library') {
@@ -183,4 +200,17 @@ export const readSurfaceReturnContext = (
   const entry = readStoredContexts(storage).entries[key];
   if (!entry || typeof entry.createdAt !== 'number' || now - entry.createdAt > MAX_CONTEXT_AGE_MS) return null;
   return normalizeContext(entry.value);
+};
+
+// The pointer only lives for this document. The existing return-context owner
+// stores the data; a reload cannot revive an earlier in-memory Project guard.
+let deskOverviewReturnKey: string | null = null;
+export const rememberDeskOverviewReturn = (context: DeskSurfaceReturnContext | null) => {
+  deskOverviewReturnKey = typeof window === 'undefined' || !context ? null : storeSurfaceReturnContext(context);
+};
+export const takeDeskOverviewReturn = (): DeskSurfaceReturnContext | null => {
+  const key = deskOverviewReturnKey;
+  deskOverviewReturnKey = null;
+  const context = readSurfaceReturnContext(key);
+  return context?.kind === 'desk' && context.overview ? context : null;
 };

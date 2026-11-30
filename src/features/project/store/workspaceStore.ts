@@ -225,6 +225,7 @@ export const createProjectWorkspaceDraft = (expectedState: ProjectState = usePro
       try { await commitBrowserWorkspaceImport({
         value: JSON.stringify({ state: options.partialize!(nextState), version: options.version }),
         relatedWrites,
+        replaceWholeWorkspace: commitOptions.replaceWholeWorkspace,
         signal: controller.signal,
         beforeCommit: () => {
           if (useProjectStore.getState() !== expectedState) throw new Error('The workspace changed while the project was opening. Your edits were left unchanged; retry.');
