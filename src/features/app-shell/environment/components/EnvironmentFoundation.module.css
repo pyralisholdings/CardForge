@@ -149,8 +149,8 @@
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
-  min-height: 4rem;
-  padding: 0.55rem 0.85rem;
+  min-height: 3.5rem;
+  padding: 0.3rem 0.85rem;
   border-bottom: 1px solid var(--cf-border-subtle);
   background: var(--cf-surface-inset);
 }
@@ -171,8 +171,8 @@
 .commandBand[data-context="true"] {
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.25rem;
-  min-height: 4rem;
-  padding: 0.55rem 0.85rem;
+  min-height: 3.5rem;
+  padding: 0.3rem 0.85rem;
 }
 
 @media (max-width: 767px) {
@@ -231,9 +231,9 @@
 
 .compactAccountTrigger {
   display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  flex: 0 0 2.75rem;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
   place-items: center;
   border: 1px solid var(--cf-border-subtle);
   color: var(--cf-text-muted);
@@ -1441,10 +1441,6 @@
   }
 
   .statusBar {
-    display: none;
-  }
-
-  .statusItems span:nth-child(n + 3) {
     display: none;
   }
 

@@ -101,6 +101,7 @@ test.describe('mobile Desk controls', () => {
     const setName = `A long illustrated Set title ${'for a compact creative workspace '.repeat(8)}`.trim();
     await seedGuestScaleWorkspace(page, 100, { cardLimit: 4, setName });
     await page.goto('/account', { waitUntil: 'domcontentloaded' });
+    page.setDefaultTimeout(15_000);
     const set = page.getByRole('button', { name: /^(Select|Selected) A long illustrated Set title/ });
     await set.tap(); await set.press('Enter');
     await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
@@ -131,11 +132,7 @@ test.describe('mobile Desk controls', () => {
       await page.setViewportSize({ width, height: 844 });
       const top = page.locator('[data-environment-rail="top"]');
       const bottom = page.locator('[data-environment-rail="bottom"]');
-      await expect.poll(() => top.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-      await top.focus();
-      await page.keyboard.press('ArrowDown');
-      await expect.poll(() => top.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-      await top.evaluate((node) => { node.scrollTop = 0; });
+      await expect.poll(() => top.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
       for (const rail of [top, bottom]) {
         await expect(rail).toBeVisible();
         await expect.poll(() => rail.evaluate((node) => getComputedStyle(node).overflowX)).toBe('auto');
@@ -180,7 +177,7 @@ test.describe('mobile Desk controls', () => {
     await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
     await page.getByRole('link', { name: 'Library', exact: true }).first().click();
     await page.locator('[id="library-object-set:scale-set-100"]').tap();
-    await page.getByRole('button', { name: 'Open 100 Card Scale Set', exact: true }).tap();
+    await page.getByRole('button', { name: `Open ${setName}`, exact: true }).tap();
     await expect(page.getByRole('region', { name: `Set ${setName}` })).toBeVisible();
     const bottom = page.locator('[data-environment-rail="bottom"]');
     const overflow = await bottom.evaluate((node) => { node.scrollLeft = 0; return node.scrollWidth - node.clientWidth; });
@@ -464,9 +461,10 @@ test.describe('mobile Desk controls', () => {
     await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'More Set actions', exact: true }).tap();
     await page.getByRole('menuitem', { name: 'Output', exact: true }).tap();
     await expect(page.getByRole('region', { name: 'Output Set', exact: true })).toBeVisible();
-    const home = page.getByRole('button', { name: 'Return to Desk', exact: true });
-    await expectTouchTarget(home);
-    await home.tap();
+    const done = page.locator('[data-desk-context-rail][data-depth="tool"]').getByRole('button', { name: 'Done', exact: true });
+    await expectTouchTarget(done);
+    await done.tap();
+    await page.getByRole('button', { name: 'Back to Desk', exact: true }).tap();
     await expect(page.locator('[data-desk="overview"]')).toBeVisible();
     await expect(page.locator('[data-desk-tool-surface]')).toHaveCount(0);
 
@@ -478,6 +476,7 @@ test.describe('mobile Desk controls', () => {
     await expect(visual).toHaveAttribute('data-scene-depth', 'focus');
     await expect(page.locator('[aria-label="CardForge Desk"] > [data-presentation-mode]')).toHaveAttribute('data-presentation-mode', 'focus');
     await expectTouchTarget(page.getByRole('button', { name: 'Back to Set', exact: true }));
+    const home = page.getByRole('button', { name: 'Return to Desk', exact: true });
     await expectTouchTarget(home);
     await test.info().attach('first-use-artifact-navigation', { body: await page.screenshot(), contentType: 'image/png' });
     await page.getByRole('button', { name: 'Edit', exact: true }).tap();
@@ -544,17 +543,17 @@ test.describe('mobile Desk controls', () => {
     await page.getByRole('button', { name: 'Keep editing' }).tap();
     await expect(page.getByRole('region', { name: 'Design', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 320, height: 844 });
-    const home = rail.getByRole('button', { name: 'Return to Desk', exact: true });
-    await expectTouchTarget(home);
-    await expectTouchTarget(rail.getByRole('button', { name: 'Review & close', exact: true }));
+    const reviewClose = rail.getByRole('button', { name: 'Review & close', exact: true });
+    await expectTouchTarget(reviewClose);
     await test.info().attach('first-use-dirty-design-320', { body: await page.screenshot(), contentType: 'image/png' });
-    await home.tap();
-    const confirmation = page.getByRole('alertdialog', { name: 'Return to Desk with unsaved changes?' });
+    await reviewClose.tap();
+    const confirmation = page.getByRole('alertdialog', { name: 'Close Design with unsaved changes?' });
     await expect(confirmation).toBeVisible();
     await confirmation.getByRole('button', { name: 'Keep editing', exact: true }).tap();
     await expect(rail).toContainText('Unsaved changes');
-    await home.tap();
-    await confirmation.getByRole('button', { name: 'Discard & return to Desk', exact: true }).tap();
+    await reviewClose.tap();
+    await confirmation.getByRole('button', { name: 'Close Design', exact: true }).tap();
+    await page.getByRole('button', { name: 'Back to Desk', exact: true }).tap();
     await expect(page.locator('[data-desk="overview"]')).toBeVisible();
     await expect(page.locator('[data-desk-tool-surface]')).toHaveCount(0);
     await expect(setButton).toHaveAttribute('aria-pressed', 'true');

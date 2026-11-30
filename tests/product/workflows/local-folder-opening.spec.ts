@@ -337,6 +337,7 @@ for (const surface of ['desk', 'library', 'library-edit'] as const) {
       await savedSet.click();
       await savedSet.press('Enter');
       await expect(page.getByText('Saved to folder-opening-fixture.', { exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Folder save options', exact: true }).click();
       await page.getByRole('button', { name: 'Save to folder folder-opening-fixture', exact: true }).click();
       await expect(page.getByText('Saved to folder-opening-fixture.', { exact: true })).toBeVisible();
       await expect(page.locator('[data-set-spatial-stage]')).toBeVisible();
@@ -373,6 +374,7 @@ for (const surface of ['desk', 'library', 'library-edit'] as const) {
       await picker.getByRole('button', { name: 'Done', exact: true }).click();
       const restored = page.getByRole('button', { name: /^(Select|Selected) Saved folder Set\./ });
       await restored.click(); await restored.press('Enter');
+      await page.getByRole('button', { name: 'Folder save options', exact: true }).click();
       await page.getByRole('button', { name: 'Save to folder folder-opening-fixture', exact: true }).click();
       await expect(page.getByText('Saved to folder-opening-fixture.', { exact: true })).toBeVisible();
       const resavedDocument = hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(new Uint8Array(await readLinkedFile())));

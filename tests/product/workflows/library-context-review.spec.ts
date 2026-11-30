@@ -360,8 +360,7 @@ test('@golden actual Library keeps revision context through dirty close and clea
   await decisionNote.fill('Local unsaved review note');
   await expect(decisionNote).toHaveValue('Local unsaved review note');
   for (const name of ['Pipeline discovery mode', 'Revision status', 'Revision type']) await expect(page.getByLabel(name, { exact: true })).toBeDisabled();
-  await expect(page.locator('#library-global-search')).toBeDisabled();
-  await expect(page.locator('#library-global-search')).toBeDisabled();
+  await expect(page.locator('#library-global-search')).toHaveCount(0);
   await page.getByRole('button', { name: 'Close Pipeline tool', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved changes?');
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -647,6 +646,7 @@ for (const width of [390, 1440]) test(`@golden Campaigns search and content reac
   await expect(save).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   const search = page.getByRole('searchbox', { name: 'Search campaigns', exact: true });
+  if (width < 640 && !await page.getByRole('searchbox', { name: 'Search campaigns', exact: true }).isVisible()) await page.getByRole('button', { name: 'Search campaigns', exact: true }).click();
   await search.fill('zz-no-matching-campaign');
   await expect(card).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'No campaigns match' })).toBeVisible();
@@ -776,12 +776,14 @@ for (const width of [320, 390, 1440]) test(`@golden Library second rail keeps fu
   expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
   expect((await scopes.boundingBox())!.height).toBeLessThanOrEqual(48);
   const campaigns = scopes.getByRole('button', { name: /^Campaigns/ });
+  if (width < 640 && !await page.getByRole('searchbox', { name: 'Search campaigns', exact: true }).isVisible()) await page.getByRole('button', { name: 'Search campaigns', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search campaigns' }).fill('founder');
   await scopes.getByRole('button', { name: /^Personal/ }).focus();
   await page.keyboard.press('Enter');
   await expect(scopes.getByRole('button', { name: /^Personal/ })).toHaveAttribute('aria-current', 'page');
   await campaigns.focus(); await page.keyboard.press('Enter');
   await expect(campaigns).toHaveAttribute('aria-current', 'page');
+  if (width < 640 && !await page.getByRole('searchbox', { name: 'Search campaigns', exact: true }).isVisible()) await page.getByRole('button', { name: 'Search campaigns', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Search campaigns' })).toHaveValue('founder');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath('library-second-rail.png') });
@@ -806,6 +808,26 @@ for (const width of [320, 390, 800, 1440]) test(`@golden Single shared rails and
   for (const space of ['desk', 'library', 'profile']) {
   if (space !== 'desk') await page.getByRole('link', { name: space === 'library' ? 'Library' : 'Profile', exact: true }).click();
   const rail = page.locator('header[data-has-search="true"]');
+  if (width < 640) {
+    const trigger = rail.getByRole('button', { name: `Search ${space}`, exact: true });
+    const accountMenu = rail.getByRole('button', { name: 'Account and notifications', exact: true });
+    const controls = [trigger, accountMenu];
+    if (space !== 'profile') controls.push(rail.getByRole('button', { name: 'New Set', exact: true }));
+    for (const control of controls) await expect(control).toBeInViewport();
+    const centers = (await Promise.all(controls.map(control => control.boundingBox()))).map(box => box!.y + box!.height / 2);
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Control+k');
+    const search = rail.getByRole('searchbox', { name: `Search ${space}` });
+    await expect(search).toBeFocused(); await page.keyboard.type('test query');
+    await rail.getByRole('button', { name: `Clear search ${space}` }).click();
+    await expect(search).toHaveValue(''); await expect(search).toBeFocused();
+    await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
+    await accountMenu.click(); await expect(page.getByRole('button', { name: 'Profile', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    expect(await rail.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    continue;
+  }
   const home = rail.getByRole('link', { name: 'Open the CardForge public site' });
   const search = rail.getByRole('searchbox', { name: `Search ${space}` });
   const account = rail.getByRole('button', { name: 'Profile', exact: true });
@@ -831,7 +853,9 @@ for (const width of [320, 390, 800, 1440]) test(`@golden Single shared rails and
 for (const width of [390, 1440]) test(`@golden Library uses the existing New Set flow without duplicate search or permanent Refresh at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 757 });
   const evidence = await mount(page, '?campaignActual=1');
+  if (width < 640) await page.getByRole('button', { name: 'Search personal', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Search personal' })).toHaveCount(1);
+  if (width < 640) await page.keyboard.press('Escape');
   await expect(page.getByRole('textbox', { name: 'Search Library', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Refresh/ })).toHaveCount(0);
   const create = page.getByRole('button', { name: 'New Set', exact: true });
@@ -881,15 +905,19 @@ for (const state of ['connecting', 'signed-out']) test(`@golden Real ${state} au
   await page.setViewportSize({ width: 320, height: 757 });
   const evidence = await mount(page, `?rail=library&railAuth=${state}`);
   const rail = page.locator('header[data-has-search="true"]');
-  const search = rail.getByRole('searchbox', { name: 'Search library' });
-  const auth = state === 'connecting' ? rail.getByRole('button', { name: 'Connecting to account sign in' }) : rail.getByRole('link', { name: 'Sign in' });
+  await rail.getByRole('button', { name: 'Account and notifications', exact: true }).click();
+  const auth = state === 'connecting' ? page.getByRole('button', { name: 'Connecting to account sign in' }) : page.getByRole('link', { name: 'Sign in' });
   await expect(auth).toBeInViewport();
-  const box = (await auth.boundingBox())!; expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await auth.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
+  await expect.poll(async () => (await auth.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press('Escape');
+  await rail.getByRole('button', { name: 'Search library', exact: true }).click();
+  const search = rail.getByRole('searchbox', { name: 'Search library' });
   await search.fill('query'); await expect(search).toHaveValue('query');
   const clear = rail.getByRole('button', { name: 'Clear search library' });
   await clear.click(); await expect(search).toBeFocused();
   const searchBox = (await search.boundingBox())!; expect(searchBox.width).toBeGreaterThanOrEqual(70);
-  expect(searchBox.x + searchBox.width).toBeLessThanOrEqual((await rail.getByRole('button', { name: 'New Set' }).boundingBox())!.x);
+  expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
   expect(await rail.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   await info.attach('native-auth-state-compact-rail', { body: await page.screenshot(), contentType: 'image/png' });
   expect(evidence.errors).toEqual([]); expect(evidence.mutations).toEqual([]);

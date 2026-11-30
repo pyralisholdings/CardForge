@@ -169,6 +169,14 @@
   gap: 0.25rem;
 }
 
+@media (min-width: 768px) and (max-width: 899px) {
+  .contextRail { flex-wrap: nowrap; gap: 0.35rem; }
+  .contextRail .contextPath { flex: 1 1 0; }
+  .contextRail .contextActions { flex: 0 0 auto; flex-wrap: nowrap; }
+  .contextRail .contextReturn span { display: none; }
+  .desktopSaveAction { display: none; }
+}
+
 .contextStatus,
 .contextZoom {
   color: var(--cf-text-muted);
