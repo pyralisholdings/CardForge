@@ -393,6 +393,15 @@ test.describe('mobile Library location tools', () => {
     if (surface === 'Desk') await page.getByTitle('Open Locations & connections').click();
     if (surface === 'Profile') { await page.waitForLoadState('networkidle'); await page.getByRole('button', { name: /Storage & connections/ }).click(); }
     const tool = page.getByRole('region', { name: 'Locations & connections', exact: true });
+    if (width < 768) {
+      const account = page.getByRole('button', { name: 'Account and notifications' });
+      await expect(account).toBeInViewport();
+      const rail = page.locator('[data-environment-rail="top"]');
+      await expect.poll(async () => {
+        const [a, r] = await Promise.all([account.boundingBox(), rail.boundingBox()]);
+        return Boolean(a && r && a.x >= r.x && a.x + a.width <= r.x + r.width + 1);
+      }).toBe(true);
+    }
     await tool.getByRole('button', { name: /Browser storage/ }).click();
     const contents = tool.getByRole('region', { name: 'Browser storage contents' });
     await expect.poll(() => tool.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
