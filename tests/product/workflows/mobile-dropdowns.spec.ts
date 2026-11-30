@@ -11,6 +11,56 @@ const expectTouchTarget = async (control: Locator) => {
   expect(bounds?.height).toBeGreaterThanOrEqual(44);
 };
 
+test('@golden keeps compact Library filters readable and saved views usable', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 4 });
+  await page.goto('/account?section=library&scope=personal', { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  const toolbar = page.getByRole('group', { name: 'Library toolbar' });
+  const toggle = toolbar.getByRole('button', { name: /^Filters & views/ });
+  const source = toolbar.getByRole('button', { name: 'Filter Library by source' });
+  const kind = toolbar.getByRole('button', { name: 'Filter Library by object kind' });
+  const sort = toolbar.getByRole('combobox', { name: 'Sort library' });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await toggle.scrollIntoViewIfNeeded();
+    await expectTouchTarget(toggle);
+    await expectTouchTarget(sort);
+    await toggle.tap();
+    for (const [control, label] of [[source, 'Source'], [kind, 'Kind']] as const) {
+      await control.scrollIntoViewIfNeeded();
+      await expectTouchTarget(control);
+      const visibleLabel = control.locator('span:visible').first();
+      await expect(visibleLabel).toHaveText(label);
+      expect(await visibleLabel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+    await test.info().attach(`compact-library-filters-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    await toggle.tap();
+  }
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await source.click();
+  await page.getByRole('menuitemcheckbox', { name: /Browser storage/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveAccessibleName('Filters & views, 1 active');
+  await toolbar.getByRole('button', { name: 'Save view', exact: true }).click();
+  await toolbar.getByRole('textbox', { name: 'Name this Library view' }).fill('Compact sources');
+  await toolbar.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(toolbar.getByRole('textbox', { name: 'Name this Library view' })).toHaveCount(0);
+  await toolbar.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(toggle).toHaveAccessibleName('Filters & views');
+  await toolbar.getByRole('button', { name: 'Apply a saved Library view' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Compact sources', exact: true }).click();
+  await expect(toggle).toHaveAccessibleName('Filters & views, 1 active');
+  await source.click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /Browser storage/ })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(toggle).toBeHidden();
+  await expect(source).toBeVisible();
+  await expect(sort).toBeVisible();
+});
+
 test.describe('mobile Desk controls', () => {
   test.describe.configure({ timeout: 120_000 });
 
