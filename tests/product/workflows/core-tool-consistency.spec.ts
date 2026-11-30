@@ -487,8 +487,9 @@ for (const width of [1440, 390]) test(`Library edits the same card and retains t
   const openSet = async () => { await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).dblclick(); };
   await openSet();
   if (width === 1440) {
+    await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
     const downloading = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Download Set', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Download Set', exact: true }).click();
     const file = await downloading;
     const chunks: Buffer[] = [];
     for await (const chunk of await file.createReadStream()) chunks.push(Buffer.from(chunk));
