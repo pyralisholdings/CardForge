@@ -528,7 +528,7 @@ function DeskContent({
         zones={zones.length ? zones : ENVIRONMENT_ZONES.filter((zone) => zone.id === 'desk' || zone.id === 'library' || zone.id === 'profile')}
         activeZone="desk"
         onActiveZoneNavigate={() => requestArtifactExit(requestDeskReturn)}
-        onOtherZoneNavigate={artifactEditing ? (zone) => requestArtifactExit(() => projection.router.push(zone.href)) : undefined}
+        onNavigateAway={artifactEditing ? (href) => requestArtifactExit(() => projection.router.push(href)) : undefined}
         viewportPolicy="desk"
         primaryScroll="contained"
         detail={detail}

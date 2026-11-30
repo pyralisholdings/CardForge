@@ -551,6 +551,12 @@ for (const mobile of [false, true]) {
       const artwork = editor.getByRole('textbox', { name: /Artwork \(Image URL or Upload\)/ });
       const original = await artwork.inputValue();
       await artwork.fill('https://example.com/draft.png');
+      if (!mobile) {
+        await page.getByRole('link', { name: 'Open the CardForge public site', exact: true }).first().click();
+        await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved card changes?');
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+        await expect(artwork).toHaveValue('https://example.com/draft.png');
+      }
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved card changes?');
       await expect(page.getByRole('alertdialog')).toContainText('Scale Card 0001');
