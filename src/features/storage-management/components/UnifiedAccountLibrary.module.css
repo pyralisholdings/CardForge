@@ -121,10 +121,10 @@
   .mobileSortLabel { display: inline; }
   .filterDisclosure { grid-area: toggle; display: flex; min-width: 0; min-height: 2.75rem; justify-content: center; gap: .3rem; padding-inline: .35rem; white-space: nowrap; }
   .activeFilterCount { flex: none; padding-inline: .3rem; border-radius: 999px; background: var(--cf-surface-raised); font-size: .7rem; }
-  .toolbarOptions { position: absolute; z-index: 1; top: calc(100% + .25rem); left: .4rem; display: grid; width: min(23rem, calc(100% - .8rem)); max-height: min(65vh, 28rem); overflow-y: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; padding: .6rem; border: 1px solid var(--cf-border-strong); background: var(--cf-surface-raised); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / 25%); }
-  .toolbarOptions[data-expanded="false"], .toolbar[data-server-filtered="true"] .toolbarOptions { display: none; }
-  .toolbarOptions > button, .toolbarOptions > input { min-width: 0; min-height: 2.75rem; }
-  .toolbarOptions > label, .toolbarOptions > [role="alert"], .updatesFilter { grid-column: 1 / -1; }
+  .compactFilterPopover { width: min(23rem, calc(100vw - 1rem)); max-height: var(--radix-popover-content-available-height); overflow-y: auto; padding: .6rem; border-color: var(--cf-border-strong); background: var(--cf-surface-raised); }
+  .compactFilterOptions { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; border: 0; padding: 0; }
+  .compactFilterOptions > button, .compactFilterOptions > input { min-width: 0; min-height: 2.75rem; }
+  .compactFilterOptions > label, .compactFilterOptions > [role="alert"], .updatesFilter { grid-column: 1 / -1; }
   .updatesFilter { display: block; min-width: 0; }
   .updatesFilter > button { width: 100%; min-height: 2.75rem; justify-content: flex-start; }
   .sortSelect { grid-area: sort; min-height: 2.75rem; padding-inline: .55rem; }

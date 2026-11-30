@@ -603,8 +603,8 @@ function DeskContent({
           selectedCount={contextDepth === 'desk' ? selectedDeskIds.length : selectedCards.length}
           multiSelectActive={contextDepth === 'set' && touchMultiSelect}
           onMultiSelectChange={contextDepth === 'set' ? setTouchMultiSelect : undefined}
-          onFitWork={contextDepth === 'desk' ? deskCamera.fit : undefined}
-          onFitSelection={contextDepth === 'desk' ? deskCamera.fitSelection : undefined}
+          onFitWork={contextDepth === 'desk' && deskArrival.ready ? deskCamera.fit : undefined}
+          onFitSelection={contextDepth === 'desk' && deskArrival.ready ? deskCamera.fitSelection : undefined}
           onSelectShown={contextDepth === 'set' && visibleCards.length ? () => setSelectedCardIds((current) => [...new Set([...current, ...visibleCards.map((card) => card.uniqueId)])]) : undefined}
           onClearSelection={contextDepth === 'desk'
             ? () => setInteractionSession((current) => ({ ...current, deskSelection: [], deskSelectionAnchorId: null }))

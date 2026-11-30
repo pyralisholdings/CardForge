@@ -22,7 +22,7 @@
 /* Once the workspace is loaded, keep it and the navigation in view while
    scene placement settles. The scene itself remains inert until ready. */
 .environmentArrival[data-desk-arrival="composing"] {
-  inset: auto 1rem 1rem auto;
+  inset: 4.25rem 1rem auto auto;
   display: block;
   padding: .5rem .7rem;
   border: 1px solid var(--cf-border-subtle);

@@ -17,8 +17,8 @@ test('@golden keeps compact Library filters readable and saved views usable', as
   await page.goto('/account?section=library&scope=personal', { waitUntil: 'domcontentloaded', timeout: 120_000 });
   const toolbar = page.getByRole('group', { name: 'Library toolbar' });
   const toggle = toolbar.getByRole('button', { name: /^Filters & views/ });
-  const source = toolbar.getByRole('button', { name: 'Filter Library by source' });
-  const kind = toolbar.getByRole('button', { name: 'Filter Library by object kind' });
+  const source = page.getByRole('button', { name: 'Filter Library by source' });
+  const kind = page.getByRole('button', { name: 'Filter Library by object kind' });
   const sort = toolbar.getByRole('combobox', { name: 'Sort library' });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -40,13 +40,13 @@ test('@golden keeps compact Library filters readable and saved views usable', as
       await expect(visibleLabel).toHaveText(label);
       expect(await visibleLabel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     }
-    const updates = toolbar.getByRole('button', { name: 'Filter by Update review', exact: true });
-    for (const control of [updates, toolbar.getByRole('button', { name: 'Save view', exact: true }), toolbar.getByRole('button', { name: 'Reset', exact: true })]) {
+    const updates = page.getByRole('button', { name: 'Filter by Update review', exact: true });
+    for (const control of [updates, page.getByRole('button', { name: 'Save view', exact: true }), page.getByRole('button', { name: 'Reset', exact: true })]) {
       await control.scrollIntoViewIfNeeded();
       await expectTouchTarget(control);
       expect(await control.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     }
-    const type = toolbar.getByRole('button', { name: 'Filter Library by descriptive type' });
+    const type = page.getByRole('button', { name: 'Filter Library by descriptive type' });
     if (await type.count()) {
       const typeBounds = await type.boundingBox(); const updatesBounds = await updates.boundingBox();
       expect(updatesBounds!.y).toBeGreaterThanOrEqual(typeBounds!.y + typeBounds!.height - 1);
@@ -54,6 +54,27 @@ test('@golden keeps compact Library filters readable and saved views usable', as
     await test.info().attach(`compact-library-filters-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
     await toggle.tap();
   }
+  await page.setViewportSize({ width: 320, height: 400 });
+  await toggle.scrollIntoViewIfNeeded();
+  const collection = page.locator('[aria-labelledby="library-collection-heading"]');
+  const collectionScroll = await collection.evaluate((node) => node.scrollTop);
+  await toggle.tap();
+  const compactReset = page.getByRole('button', { name: 'Reset', exact: true });
+  await compactReset.focus();
+  await compactReset.scrollIntoViewIfNeeded();
+  await expect(compactReset).toBeVisible();
+  const resetBounds = (await compactReset.boundingBox())!;
+  expect(resetBounds.width).toBeGreaterThanOrEqual(44);
+  expect(resetBounds.height).toBeGreaterThanOrEqual(44);
+  expect(resetBounds.y).toBeGreaterThanOrEqual(-1);
+  expect(resetBounds.y + resetBounds.height).toBeLessThanOrEqual(401);
+  expect(await compactReset.evaluate((button) => {
+    const bounds = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+  })).toBe(true);
+  expect(await collection.evaluate((node) => node.scrollTop)).toBe(collectionScroll);
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
   await page.setViewportSize({ width: 320, height: 844 });
   await sort.click();
   await page.getByRole('option', { name: 'Updates first', exact: true }).click();
@@ -70,19 +91,19 @@ test('@golden keeps compact Library filters readable and saved views usable', as
   await page.keyboard.press('Escape');
   await expect(toggle).toHaveAccessibleName('Filters & views, 1 active');
   expect(await toggle.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-  await toolbar.getByRole('button', { name: 'Save view', exact: true }).click();
-  await toolbar.getByRole('textbox', { name: 'Name this Library view' }).fill('Compact sources');
-  await toolbar.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(toolbar.getByRole('textbox', { name: 'Name this Library view' })).toHaveCount(0);
-  await toolbar.getByRole('button', { name: 'Reset', exact: true }).click();
+  await page.getByRole('button', { name: 'Save view', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name this Library view' }).fill('Compact sources');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Name this Library view' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(toggle).toHaveAccessibleName('Filters & views');
-  await toolbar.getByRole('button', { name: 'Apply a saved Library view' }).click();
+  await page.getByRole('button', { name: 'Apply a saved Library view' }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Compact sources', exact: true }).click();
   await expect(toggle).toHaveAccessibleName('Filters & views, 1 active');
   await source.click();
   await expect(page.getByRole('menuitemcheckbox', { name: /Browser storage/ })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
-  await toolbar.getByRole('button', { name: 'Reset', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await toggle.tap();
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
