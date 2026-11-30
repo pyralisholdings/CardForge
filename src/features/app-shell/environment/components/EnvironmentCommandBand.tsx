@@ -1,6 +1,10 @@
+'use client';
+
 import Image from 'next/image';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
+import { CircleUserRound } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 import { isActionAvailable, type ActionDescriptor, type ZoneId } from '../model';
 import styles from './EnvironmentFoundation.module.css';
@@ -18,6 +22,11 @@ interface EnvironmentCommandBandProps {
 }
 
 export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisabledReason, search, accountControl, context, onAction }: EnvironmentCommandBandProps) {
+  const compact = useSyncExternalStore(
+    (callback) => { const media = window.matchMedia('(max-width: 767px)'); media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); },
+    () => window.matchMedia('(max-width: 767px)').matches,
+    () => false,
+  );
   const disabledReason = primaryAction?.availability.kind === 'disabled'
     ? primaryAction.availability.reason
     : primaryDisabledReason;
@@ -34,7 +43,7 @@ export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisa
             <span>{primaryAction.label}</span>
           </button>
         ) : null}
-        {accountControl}
+        {accountControl && compact ? <Popover><PopoverTrigger asChild><button type="button" className={styles.compactAccountTrigger} aria-label="Account and notifications" title="Account and notifications"><CircleUserRound aria-hidden="true" /></button></PopoverTrigger><PopoverContent align="end" className="flex w-auto min-w-44 flex-wrap items-center gap-2">{accountControl}</PopoverContent></Popover> : accountControl}
       </div>
     </EnvironmentRail>
   );

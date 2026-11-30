@@ -548,6 +548,7 @@ function Proof() {
 }
 function QueueProof() {
   const [revisions, setRevisions] = useState(false); const [query, setQuery] = useState('');
+  const [selection, setSelection] = useState(createSelectionSession);
   const [target, setTarget] = useState<PipelineReviewTarget | undefined>();
   const [dirty, setDirty] = useState(false); const [confirm, setConfirm] = useState(false);
   const trigger = useRef<HTMLElement | null>(null); const searchRef = useRef<HTMLInputElement>(null);
@@ -563,10 +564,10 @@ function QueueProof() {
     <LibraryCollection {...view} serverFiltered={revisions} activeScope="pipeline" campaignTargetId={null} canReview={false} canSubmit={false}
       cardsFor={() => []} density="gallery" heartMetrics={{}} voteMetrics={{}} heartMetricsFailed={true} heartBlocked={false} heartMetricsLoading={false} heartingId={null}
       isSignedIn={!params.has('signedOut')} isOwner={owner} isSelfVoteBlocked={() => true} onDensityChange={() => {}}
-      onOpenContribution={() => {}} onOpenDetail={item => { if (!owner) return; trigger.current = document.activeElement as HTMLElement; setTarget(libraryReviewSelection(item, queueRows) ?? undefined); }}
+      onOpenContribution={() => {}} onSelect={item => setSelection(current => ({ ...current, objectId: item.id }))} onOpenDetail={item => { if (!owner) return; trigger.current = document.activeElement as HTMLElement; setTarget(libraryReviewSelection(item, queueRows) ?? undefined); }}
       onPersonalAction={() => {}} onPublishedAction={() => {}} onRefresh={queue.refresh} onToggleHeart={() => {}} onVote={() => {}}
       personalActions={() => []} publishedRevisionByLineage={new Map()} projection={projection as never} scopeDefinition={{ label: 'Pipeline', description: 'Synthetic Library revision queue' }}
-      selection={createSelectionSession()} sharedType="all" sharedTypes={[]} templateFor={() => null} isVoteBlocked={() => false} onSharedTypeChange={() => {}} />
+      selection={selection} sharedType="all" sharedTypes={[]} templateFor={() => null} isVoteBlocked={() => false} onSharedTypeChange={() => {}} />
     {target ? <EnvironmentToolLayer id="queue-review" title="Review & manage" eyebrow="Library" summary="Exact selected revision" closeLabel="Close revision review" presentation="sheet" onClose={close} dirty={dirty} onDirtyCloseRequest={() => setConfirm(true)}>
       {confirm ? <div role="alertdialog"><button onClick={() => setConfirm(false)}>Keep editing</button><button onClick={close}>Discard changes</button></div> : null}
       <OwnerContributorProgramPanel target={target} onDirtyChange={setDirty} />

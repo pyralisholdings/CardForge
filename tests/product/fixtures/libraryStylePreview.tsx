@@ -1,5 +1,5 @@
 import { useState, useRef, type ComponentProps } from 'react';
-import { createSelectionSession, openEnvironmentDetail, closeEnvironmentDetail } from '@/features/app-shell/client/environment';
+import { createSelectionSession, openEnvironmentDetail, closeEnvironmentDetail, selectEnvironmentObject } from '@/features/app-shell/client/environment';
 import { LibraryCollection } from '@/features/storage-management/components/LibraryCollection';
 import { useUnifiedLibraryView } from '@/features/storage-management/hooks/useUnifiedLibraryView';
 import { projectPipelineLibraryObjects } from '@/features/storage-management/hooks/useLibrarySharedProjection';
@@ -61,10 +61,11 @@ function CollisionProof() {
   const noop = () => {};
   const collection = { ...view, activeScope: 'pipeline', activeFailure: null, activeLoading: false, projection, selection, density: 'gallery', scopeDefinition: { label: 'Pipeline', description: 'Synthetic same-name assets' }, searchRef,
     sharedType: 'all', cardsFor: () => [], templateFor: () => null, heartMetrics: {}, publishedRevisionByLineage: new Map(), personalActions: () => [],
+    onSelect: (value: LibraryViewItem) => setSelection(current => selectEnvironmentObject(closeEnvironmentDetail(current), { objectId: value.id, listOffset: 0, focusReturnId: `library-object-${value.id}` })),
     onOpenDetail: (value: LibraryViewItem) => setSelection(current => openEnvironmentDetail(current, { objectId: value.id, listOffset: 0, focusReturnId: `library-object-${value.id}` })),
     onSharedTypeChange: noop, onDensityChange: noop, onRefresh: noop, onToggleHeart: noop, onVote: noop,
   } as unknown as ComponentProps<typeof LibraryCollection>;
-  const detail = selected ? { record: createLibraryDetailRecord(selected), actions: [], visual: <LibraryDetailVisual item={selected} cards={[]} />,
+  const detail = selected && selection.detailOpen ? { record: createLibraryDetailRecord(selected), actions: [], visual: <LibraryDetailVisual item={selected} cards={[]} />,
     onClose: () => setSelection(closeEnvironmentDetail), onAction: noop } : null;
   return <><button onClick={() => { setHistorical(value => !value); setSelection(closeEnvironmentDetail); }}>Toggle historical-only projection</button>
     <LibraryCollection {...collection} />

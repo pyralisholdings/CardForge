@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getProjectPersistenceScope, PROJECT_PERSISTENCE_SCOPE_CHANGE_EVENT } from '@/features/project/client/persistence-workspace';
 import { createReadyHandoffGuard, prepareReadyOutputHandoff } from '../lib/outputReadyHandoff';
 import { readReadyOutput, removeReadyOutput, ReadyOutputUnavailableError, type ReadyOutput } from '../lib/outputReadyStorage';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 export type PrintPngArtworkReview = { setName?: string; warningCount: number; examples: { label?: string; ppi: number }[] };
 export type OutputFormChoices = { fileType: 'pdf' | 'png' | 'jpeg'; pngLayout: 'individual' | 'print' | 'spritesheet' | 'tabletop'; pdfLayout: 'sheets' | 'cards'; tabletopQuality: 'standard' | 'high-detail'; spriteColumns: number; spriteRows: number };
@@ -188,9 +189,14 @@ export function OutputActivityStatus() {
       : activity.phase === 'requested' ? `${activity.name}: download requested. ${activity.detail ?? 'Check your browser downloads.'}`
         : activity.phase === 'print-requested' ? `${activity.name}: browser print requested. ${activity.detail ?? ''}`
         : `${activity.name}: export failed. ${activity.detail ?? 'Retry from Output.'}`;
-  return <span role="status" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+  const details = <span role="status" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
     {(activity.phase === 'ready' || activity.phase === 'checking') && activity.canSaveAgain !== false ? <button type="button" disabled={output.saving} onClick={() => void output.saveAgain()}>{activity.phase === 'checking' ? 'Checking…' : /\.zip$/i.test(activity.fileName ?? '') ? 'Download previous ZIP' : 'Download previous file'}</button> : null}{message}{activity.phase === 'running' && activity.canCancel ? <button type="button" onClick={output.cancel}>Cancel export</button> : null}
     {activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing' ? <button type="button" disabled={output.saving} onClick={() => void output.remove()}>{activity.phase === 'removing' ? 'Removing…' : activity.partial ? 'Remove interrupted output' : 'Remove prepared copy'}</button> : null}
     {activity.phase !== 'restoring' && activity.phase !== 'running' && activity.phase !== 'checking' && activity.phase !== 'removing' && activity.phase !== 'ready' ? <button type="button" onClick={output.dismiss} aria-label="Dismiss export status">Dismiss</button> : null}
   </span>;
+  if (activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing') {
+    return <Popover><PopoverTrigger asChild><button type="button" className="shrink-0 text-xs underline underline-offset-2">{activity.partial || activity.unavailable ? 'Output needs attention' : 'Prepared output'}</button></PopoverTrigger>
+      <PopoverContent align="start" side="top" className="max-w-[calc(100vw-2rem)]">{details}</PopoverContent></Popover>;
+  }
+  return details;
 }

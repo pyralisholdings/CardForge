@@ -386,13 +386,19 @@ test.describe('mobile Library location tools', () => {
     await expect(optIn).toBeChecked();
   });
 
-  for (const surface of ['Desk', 'Library'] as const) test(`@golden ${surface} Locations names device work and targets its Delete action`, async ({ page }) => {
+  for (const surface of ['Desk', 'Library', 'Profile'] as const) for (const width of [320, 390, 1440]) test(`@golden ${surface} Locations names device work and targets its Delete action at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
     await seedGuestScaleWorkspace(page, 100, { additionalSets: 1, cardLimit: 0 });
-    await page.goto(surface === 'Desk' ? '/account' : '/account?section=library&tool=locations', { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.goto(surface === 'Desk' ? '/account' : surface === 'Profile' ? '/account?section=profile' : '/account?section=library&tool=locations', { waitUntil: 'domcontentloaded', timeout: 120_000 });
     if (surface === 'Desk') await page.getByTitle('Open Locations & connections').click();
+    if (surface === 'Profile') { await page.waitForLoadState('networkidle'); await page.getByRole('button', { name: /Storage & connections/ }).click(); }
     const tool = page.getByRole('region', { name: 'Locations & connections', exact: true });
     await tool.getByRole('button', { name: /Browser storage/ }).click();
     const contents = tool.getByRole('region', { name: 'Browser storage contents' });
+    await expect.poll(() => tool.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    const screenshot = testInfo.outputPath('locations.png');
+    await page.screenshot({ path: screenshot });
+    await testInfo.attach('locations', { path: screenshot, contentType: 'image/png' });
     const row = contents.locator('div').filter({ has: page.getByText('Touch Companion Set 1', { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Delete Touch Companion Set 1 from browser storage', exact: true }) }).last();
     await expect(row).toBeVisible();
     await row.getByRole('button', { name: 'Delete Touch Companion Set 1 from browser storage', exact: true }).click();
@@ -401,6 +407,11 @@ test.describe('mobile Library location tools', () => {
     await expect(confirm).toContainText('permanently deleted');
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await expect(row).toBeVisible();
+    if (surface === 'Profile') {
+      await page.getByRole('button', { name: 'Close profile tool' }).click();
+      await expect(page.getByRole('button', { name: /Storage & connections/ })).toBeFocused();
+      await expect(page).toHaveURL(/section=profile/);
+    }
   });
 
   test('@golden gives Locations the compact Task viewport while keeping its controls scrollable', async ({ page }) => {

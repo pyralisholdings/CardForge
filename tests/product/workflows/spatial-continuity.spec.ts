@@ -8,7 +8,7 @@ test.describe('persistent Artifact scene', () => {
     await seedGuestScaleWorkspace(page, 100);
     await page.goto('/account', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /^Select 100 Card Scale Set/ }).press('Enter');
-    const search = page.getByRole('textbox', { name: 'Search cards in this work' });
+    const search = page.getByRole('searchbox', { name: 'Search cards in this Set' });
     await search.fill('Scale Card 0001');
     await page.getByRole('button', { name: 'More Set actions' }).click();
     await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();

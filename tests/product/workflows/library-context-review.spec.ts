@@ -278,7 +278,7 @@ for (const width of [390, 1440]) test(`@golden Library revision discovery and ex
   const secondIds = await collection.locator('button[id^="library-object-"]').evaluateAll(nodes => nodes.map(node => node.id));
   expect(new Set([...firstIds, ...secondIds]).size).toBe(15);
   const exact = page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]');
-  await exact.click();
+  await exact.dblclick();
   await expect(page.getByLabel('Exact revision governance')).toContainText('Material 15');
   await page.getByRole('button', { name: 'Close revision review' }).click();
   await expect(exact).toBeFocused();
@@ -335,14 +335,14 @@ test('@golden actual Library keeps revision context through dirty close and clea
   await page.getByRole('button', { name: 'Next revisions' }).click();
   await expect(collection.locator('article')).toHaveCount(3);
   const selected = page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]');
-  await selected.click();
+  await selected.dblclick();
   await expect(page.getByLabel('Details for Material 15', { exact: true })).toBeVisible();
   await page.getByLabel('Revision status').selectOption('publish_candidate');
   await expect(page.getByLabel('Details for Material 15', { exact: true })).toHaveCount(0);
   await expect(collection.locator('article')).toHaveCount(1);
   await page.getByLabel('Revision status').selectOption('all');
   await page.getByRole('button', { name: 'Next revisions' }).click();
-  await selected.click();
+  await selected.dblclick();
   const surface = page.locator('[aria-label="CardForge Library"] main[data-scene-viewport]');
   const beforeScroll = await surface.evaluate(node => { node.scrollTop = Math.min(50, node.scrollHeight - node.clientHeight); return node.scrollTop; });
   const review = page.getByRole('button', { name: 'Review & manage', exact: true }).first();
@@ -401,7 +401,7 @@ for (const width of [390, 1440]) for (const missing of [false, true]) test(`@gol
   const evidence = await mount(page, `?queueActual=1&scope=pipeline&historyTemplate=1${missing ? '&missingHistory=1' : ''}`);
   await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
   await page.getByRole('button', { name: 'Next revisions' }).click();
-  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]').click();
+  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]').dblclick();
   const history = page.getByLabel('Pipeline review details');
   await expect(history.getByText('History', { exact: true })).toBeVisible();
   await expect(history.getByText('Live', { exact: true })).toHaveCount(0);
@@ -449,7 +449,7 @@ test('Library opens a saved historical Template test copy in normal Output', asy
   await page.evaluate(async () => { await (window as unknown as { templateOutputReady: Promise<void> }).templateOutputReady; });
   await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
   await page.getByRole('button', { name: 'Next revisions' }).click();
-  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]').click();
+  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]').dblclick();
   await page.getByRole('button', { name: 'Review & manage Revision 1', exact: true }).click();
   await page.getByRole('button', { name: 'Open test copy in Output' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { libraryNavigations: string[] }).libraryNavigations)).not.toEqual([]);
@@ -597,7 +597,7 @@ for(const width of [390,1440]) test(`@golden global Pipeline reuses Library queu
  await queue.click();await expect(page.getByLabel('Pipeline discovery mode')).toHaveValue('revisions');await expect(page.getByLabel('Pipeline discovery mode')).toBeFocused();
  await expect(page.getByLabel('Pipeline discovery').getByRole('status')).toContainText('15 matching revisions');
  await page.getByRole('button',{name:'Next revisions'}).click();await expect(page.getByLabel('pipeline Library objects').locator('article')).toHaveCount(3);
- const row=page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]');await row.click();
+ const row=page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]');await row.dblclick();
  await page.getByRole('button',{name:'Review & manage',exact:true}).first().click();await expect(page.getByLabel('Exact revision governance')).toContainText('Material 15');
  await page.getByRole('button',{name:'Manage',exact:true}).click();await expect(page.getByRole('button',{name:'Save control',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Refresh recovery state',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('contextual-governance.png')});await info.attach('contextual-governance',{path:info.outputPath('contextual-governance.png'),contentType:'image/png'});
@@ -1001,7 +1001,7 @@ test('@golden catalog Trash survives Owner revision filters and exact Manage han
   await expect(page.getByRole('status').filter({ hasText: '2 matching revisions' })).toBeVisible();
   await page.getByRole('combobox', { name: 'Revision lifecycle view' }).selectOption('trashed');
   await expect(page.getByRole('status').filter({ hasText: '1 trashed revisions' })).toBeVisible();
-  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000001"]').click();
+  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000001"]').dblclick();
   const panel = page.getByLabel('Exact revision governance');
   await expect(panel).toContainText('10000000-0000-4000-8000-000000000001');
   await panel.getByRole('button', { name: 'Manage', exact: true }).click();

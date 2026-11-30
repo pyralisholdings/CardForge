@@ -612,7 +612,7 @@ function DeskContent({
               : undefined}
         />}
         statusContent={<>
-          <OutputActivityStatus />
+          <EnvironmentStatus label={storageStatusLabel} icon={HardDrive} tone={storageNeedsAttention ? 'warning' : 'success'} onClick={() => setStorageOpen(true)} title="Open Locations & connections" />
           {cardEdit.dirty && artifactEditSession && !artifactEditing ? <EnvironmentStatus
             label={`Resume draft · ${artifactEditSession.cardName}`}
             tone="warning"
@@ -620,7 +620,7 @@ function DeskContent({
             onClick={() => projection.router.push(`/account?${new URLSearchParams({ focus: `set:${artifactEditSession.setId}`, artifact: artifactEditSession.card.uniqueId })}`)}
           /> : null}
           <EnvironmentStatus label={projection.isLoading ? 'Refreshing workspace' : `${visibleWork.length} visible work`} tone={projection.isLoading ? 'warning' : 'neutral'} />
-          <EnvironmentStatus label={storageStatusLabel} icon={HardDrive} tone={storageNeedsAttention ? 'warning' : 'success'} onClick={() => setStorageOpen(true)} title="Open Locations & connections" />
+          <OutputActivityStatus />
           <EnvironmentStatus label={saveStatusLabel} tone={browserSaveStatus === 'failed' ? 'danger' : browserSaveStatus === 'saving' ? 'warning' : 'success'} onClick={requestBrowserWorkspaceRecovery} title="Open browser workspace, recovery, and backup tools" />
           {browserStoragePersistence.status === 'best-effort' ? (
             <EnvironmentStatus label="Protect local work" icon={ShieldCheck} tone="warning" onClick={() => { void protectLocalWork(); }} title="Ask this browser for stronger local storage protection" />
@@ -709,7 +709,6 @@ function DeskContent({
               selectionScope={selectionScope}
               otherSets={otherSets}
               moveTargetId={effectiveMoveTargetId}
-              cardQuery={cardQuery}
               tagFilter={tagFilter}
               tagDraft={tagDraft}
               latestGeneratedIds={latestGeneratedIds}
@@ -725,7 +724,6 @@ function DeskContent({
               onOpenDesign={() => focusedLocalSetId && openContextStudio(focusedLocalSetId, 'design')}
               onDesignTemplate={(templateId) => focusedLocalSetId && openContextStudio(focusedLocalSetId, 'design', templateId)}
               onOpenGenerate={() => { setGenerationRevisionScopeIds([]); openWorkLane(item, 'generate'); }}
-              onCardQueryChange={setCardQuery}
               onOrganizationChange={updateOrganization}
               onTagFilterChange={setTagFilter}
               onShowGridChange={() => setShowGrid((value) => !value)}

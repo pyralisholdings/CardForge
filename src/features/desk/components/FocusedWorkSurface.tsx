@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, type Dispatch, type MutableRefObject, type ReactNode, type SetStateAction } from 'react';
-import { ArrowDown, ArrowUp, Boxes, Copy, Layers3, LayoutGrid, MoreHorizontal, Pencil, Search, Sparkles, Tag, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Boxes, Copy, Layers3, LayoutGrid, MoreHorizontal, Pencil, Sparkles, Tag, Trash2, TriangleAlert, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -48,7 +48,6 @@ export interface FocusedWorkSurfaceProps {
   selectionScope: ArtifactSelectionScope;
   otherSets: CardSet[];
   moveTargetId: string;
-  cardQuery: string;
   tagFilter: string;
   tagDraft: string;
   latestGeneratedIds: string[];
@@ -64,7 +63,6 @@ export interface FocusedWorkSurfaceProps {
   onOpenDesign: () => void;
   onDesignTemplate: (templateId: string) => void;
   onOpenGenerate: () => void;
-  onCardQueryChange: (value: string) => void;
   onOrganizationChange: (patch: Partial<Omit<CardSetOrganization, 'tags' | 'positions'>>) => void;
   onTagFilterChange: (value: string) => void;
   onShowGridChange: () => void;
@@ -131,7 +129,6 @@ export function FocusedWorkSurface(props: FocusedWorkSurfaceProps) {
         {!artifactFocused ? <CardRemovalUndo key={props.localSetId} setId={props.localSetId} setName={props.item.name} returnFocusRef={recoveryFocusRef} /> : null}
         {!artifactFocused ? <>
           <div className={styles.contentToolbar}>
-            <label className={styles.searchField}><span className="sr-only">Search cards in this work</span><Search aria-hidden="true" /><Input value={props.cardQuery} onChange={(event) => props.onCardQueryChange(event.target.value)} placeholder="Search cards" /></label>
             {currentSet ? <SetDirection key={currentSet.id} set={currentSet} useLifecycle={useEnvironmentToolLifecycle} /> : null}
             {currentSet ? <SetUpdates key={`updates-${currentSet.id}`} setId={currentSet.id} /> : null}
             {!props.selectedCards.length ? <>

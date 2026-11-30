@@ -83,6 +83,7 @@ test('@golden keeps compact Library filters readable and saved views usable', as
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.locator('[id="library-object-set:scale-set-100"]').tap();
+    await page.getByRole('button', { name: 'Open 100 Card Scale Set', exact: true }).tap();
     await expect(page.getByRole('region', { name: 'Set 100 Card Scale Set' })).toBeVisible();
     await page.getByRole('button', { name: 'Back to Library', exact: true }).tap();
     await expect(page.locator('[id="library-object-set:scale-set-100"]')).toBeVisible();
@@ -179,6 +180,7 @@ test.describe('mobile Desk controls', () => {
     await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
     await page.getByRole('link', { name: 'Library', exact: true }).first().click();
     await page.locator('[id="library-object-set:scale-set-100"]').tap();
+    await page.getByRole('button', { name: 'Open 100 Card Scale Set', exact: true }).tap();
     await expect(page.getByRole('region', { name: `Set ${setName}` })).toBeVisible();
     const bottom = page.locator('[data-environment-rail="bottom"]');
     const overflow = await bottom.evaluate((node) => { node.scrollLeft = 0; return node.scrollWidth - node.clientWidth; });

@@ -241,6 +241,7 @@ export default async function AccountPage({
       {activeSection === 'profile' ? (
         <AccountProfileEnvironment
           persistenceScope={persistenceScope}
+          storageConnections={storageConnections}
           defaultAutosaveDelaySeconds={experienceSettings.studioAutosaveDelaySeconds}
           checkoutStatus={checkoutStatus}
           initialAuthConfigured={authConfigured}
