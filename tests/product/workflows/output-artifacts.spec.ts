@@ -399,9 +399,52 @@ test('keeps export progress and one download when leaving and reopening Output',
   await expect(page.getByRole('region', { name: /Output/ }).getByRole('button', { name: 'Cancel export', exact: true })).toBeVisible();
   const artifact = await download;
   expect(await artifact.failure()).toBeNull();
-  await expect(page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set: previously prepared output ready on this device' })).toContainText('Download requested. Check your browser downloads.');
-  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set: Previous export ready on this device' })).toContainText('Download requested. Check your browser downloads.');
+  await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toBeVisible();
   await choosePngLayout(page, 'Individual images'); await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeEnabled();
+});
+
+for (const width of [390, 1440]) test(`prepared ZIP remains clearly identified after editing at ${width}px`, async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width, height: 844 });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, staleToolTemplate: true, exportSample: true });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await openScaleSet(page, 100);
+  const openOutput = async () => {
+    if (width < 768) {
+      await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
+    } else await page.getByRole('button', { name: 'Output', exact: true }).click();
+  };
+  await openOutput();
+  await chooseOutputFile(page, 'JPEG');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Download JPEG ZIP/ }).click();
+  expect(await (await download).failure()).toBeNull();
+  const status = page.getByRole('status').filter({ hasText: 'JPEG set · 100 Card Scale Set:' });
+  await expect(status).toContainText('Previous export ready on this device. Excludes later edits.');
+  await expect(status.getByRole('button', { name: 'Download previous ZIP', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
+  await page.locator('button[data-artifact-id="scale-card-1"]').focus();
+  await page.keyboard.press('Enter');
+  const editor = page.locator('[data-artifact-edit-workspace]');
+  await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Edit', exact: true }).click();
+  await editor.getByRole('button', { name: 'All fields', exact: true }).click();
+  await editor.getByRole('textbox', { name: /Card title|Card name/i }).first().fill('Edited after export');
+  await editor.getByRole('button', { name: 'Save & Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to Set', exact: true }).click();
+  await expect(status).toContainText('Previous export ready on this device. Excludes later edits.');
+  const previous = status.getByRole('button', { name: 'Download previous ZIP', exact: true });
+  await previous.focus();
+  await expect(previous).toBeInViewport();
+  const locations = page.getByTitle('Open Locations & connections');
+  await locations.focus();
+  await expect(locations).toBeInViewport();
+  await openOutput();
+  await expect(page.getByRole('combobox', { name: 'File type' })).toHaveText('JPEG');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
 });
 
 test('cancels a PNG set after a face, discards its partial ZIP, and retries', async ({ page }, testInfo) => {
@@ -421,7 +464,7 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   await expect(status).toContainText('Export cancelled. No download was requested.');
   await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
   expect(downloads).toBe(0);
-  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toHaveCount(0);
   expect(await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     const directory = await root.getDirectoryHandle('cardforge-output-ready-v1');
@@ -435,7 +478,7 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   await expect(page.getByRole('combobox', { name: 'File type' })).toHaveText('PNG');
   await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toHaveText('Individual images');
   await expect(page.getByRole('combobox', { name: 'Image detail' })).toHaveText('Standard');
-  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toHaveCount(0);
   const pending = page.waitForEvent('download');
   await choosePngLayout(page, 'Individual images'); await page.getByRole('button', { name: /^Download PNG set/ }).click();
   const download = await pending;
@@ -447,7 +490,7 @@ test('cancels a PNG set after a face, discards its partial ZIP, and retries', as
   expect(downloads).toBe(1);
   await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
   await expect(status).toContainText('Download requested. Check your browser downloads.');
-  await expect(status.getByRole('button', { name: 'Save again', exact: true })).toBeVisible();
+  await expect(status.getByRole('button', { name: 'Download previous ZIP', exact: true })).toBeVisible();
 });
 
 test('reports a blocked PNG renderer and allows a retry', async ({ page }) => {
@@ -473,7 +516,7 @@ test('reports a blocked PNG renderer and allows a retry', async ({ page }) => {
   const status = page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set:' });
   await expect(status).toContainText('The isolated card renderer could not start.', { timeout: 30_000 });
   await expect(page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toHaveCount(0);
   expect(downloads).toBe(0);
   await page.evaluate(() => { (window as unknown as { blockCardPngFrame: boolean }).blockCardPngFrame = false; });
   const pending = page.waitForEvent('download');
@@ -506,7 +549,7 @@ test('recovers an interrupted PNG export when the browser refuses cleanup', asyn
   await expect(status).toContainText(/Rendering [1-7] of 8/);
   await status.getByRole('button', { name: 'Cancel export', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'An interrupted output remains' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toHaveCount(0);
   expect(downloads).toBe(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
   const recovered = page.getByRole('status').filter({ hasText: 'An interrupted output remains' });
@@ -527,9 +570,9 @@ test('browser print does not claim a saved PDF or retain a prepared copy', async
   await chooseOutputFile(page, 'PDF'); await page.getByRole('button', { name: 'Print or save PDF', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printRequests?: number }).printRequests)).toBe(1);
   await expect(page.getByRole('status').filter({ hasText: 'Browser print: browser print requested' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toHaveCount(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: 'Save again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toHaveCount(0);
 });
 
 test('browser print remains available while another tab is preparing an output', async ({ page, context }) => {

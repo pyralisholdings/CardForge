@@ -102,7 +102,7 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
         if (cancellation.current === controller) cancellation.current = null;
         ready.current = { scope: capturedScope, output, validate };
         try { requestOutputDownload(output.blob, output.fileName); setActivity({ name, phase: 'ready', persistence: output.persistence, canSaveAgain: true, detail: 'Download requested. Check your browser downloads.' }); return true; }
-        catch { setActivity({ name, phase: 'ready', persistence: output.persistence, detail: 'Download could not be requested. Try Save again.' }); return false; }
+        catch { setActivity({ name, phase: 'ready', persistence: output.persistence, detail: 'Download could not be requested. Try the previous file again.' }); return false; }
       },
     };
   }, []);
@@ -182,14 +182,14 @@ export function OutputActivityStatus() {
     : activity.phase === 'running'
     ? `${activity.name}: ${activity.detail ?? (activity.total ? activity.done === activity.total ? 'Finishing output' : `Rendering ${activity.done ?? 0} of ${activity.total}${activity.unit ? ` ${activity.unit}` : ''}` : 'Building output')}. Keep this page open.`
     : activity.phase === 'ready'
-      ? activity.partial ? `An interrupted output remains on this device. It is not a finished download. Remove it before preparing another copy. ${activity.detail ?? ''}` : activity.unavailable ? `${activity.name}: the previously prepared output is unavailable on this device. You can remove its stored copy and record. ${activity.detail ?? ''}` : `${activity.name}: previously prepared output ready on this device${activity.persistence === 'session' ? ' for this tab session' : ' while browser storage remains available'}. Changes made since preparation are not included. ${activity.detail ?? (activity.canSaveAgain === false ? 'This copy needs its original source to be prepared again; you can remove it.' : 'Save again when needed.')}`
+      ? activity.partial ? `An interrupted output remains on this device. It is not a finished download. Remove it before preparing another copy. ${activity.detail ?? ''}` : activity.unavailable ? `${activity.name}: the previously prepared output is unavailable on this device. You can remove its stored copy and record. ${activity.detail ?? ''}` : `${activity.name}: Previous export ready ${activity.persistence === 'session' ? 'for this tab' : 'on this device'}. Excludes later edits. ${activity.detail ?? (activity.canSaveAgain === false ? 'Its source must be prepared again; you can remove this copy.' : '')}`
       : activity.phase === 'saved' ? `${activity.name}: saved. ${activity.detail ?? ''}`
       : activity.phase === 'cancelled' ? `${activity.name}: ${activity.detail ?? 'save cancelled.'}`
       : activity.phase === 'requested' ? `${activity.name}: download requested. ${activity.detail ?? 'Check your browser downloads.'}`
         : activity.phase === 'print-requested' ? `${activity.name}: browser print requested. ${activity.detail ?? ''}`
         : `${activity.name}: export failed. ${activity.detail ?? 'Retry from Output.'}`;
-  return <span role="status" aria-live="polite" className="flex shrink-0 items-center gap-2 text-xs">
-    {message}{activity.phase === 'running' && activity.canCancel ? <button type="button" onClick={output.cancel}>Cancel export</button> : null}{(activity.phase === 'ready' || activity.phase === 'checking') && activity.canSaveAgain !== false ? <button type="button" disabled={output.saving} onClick={() => void output.saveAgain()}>{activity.phase === 'checking' ? 'Checking…' : 'Save again'}</button> : null}
+  return <span role="status" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+    {message}{activity.phase === 'running' && activity.canCancel ? <button type="button" onClick={output.cancel}>Cancel export</button> : null}{(activity.phase === 'ready' || activity.phase === 'checking') && activity.canSaveAgain !== false ? <button type="button" disabled={output.saving} onClick={() => void output.saveAgain()}>{activity.phase === 'checking' ? 'Checking…' : /^(PNG|JPEG) set(?: ·|$)/.test(activity.name) ? 'Download previous ZIP' : 'Download previous file'}</button> : null}
     {activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing' ? <button type="button" disabled={output.saving} onClick={() => void output.remove()}>{activity.phase === 'removing' ? 'Removing…' : activity.partial ? 'Remove interrupted output' : 'Remove prepared copy'}</button> : null}
     {activity.phase !== 'restoring' && activity.phase !== 'running' && activity.phase !== 'checking' && activity.phase !== 'removing' && activity.phase !== 'ready' ? <button type="button" onClick={output.dismiss} aria-label="Dismiss export status">Dismiss</button> : null}
   </span>;
