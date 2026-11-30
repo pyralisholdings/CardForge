@@ -218,7 +218,18 @@
   }
 
   .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] > :nth-child(2) {
-    grid-row: 3;
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] .contextBand {
+    grid-column: 1 / -1;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] .commandActions {
+    grid-column: 2;
+    grid-row: 2;
   }
   .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"]:has([data-desk-context-rail][data-depth="tool"]) > :nth-child(2) {
     grid-row: 2;

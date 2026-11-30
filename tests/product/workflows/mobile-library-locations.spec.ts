@@ -648,6 +648,10 @@ test.describe('mobile Library location tools', () => {
     await expect(titleInput).toHaveValue('Scale Card 0001');
     await titleInput.fill('Draft Mobile Artifact');
     await expect(page.locator('[data-scene-depth="edit"]')).toContainText('Draft Mobile Artifact');
+    await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Library', exact: true }).click();
+    await expect(page.getByRole('alertdialog', { name: 'Discard unsaved card changes?' })).toContainText('Scale Card 0001');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(titleInput).toHaveValue('Draft Mobile Artifact');
 
     expect(await workspace.evaluate((element) => {
       const stage = element.querySelector('[data-desk-artifact-stage]')?.getBoundingClientRect();
@@ -681,5 +685,14 @@ test.describe('mobile Library location tools', () => {
       body: await page.screenshot(),
       contentType: 'image/png',
     });
+
+    await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('[data-field-element-id="scale-template-title"]').tap();
+    await page.getByRole('textbox', { name: 'Card Name', exact: true }).fill('Uncommitted navigation draft');
+    await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Library', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'CardForge Library', exact: true })).toBeVisible();
+    await page.getByText('100 Card Scale Set', { exact: true }).first().click();
+    await expect(page.getByRole('button', { name: 'Edit Saved Mobile Artifact', exact: true })).toBeVisible();
   });
 });

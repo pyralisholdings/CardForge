@@ -23,6 +23,7 @@ interface EnvironmentNavigationProps {
   activeZone: ZoneId;
   brand: { src: string; alt: string };
   onActiveZoneNavigate?: () => void;
+  onOtherZoneNavigate?: (zone: ZoneDefinition) => void;
   mobilePersistent?: boolean;
 }
 
@@ -39,10 +40,12 @@ function MobileZoneButton({
   zone,
   activeZone,
   onActiveZoneNavigate,
+  onOtherZoneNavigate,
 }: {
   zone: ZoneDefinition;
   activeZone: ZoneId;
   onActiveZoneNavigate?: () => void;
+  onOtherZoneNavigate?: (zone: ZoneDefinition) => void;
 }) {
   const Icon = ZONE_ICONS[zone.id];
   return (
@@ -55,6 +58,9 @@ function MobileZoneButton({
       onNavigate={activeZone === zone.id && onActiveZoneNavigate ? (event) => {
         event.preventDefault();
         onActiveZoneNavigate();
+      } : activeZone !== zone.id && onOtherZoneNavigate ? (event) => {
+        event.preventDefault();
+        onOtherZoneNavigate(zone);
       } : undefined}
     >
       <ZoneLinkContents Icon={Icon} label={zone.shortLabel} />
@@ -62,7 +68,7 @@ function MobileZoneButton({
   );
 }
 
-export function EnvironmentNavigation({ zones, activeZone, brand, onActiveZoneNavigate, mobilePersistent = false }: EnvironmentNavigationProps) {
+export function EnvironmentNavigation({ zones, activeZone, brand, onActiveZoneNavigate, onOtherZoneNavigate, mobilePersistent = false }: EnvironmentNavigationProps) {
   const coreZones = zones.filter((zone) => zone.minimumAccess === 'guest' || zone.minimumAccess === 'member');
   const protectedZones = zones.filter((zone) => zone.minimumAccess === 'contributor' || zone.minimumAccess === 'owner');
 
@@ -83,6 +89,9 @@ export function EnvironmentNavigation({ zones, activeZone, brand, onActiveZoneNa
                   onNavigate={activeZone === zone.id && onActiveZoneNavigate ? (event) => {
                     event.preventDefault();
                     onActiveZoneNavigate();
+                  } : activeZone !== zone.id && onOtherZoneNavigate ? (event) => {
+                    event.preventDefault();
+                    onOtherZoneNavigate(zone);
                   } : undefined}
                 >
                   <ZoneLinkContents Icon={Icon} label={zone.shortLabel} />
@@ -102,10 +111,10 @@ export function EnvironmentNavigation({ zones, activeZone, brand, onActiveZoneNa
         }}
       >
         {coreZones.map((zone) => (
-          <MobileZoneButton key={zone.id} zone={zone} activeZone={activeZone} onActiveZoneNavigate={onActiveZoneNavigate} />
+          <MobileZoneButton key={zone.id} zone={zone} activeZone={activeZone} onActiveZoneNavigate={onActiveZoneNavigate} onOtherZoneNavigate={onOtherZoneNavigate} />
         ))}
         {protectedZones.length === 1 ? (
-          <MobileZoneButton zone={protectedZones[0]!} activeZone={activeZone} onActiveZoneNavigate={onActiveZoneNavigate} />
+          <MobileZoneButton zone={protectedZones[0]!} activeZone={activeZone} onActiveZoneNavigate={onActiveZoneNavigate} onOtherZoneNavigate={onOtherZoneNavigate} />
         ) : protectedZones.length > 1 ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -116,7 +125,7 @@ export function EnvironmentNavigation({ zones, activeZone, brand, onActiveZoneNa
             <DropdownMenuContent className={styles.mobileMoreMenu} side="top" align="end">
               {protectedZones.map((zone) => {
                 const Icon = ZONE_ICONS[zone.id];
-                return <DropdownMenuItem key={zone.id} asChild><Link href={zone.href} prefetch={true}><Icon aria-hidden="true" />{zone.label}</Link></DropdownMenuItem>;
+                return <DropdownMenuItem key={zone.id} asChild><Link href={zone.href} prefetch={true} onNavigate={onOtherZoneNavigate ? (event) => { event.preventDefault(); onOtherZoneNavigate(zone); } : undefined}><Icon aria-hidden="true" />{zone.label}</Link></DropdownMenuItem>;
               })}
             </DropdownMenuContent>
           </DropdownMenu>
