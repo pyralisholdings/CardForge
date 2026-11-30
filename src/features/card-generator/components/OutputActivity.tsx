@@ -8,7 +8,7 @@ import { readReadyOutput, removeReadyOutput, ReadyOutputUnavailableError, type R
 export type PrintPngArtworkReview = { setName?: string; warningCount: number; examples: { label?: string; ppi: number }[] };
 export type OutputFormChoices = { fileType: 'pdf' | 'png' | 'jpeg'; pngLayout: 'individual' | 'print' | 'spritesheet' | 'tabletop'; pdfLayout: 'sheets' | 'cards'; tabletopQuality: 'standard' | 'high-detail'; spriteColumns: number; spriteRows: number };
 export const DEFAULT_OUTPUT_FORM_CHOICES: OutputFormChoices = { fileType: 'pdf', pngLayout: 'individual', pdfLayout: 'sheets', tabletopQuality: 'standard', spriteColumns: 4, spriteRows: 4 };
-type Activity = { name: string; phase: 'restoring' | 'running' | 'checking' | 'removing' | 'ready' | 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed'; done?: number; total?: number; unit?: 'faces'; detail?: string; printPngArtworkReview?: PrintPngArtworkReview; persistence?: 'device' | 'session'; canSaveAgain?: boolean; unavailable?: boolean; partial?: boolean; canCancel?: boolean };
+type Activity = { name: string; fileName?: string; phase: 'restoring' | 'running' | 'checking' | 'removing' | 'ready' | 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed'; done?: number; total?: number; unit?: 'faces'; detail?: string; printPngArtworkReview?: PrintPngArtworkReview; persistence?: 'device' | 'session'; canSaveAgain?: boolean; unavailable?: boolean; partial?: boolean; canCancel?: boolean };
 type Handle = { signal: AbortSignal; stopAcceptingCancellation: () => void; isCurrent: () => boolean; progress: (done: number, total: number, unit?: 'faces') => void; stage: (detail: string) => void; hold: (output: ReadyOutput, detail: string) => void; finish: (phase: 'saved' | 'cancelled' | 'requested' | 'print-requested' | 'failed', detail?: string, printPngArtworkReview?: PrintPngArtworkReview) => void; complete: (output: ReadyOutput, validate?: () => Promise<void>) => boolean };
 type OutputActivity = { activity: Activity | null; formChoices: ReadonlyMap<string, OutputFormChoices>; updateFormChoices: (setId: string, update: Partial<OutputFormChoices>) => void; begin: (name: string, options?: { retained?: boolean; cancellable?: boolean }) => Handle | null; cancel: () => void; dismiss: () => void; saveAgain: () => Promise<void>; remove: () => Promise<void>; saving: boolean };
 const Context = createContext<OutputActivity | null>(null);
@@ -52,7 +52,7 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
         if (!mounted || epoch !== loadVersion.current || next !== getProjectPersistenceScope()) return;
         if (output) {
           ready.current = { scope: next, output };
-          if (!active.current) setActivity({ name: output.name, phase: 'ready', persistence: output.persistence, canSaveAgain: output.canSaveAgain, unavailable: output.unavailable, partial: output.partial });
+          if (!active.current) setActivity({ name: output.name, fileName: output.fileName, phase: 'ready', persistence: output.persistence, canSaveAgain: output.canSaveAgain, unavailable: output.unavailable, partial: output.partial });
         } else if (!active.current) setActivity(previous => previous?.phase === 'restoring' ? null : previous);
       }).catch(error => {
         if (mounted && epoch === loadVersion.current && !active.current) setActivity({ name: 'Prepared output', phase: 'failed', detail: error instanceof Error ? error.message : 'Could not check browser storage. Try again before preparing another copy.' });
@@ -63,7 +63,7 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
   }, []);
   const begin = useCallback((name: string, options?: { retained?: boolean; cancellable?: boolean }): Handle | null => {
     if (active.current || (restoring.current && options?.retained) || handoff.current.busy()) return null;
-    if (ready.current && options?.retained) { setActivity({ name: ready.current.output.name, phase: 'ready', persistence: ready.current.output.persistence, canSaveAgain: ready.current.output.canSaveAgain, unavailable: ready.current.output.unavailable, partial: ready.current.output.partial, detail: 'Remove this copy before preparing another.' }); return null; }
+    if (ready.current && options?.retained) { setActivity({ name: ready.current.output.name, fileName: ready.current.output.fileName, phase: 'ready', persistence: ready.current.output.persistence, canSaveAgain: ready.current.output.canSaveAgain, unavailable: ready.current.output.unavailable, partial: ready.current.output.partial, detail: 'Remove this copy before preparing another.' }); return null; }
     const capturedScope = scope.current; const epoch = ++version.current;
     if (capturedScope === 'unscoped-disabled' || capturedScope !== getProjectPersistenceScope()) return null;
     const controller = new AbortController();
@@ -85,7 +85,7 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
         active.current = false;
         if (cancellation.current === controller) cancellation.current = null;
         const previous = ready.current;
-        if (previous) setActivity({ name: previous.output.name, phase: 'ready', persistence: previous.output.persistence, canSaveAgain: previous.output.canSaveAgain, unavailable: previous.output.unavailable, partial: previous.output.partial, printPngArtworkReview, detail: phase === 'saved' ? `${name}: saved to the selected location.` : phase === 'cancelled' ? `${name}: save cancelled.` : phase === 'requested' ? `${name}: download requested. Check your browser downloads.` : phase === 'print-requested' ? `${name}: browser print requested.` : `${name}: export failed. ${detail ?? 'Retry from Output.'}` });
+        if (previous) setActivity({ name: previous.output.name, fileName: previous.output.fileName, phase: 'ready', persistence: previous.output.persistence, canSaveAgain: previous.output.canSaveAgain, unavailable: previous.output.unavailable, partial: previous.output.partial, printPngArtworkReview, detail: phase === 'saved' ? `${name}: saved to the selected location.` : phase === 'cancelled' ? `${name}: save cancelled.` : phase === 'requested' ? `${name}: download requested. Check your browser downloads.` : phase === 'print-requested' ? `${name}: browser print requested.` : `${name}: export failed. ${detail ?? 'Retry from Output.'}` });
         else setActivity({ name, phase, detail, printPngArtworkReview });
       } },
       hold: (output, detail) => {
@@ -94,15 +94,15 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
         if (cancellation.current === controller) cancellation.current = null;
         const held = { ...output, canSaveAgain: false };
         ready.current = { scope: capturedScope, output: held };
-        setActivity({ name: output.name, phase: 'ready', persistence: output.persistence, canSaveAgain: false, unavailable: output.unavailable, partial: output.partial, detail });
+        setActivity({ name: output.name, fileName: output.fileName, phase: 'ready', persistence: output.persistence, canSaveAgain: false, unavailable: output.unavailable, partial: output.partial, detail });
       },
       complete: (output, validate) => {
         if (!current()) return false;
         active.current = false;
         if (cancellation.current === controller) cancellation.current = null;
         ready.current = { scope: capturedScope, output, validate };
-        try { requestOutputDownload(output.blob, output.fileName); setActivity({ name, phase: 'ready', persistence: output.persistence, canSaveAgain: true, detail: 'Download requested. Check your browser downloads.' }); return true; }
-        catch { setActivity({ name, phase: 'ready', persistence: output.persistence, detail: 'Download could not be requested. Try the previous file again.' }); return false; }
+        try { requestOutputDownload(output.blob, output.fileName); setActivity({ name, fileName: output.fileName, phase: 'ready', persistence: output.persistence, canSaveAgain: true, detail: 'Download requested. Check your browser downloads.' }); return true; }
+        catch { setActivity({ name, fileName: output.fileName, phase: 'ready', persistence: output.persistence, detail: 'Download could not be requested. Try the previous file again.' }); return false; }
       },
     };
   }, []);
@@ -119,20 +119,20 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
     const token = handoff.current.begin();
     if (!token) return;
     setSaving(true);
-    setActivity({ name: selected.output.name, phase: 'checking', persistence: selected.output.persistence });
+    setActivity({ name: selected.output.name, fileName: selected.output.fileName, phase: 'checking', persistence: selected.output.persistence });
     try {
       const refreshed = await prepareReadyOutputHandoff(selected.scope, selected.output, () => lifetime.current && ready.current === selected && selected.scope === getProjectPersistenceScope(), selected.validate);
       if (!refreshed) return;
       requestOutputDownload(refreshed.blob, refreshed.fileName);
-      setActivity({ name: selected.output.name, phase: 'ready', persistence: selected.output.persistence, detail: 'Download requested. Check your browser downloads.' });
+      setActivity({ name: selected.output.name, fileName: selected.output.fileName, phase: 'ready', persistence: selected.output.persistence, detail: 'Download requested. Check your browser downloads.' });
     } catch (error) {
       if (ready.current === selected) {
         if (error instanceof ReadyOutputUnavailableError && selected.output.blob instanceof File) {
           const unavailable = { ...selected.output, canSaveAgain: false, unavailable: true, storageFile: selected.output.blob.name, storageSize: selected.output.blob.size };
           ready.current = { ...selected, output: unavailable };
-          setActivity({ name: unavailable.name, phase: 'ready', persistence: unavailable.persistence, canSaveAgain: false, unavailable: true, detail: error.message });
+          setActivity({ name: unavailable.name, fileName: unavailable.fileName, phase: 'ready', persistence: unavailable.persistence, canSaveAgain: false, unavailable: true, detail: error.message });
         }
-        else setActivity({ name: selected.output.name, phase: 'ready', persistence: selected.output.persistence, detail: error instanceof Error ? error.message : 'The download could not be requested.' });
+        else setActivity({ name: selected.output.name, fileName: selected.output.fileName, phase: 'ready', persistence: selected.output.persistence, detail: error instanceof Error ? error.message : 'The download could not be requested.' });
       }
     } finally { if (handoff.current.finish(token)) setSaving(false); }
   }, [saving]);
@@ -153,12 +153,12 @@ export function OutputActivityProvider({ children }: { children: ReactNode }) {
         const next = await readReadyOutput(selected.scope);
         if (ready.current !== selected || selected.scope !== getProjectPersistenceScope()) return;
         ready.current = next ? { scope: selected.scope, output: next } : null;
-        setActivity(next ? { name: next.name, phase: 'ready', persistence: next.persistence, canSaveAgain: next.canSaveAgain, unavailable: next.unavailable, partial: next.partial } : null);
+        setActivity(next ? { name: next.name, fileName: next.fileName, phase: 'ready', persistence: next.persistence, canSaveAgain: next.canSaveAgain, unavailable: next.unavailable, partial: next.partial } : null);
       }
     } catch (error) {
       if (ready.current === selected) {
         if (removed) { ready.current = null; setActivity({ name: 'Prepared output', phase: 'failed', detail: 'The selected copy was removed, but storage could not be checked for other copies. Reload Output before preparing another.' }); }
-        else setActivity({ name: selected.output.name, phase: 'ready', persistence: selected.output.persistence, canSaveAgain: selected.output.canSaveAgain, unavailable: selected.output.unavailable, partial: selected.output.partial, detail: error instanceof Error ? error.message : 'Could not remove the prepared copy.' });
+        else setActivity({ name: selected.output.name, fileName: selected.output.fileName, phase: 'ready', persistence: selected.output.persistence, canSaveAgain: selected.output.canSaveAgain, unavailable: selected.output.unavailable, partial: selected.output.partial, detail: error instanceof Error ? error.message : 'Could not remove the prepared copy.' });
       }
     } finally { if (handoff.current.finish(token)) setSaving(false); }
   }, [saving]);
@@ -189,7 +189,7 @@ export function OutputActivityStatus() {
         : activity.phase === 'print-requested' ? `${activity.name}: browser print requested. ${activity.detail ?? ''}`
         : `${activity.name}: export failed. ${activity.detail ?? 'Retry from Output.'}`;
   return <span role="status" aria-live="polite" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-    {message}{activity.phase === 'running' && activity.canCancel ? <button type="button" onClick={output.cancel}>Cancel export</button> : null}{(activity.phase === 'ready' || activity.phase === 'checking') && activity.canSaveAgain !== false ? <button type="button" disabled={output.saving} onClick={() => void output.saveAgain()}>{activity.phase === 'checking' ? 'Checking…' : /^(PNG|JPEG) set(?: ·|$)/.test(activity.name) ? 'Download previous ZIP' : 'Download previous file'}</button> : null}
+    {message}{activity.phase === 'running' && activity.canCancel ? <button type="button" onClick={output.cancel}>Cancel export</button> : null}{(activity.phase === 'ready' || activity.phase === 'checking') && activity.canSaveAgain !== false ? <button type="button" disabled={output.saving} onClick={() => void output.saveAgain()}>{activity.phase === 'checking' ? 'Checking…' : /\.zip$/i.test(activity.fileName ?? '') ? 'Download previous ZIP' : 'Download previous file'}</button> : null}
     {activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing' ? <button type="button" disabled={output.saving} onClick={() => void output.remove()}>{activity.phase === 'removing' ? 'Removing…' : activity.partial ? 'Remove interrupted output' : 'Remove prepared copy'}</button> : null}
     {activity.phase !== 'restoring' && activity.phase !== 'running' && activity.phase !== 'checking' && activity.phase !== 'removing' && activity.phase !== 'ready' ? <button type="button" onClick={output.dismiss} aria-label="Dismiss export status">Dismiss</button> : null}
   </span>;

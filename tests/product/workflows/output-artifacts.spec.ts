@@ -445,6 +445,25 @@ for (const width of [390, 1440]) test(`prepared ZIP remains clearly identified a
   await expect(page.getByRole('combobox', { name: 'File type' })).toHaveText('JPEG');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
+  if (width === 390) {
+    await page.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('cardforge-output-ready-v1');
+      const entries = dir as FileSystemDirectoryHandle & { entries(): AsyncIterableIterator<[string, FileSystemHandle]> };
+      for await (const [name, handle] of entries.entries()) {
+        if (!name.endsWith('.json') || handle.kind !== 'file') continue;
+        const file = handle as FileSystemFileHandle;
+        const manifest = JSON.parse(await (await file.getFile()).text());
+        manifest.name = 'Archived artwork';
+        const writer = await file.createWritable();
+        await writer.write(JSON.stringify(manifest));
+        await writer.close();
+      }
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const restored = page.getByRole('status').filter({ hasText: 'Archived artwork:' });
+    await expect(restored).toContainText('Previous export ready on this device. Excludes later edits.');
+    await expect(restored.getByRole('button', { name: 'Download previous ZIP', exact: true })).toBeVisible();
+  }
 });
 
 test('cancels a PNG set after a face, discards its partial ZIP, and retries', async ({ page }, testInfo) => {
