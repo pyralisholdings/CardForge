@@ -194,9 +194,10 @@ export function OutputActivityStatus() {
     {activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing' ? <button type="button" disabled={output.saving} onClick={() => void output.remove()}>{activity.phase === 'removing' ? 'Removing…' : activity.partial ? 'Remove interrupted output' : 'Remove prepared copy'}</button> : null}
     {activity.phase !== 'restoring' && activity.phase !== 'running' && activity.phase !== 'checking' && activity.phase !== 'removing' && activity.phase !== 'ready' ? <button type="button" onClick={output.dismiss} aria-label="Dismiss export status">Dismiss</button> : null}
   </span>;
-  if (activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing') {
-    return <Popover><PopoverTrigger asChild><button type="button" className="shrink-0 text-xs underline underline-offset-2">{activity.partial || activity.unavailable ? 'Output needs attention' : 'Prepared output'}</button></PopoverTrigger>
-      <PopoverContent align="start" side="top" className="max-w-[calc(100vw-2rem)]">{details}</PopoverContent></Popover>;
-  }
-  return details;
+  const prepared = activity.phase === 'ready' || activity.phase === 'checking' || activity.phase === 'removing';
+  const announcement = activity.phase === 'ready' ? activity.partial || activity.unavailable ? 'Output needs attention. Open Output needs attention for recovery.' : 'Prepared output is ready. Open Prepared output for options.' : activity.phase === 'checking' ? 'Checking prepared output.' : activity.phase === 'removing' ? 'Removing prepared output.' : '';
+  return <><span role="status" aria-live="polite" className="sr-only">{announcement}</span>{prepared
+    ? <Popover><PopoverTrigger asChild><button type="button" className="shrink-0 text-xs underline underline-offset-2">{activity.partial || activity.unavailable ? 'Output needs attention' : 'Prepared output'}</button></PopoverTrigger>
+      <PopoverContent align="start" side="top" className="max-w-[calc(100vw-2rem)]">{details}</PopoverContent></Popover>
+    : details}</>;
 }

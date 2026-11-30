@@ -265,10 +265,6 @@ body {
     gap: 0.5rem;
   }
 
-  @media (max-width: 360px) {
-    .cardforge-maker-mobile-switcher { gap: 0.125rem; }
-  }
-
   .cardforge-mobile-overlay-backdrop,
   .cardforge-mobile-overlay-close {
     display: none;

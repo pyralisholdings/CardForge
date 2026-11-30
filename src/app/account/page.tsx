@@ -85,7 +85,7 @@ export default async function AccountPage({
     hasBillingIntent: checkoutStatus !== null || initialPlanIntent !== null,
   });
   const needsPlans = activeSection === 'profile';
-  const needsAccountContent = activeSection === 'library';
+  const needsAccountContent = activeSection === 'library' || activeSection === 'profile';
   const needsBusinessIdentity = activeSection === 'desk' || activeSection === 'library';
   const [identity, basePlans, productAccessPrices, accountContentBlocks, businessIdentity, experienceSettings] = await Promise.all([
     getCurrentCardforgeUserAccess().catch((error) => {
@@ -197,11 +197,13 @@ export default async function AccountPage({
           persistenceScope={persistenceScope}
           isSignedIn={entitlement.isSignedIn}
           canUseProjectFiles={entitlement.capabilities.canUseProjectFiles}
+          signInReturnTo={activeSection === 'profile' ? '/account?section=profile&utility=storage' : '/account?section=library&tool=locations'}
         />}
         connectedAssets={<ConnectedPersonalLibraryPanel
           embedded
           isSignedIn={entitlement.isSignedIn}
           canUseConnectedStorage={entitlement.capabilities.canUseProjectFiles}
+          signInReturnTo={activeSection === 'profile' ? '/account?section=profile&utility=storage' : '/account?section=library&tool=locations'}
         />}
       />
     </SiteContentProvider>
@@ -242,12 +244,13 @@ export default async function AccountPage({
         <AccountProfileEnvironment
           persistenceScope={persistenceScope}
           storageConnections={storageConnections}
+          storageResult={storageStatus === 'google-drive-connected' ? { title: 'Google Drive connected', message: 'Choose an existing project folder or create a new one before saving projects to Drive.' } : storageStatus === 'google-drive-error' ? { title: 'Google Drive could not be connected', message: (params.message ?? 'Review Locations & connections and try again. Existing work remains unchanged.').slice(0, 240) } : null}
           defaultAutosaveDelaySeconds={experienceSettings.studioAutosaveDelaySeconds}
           checkoutStatus={checkoutStatus}
           initialAuthConfigured={authConfigured}
           initialContributorAccess={contributorAccess}
           initialPlanIntent={initialPlanIntent}
-          initialUtility={params.utility === 'billing' || checkoutStatus !== null || initialPlanIntent !== null || params.section === 'billing' ? 'billing' : params.utility === 'identity' ? 'identity' : params.utility === 'contributor' ? 'contributor' : params.utility === 'owner' && isOwner ? 'owner' : null}
+          initialUtility={params.utility === 'billing' || checkoutStatus !== null || initialPlanIntent !== null || params.section === 'billing' ? 'billing' : params.utility === 'storage' || storageStatus !== null ? 'storage' : params.utility === 'identity' ? 'identity' : params.utility === 'contributor' ? 'contributor' : params.utility === 'owner' && isOwner ? 'owner' : null}
           initialOwnerWorkspace={params.ownerWorkspace === 'audience' || params.ownerWorkspace === 'governance' ? params.ownerWorkspace : 'overview'}
           plans={plans}
         />

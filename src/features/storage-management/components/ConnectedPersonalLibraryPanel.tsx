@@ -31,10 +31,12 @@ export function ConnectedPersonalLibraryPanel({
   canUseConnectedStorage,
   embedded = false,
   isSignedIn,
+  signInReturnTo = '/account?section=library&tool=locations',
 }: {
   canUseConnectedStorage: boolean;
   embedded?: boolean;
   isSignedIn: boolean;
+  signInReturnTo?: string;
 }) {
   const { toast } = useToast();
   const [library, setLibrary] = useState<PersonalLibraryListResult | null>(null);
@@ -149,7 +151,7 @@ export function ConnectedPersonalLibraryPanel({
         <div className="mt-4 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface)] p-3">
           <p className="text-sm text-[var(--cf-text-muted)]">Sign in to build a connected personal library.</p>
           <Button asChild className="mt-3" size="sm">
-            <Link href={createAuthRouteHref('/sign-in', '/account?section=library&tool=locations')} prefetch={false}>
+            <Link href={createAuthRouteHref('/sign-in', signInReturnTo)} prefetch={false}>
               <LogIn className="mr-2 h-4 w-4" /> Sign in to connect
             </Link>
           </Button>

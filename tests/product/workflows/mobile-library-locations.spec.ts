@@ -399,6 +399,12 @@ test.describe('mobile Library location tools', () => {
       await opener.evaluate(element => element.addEventListener('click', () => { (window as typeof window & { profileOpenScroll?: number }).profileOpenScroll = window.scrollY; }, { capture: true, once: true }));
       await opener.click();
       profileScroll = await page.evaluate(() => (window as typeof window & { profileOpenScroll?: number }).profileOpenScroll ?? 0);
+      await expect(page.getByRole('region', { name: 'Locations & connections', exact: true })).toBeVisible();
+      expect(await page.evaluate(() => new URLSearchParams(location.search).get('utility'))).toBe('storage');
+      await page.goBack();
+      await expect(opener).toBeFocused();
+      await page.goForward();
+      await expect(page.getByRole('region', { name: 'Locations & connections', exact: true })).toBeVisible();
     }
     const tool = page.getByRole('region', { name: 'Locations & connections', exact: true });
     if (width < 768) {

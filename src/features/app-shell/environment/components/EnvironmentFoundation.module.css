@@ -489,6 +489,8 @@
   overflow: hidden;
 }
 
+.toolLayer[data-rail-owned="true"] .toolPanelWorkspace { --cf-workspace-close-reserve: 0.125rem; }
+
 .toolLayer[data-scene-visible="true"] .toolPanel {
   background: transparent;
   box-shadow: none;

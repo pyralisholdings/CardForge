@@ -159,6 +159,11 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
     const main = await page.locator('main[data-scene-viewport]').boundingBox();
     return Boolean(panel && main && Math.abs(panel.y - main.y) <= 1 && Math.abs(panel.height - main.height) <= 1);
   }).toBe(true);
+  if (width < 768) {
+    const ready = page.getByRole('toolbar', { name: 'Canvas controls' }).getByText('Ready', { exact: true });
+    await expect(ready).toBeVisible();
+    await expect.poll(() => ready.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  }
   const screenshot = testInfo.outputPath('library-design-shared-rail.png');
   await page.screenshot({ path: screenshot });
   await testInfo.attach('library-design-shared-rail', { path: screenshot, contentType: 'image/png' });

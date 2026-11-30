@@ -890,10 +890,10 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
       {!activeTool ? <Button type="button" size="icon" variant="ghost" aria-label="Back to Library" title="Back to Library" onClick={returnToCollection}><ArrowLeft aria-hidden="true" /></Button> : null}
       <strong className="min-w-0 flex-1 truncate">{activeTool ? toolTitles[activeTool] : selectedLocalSet?.name ?? 'Opening Set'}</strong>
       {activeTool ? <Button id="library-tool-close" data-tool-safe-action type="button" size="sm" variant="outline" aria-label={toolCloseLabels[activeTool]} onClick={() => toolCloseControl.current?.()}><X aria-hidden="true" />Done</Button> : null}
-      {!activeTool && selectedLocalSet && currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <>
-        <Button type="button" size="sm" variant="outline" onClick={() => runPersonalAction('library.open', currentItem.personal)}>Open on Desk</Button>
+      {!activeTool && selectedLocalSet ? <>
+        {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" size="sm" variant="outline" onClick={() => runPersonalAction('library.open', currentItem.personal)}>Open on Desk</Button> : null}
         <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" size="icon" variant="ghost" aria-label="More Set actions"><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!experience.capabilities.canUseProjectFiles} onSelect={() => openItemLocations(currentItem.personal)}>Save &amp; move</DropdownMenuItem>
+          {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <DropdownMenuItem disabled={!experience.capabilities.canUseProjectFiles} onSelect={() => openItemLocations(currentItem.personal)}>Save &amp; move</DropdownMenuItem> : null}
           <DropdownMenuItem onSelect={() => { void downloadSelectedSet(); }}>Download Set</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>
       </> : null}
