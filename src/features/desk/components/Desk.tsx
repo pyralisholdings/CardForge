@@ -52,6 +52,7 @@ import {
 } from '@/features/project/client/ui';
 import {
   getAccountLibraryWorkPreview,
+  DefaultWorkLocationControl,
   SetTrashDialog,
   StorageLocationProvider,
   WorkLocationDialog,
@@ -418,7 +419,7 @@ function DeskContent({
     if (contextDepth !== 'set') setTouchMultiSelect(false);
   }, [contextDepth]);
 
-  const toolName = storageOpen ? 'Locations & connections'
+  const toolName = storageOpen ? 'Locations'
     : remoteWorkspaceItem?.references.campaignId ? 'Campaign workspace'
       : remoteWorkspaceItem?.references.pipelineLineageId ? 'Published work'
         : activeTool?.toolId === 'design' ? 'Design'
@@ -548,7 +549,7 @@ function DeskContent({
             return true;
           },
         } : undefined} /><PublicAuthControls /></>}
-        showPrimaryAction={!focusedItem}
+        showPrimaryAction={!focusedItem && !storageOpen && !activeTool}
         primaryAction={zoneAction('desk.create-set', 'New Set', 'tool-opened')}
         contextBand={contextDepth === 'desk' && (!focusedItem || focusedLocalSetId) ? undefined : <DeskContextRail
           depth={contextDepth === 'desk' && focusedItem && !focusedLocalSetId ? 'work' : contextDepth}
@@ -817,6 +818,7 @@ function DeskContent({
           manageHistory={false}
           railOwned
         >
+          <DefaultWorkLocationControl isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} driveConnected={Boolean(projection.driveConnection?.connected && projection.driveConnection.rootFolderId)} localFolderSupported={projection.localFolderSupported} />
           <StorageLocationProvider key={persistenceScope} projection={projection} isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} onDeviceRemoved={(id) => { if (id === focusedLocalSetId) resetToDesk(); }}>
             {storageConnections ?? <EnvironmentBoundaryNotice title="Location tools are unavailable" message="CardForge could not compose the location controls. Existing work remains unchanged." />}
           </StorageLocationProvider>

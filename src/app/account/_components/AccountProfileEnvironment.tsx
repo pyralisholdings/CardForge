@@ -269,7 +269,7 @@ function AccountProfileContent({
       detail={null}
       actions={actions}
       accountControl={<PublicAuthControls />}
-      contextBand={activeUtility ? <div className="flex min-w-0 items-center gap-2"><strong className="min-w-0 flex-1 truncate">{activeUtility === 'storage' ? 'Locations & connections' : activeUtility === 'billing' ? 'Plan & billing' : activeUtility === 'identity' ? 'Identity & security' : activeUtility === 'owner' ? 'Owner access' : 'Contributor'}</strong><Button data-tool-safe-action type="button" size="sm" variant="outline" aria-label="Close profile tool" onClick={() => toolCloseControl.current?.()}><X aria-hidden="true" />Done</Button></div> : undefined}
+      contextBand={activeUtility ? <div className="flex min-w-0 items-center gap-2"><strong className="min-w-0 flex-1 truncate">{activeUtility === 'storage' ? 'Locations' : activeUtility === 'billing' ? 'Plan & billing' : activeUtility === 'identity' ? 'Identity & security' : activeUtility === 'owner' ? 'Owner access' : 'Contributor'}</strong><Button data-tool-safe-action type="button" size="sm" variant="outline" aria-label="Close profile tool" onClick={() => toolCloseControl.current?.()}><X aria-hidden="true" />Done</Button></div> : undefined}
       search={activeUtility ? undefined : <EnvironmentSearch label="Search Profile utilities" value={query} onChange={setQuery} inputRef={searchRef} />}
       showPrimaryAction={false}
       surfaceRef={surfaceRef}

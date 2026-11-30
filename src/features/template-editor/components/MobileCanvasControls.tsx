@@ -59,7 +59,7 @@ export function MobileCanvasControls({
       ) : null}
       <span className="min-w-0 flex-1 px-1 text-center">
         <span className="block truncate text-xs font-semibold text-[var(--cf-text)]">{templateName || 'Untitled Template'}</span>
-        <span className={cn('mt-0.5 block text-[10px] uppercase tracking-[0.12em]', isDirty ? 'text-[var(--cf-accent-text)]' : 'text-[#8f95a3]')}>{isDirty ? 'Unsaved' : 'Ready'}</span>
+        <span className={cn('mt-0.5 block truncate text-[10px] uppercase tracking-[0.12em]', isDirty ? 'text-[var(--cf-accent-text)]' : 'text-[#8f95a3]')}>{isDirty ? 'Unsaved' : 'Ready'}</span>
       </span>
       <Button type="button" size="icon" variant="outline" aria-label="Edit selected element" className={cn(makerTheme.toolButton, 'h-10 w-10 shrink-0')} onClick={onOpenInspector}>
         <PanelRight className="h-4 w-4" />

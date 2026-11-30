@@ -128,7 +128,7 @@ export function DeskContextRail(props: DeskContextRailProps) {
         {focused && !toolFocused ? <Button type="button" size="sm" variant="outline" className={styles.contextReturn} title={backLabel} onClick={artifactFocused ? props.onBack : props.onReturnToDesk}>
           <ArrowLeft aria-hidden="true" /><span>{backLabel}</span>
         </Button> : null}
-        {artifactFocused || toolFocused ? <Button type="button" size="sm" variant="ghost" className={styles.contextReturn} onClick={props.onReturnToDesk} aria-label="Return to Desk" title="Return to Desk">
+        {artifactFocused ? <Button type="button" size="sm" variant="ghost" className={styles.contextReturn} onClick={props.onReturnToDesk} aria-label="Return to Desk" title="Return to Desk">
           <Home aria-hidden="true" /><span>Desk</span>
         </Button> : null}
         <div className={styles.contextIdentity}>

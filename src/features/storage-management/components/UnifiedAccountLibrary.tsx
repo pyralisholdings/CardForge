@@ -834,7 +834,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   };
   const toolTitles: Record<LibraryToolId, string> = {
     'review-manage': 'Review & manage', 'pipeline-operations': 'Pipeline operations', 'revise-existing': 'Revise existing',
-    locations: 'Locations & connections', contribute: 'Submit & revise', 'edit-contribution': 'Edit submission',
+    locations: 'Locations', contribute: 'Submit & revise', 'edit-contribution': 'Edit submission',
     design: 'Design Template', 'card-edit': `Edit ${cardEditSession?.cardName ?? 'card'}`,
   };
   const toolCloseLabels: Record<LibraryToolId, string> = {
@@ -907,7 +907,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         setToolStack([]); setTrashReviewNotice(null); setSharedTrashMode(false); setRevisionMode(false); setScope('pipeline'); setRequestedReviewNotice(target); return true;
       },
     } : undefined} /><PublicAuthControls /></>}
-    search={openedSetId ? undefined : <EnvironmentSearch id="library-global-search" label={`Search ${activeScope}`} value={projection.query} onChange={projection.setQuery} inputRef={searchRef} disabled={Boolean(activeTool)} />}
+    search={activeTool || openedSetId ? undefined : <EnvironmentSearch id="library-global-search" label={`Search ${activeScope}`} value={projection.query} onChange={projection.setQuery} inputRef={searchRef} />}
     focusReturnId={selection.focusReturnId ?? undefined}
     surfaceRef={surfaceRef}
     statusContent={<>

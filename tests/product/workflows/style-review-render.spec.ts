@@ -102,6 +102,9 @@ for (const width of [390, 1440]) test(`@golden Library same-name Style and Divid
   await expect(tile('svg-gilded').locator('img')).toBeVisible();
   await expect(tile('style-gilded').locator('[aria-label="Gilded Filigree style preview"]')).toHaveCSS('background-color', 'rgb(255, 215, 0)');
   await expect(tile('missing-svg')).toContainText('Preview unavailable');
+  await tile('svg-gilded').click();
+  await expect(page.getByTestId('selected-identity')).toHaveText('pipeline:svg-gilded');
+  await expect(detail()).toHaveCount(0);
   await tile('svg-gilded').dblclick();
   await expect(page.getByTestId('selected-identity')).toHaveText('pipeline:svg-gilded');
   const image = detail().locator('img'); await expect(image).toHaveAttribute('src', '/synthetic-divider.svg');
