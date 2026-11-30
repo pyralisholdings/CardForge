@@ -188,10 +188,9 @@ function DeskContent({
   const [designIntent, setDesignIntent] = useState<DesignToolIntent | null>(null);
   const [storageOpen, setStorageOpen] = useState(false);
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
-  const cardEdit = useCardEditLifecycle(persistenceScope);
-  const clearCardEdit = cardEdit.clear;
+  const cardEdit = useCardEditLifecycle<AccountLibraryItem>(persistenceScope, true);
   const artifactEditSession = cardEdit.session;
-  const [artifactEditItem, setArtifactEditItem] = useState<AccountLibraryItem | null>(null);
+  const artifactEditItem = cardEdit.presentation;
   const artifactEditId = artifactEditSession?.card.uniqueId ?? null;
   const [artifactDiscardOpen, setArtifactDiscardOpen] = useState(false);
   const [touchMultiSelect, setTouchMultiSelect] = useState(false);
@@ -392,7 +391,8 @@ function DeskContent({
   const focusedArtifact = focusedArtifactId
     ? focusedCards.find((card) => card.uniqueId === focusedArtifactId) ?? null
     : null;
-  const artifactEditing = Boolean(focusedArtifactId && artifactEditId === focusedArtifactId);
+  const artifactEditing = Boolean(focusedArtifactId && artifactEditId === focusedArtifactId
+    && artifactEditSession?.scope === persistenceScope && artifactEditSession.setId === interactionSession.focusPath.setId);
   // A removed Set must not unmount the editor before the creator can copy a
   // rejected draft. Never carry this presentation across persistence scopes.
   const retainedEditItem = artifactEditing && artifactEditSession?.scope === persistenceScope ? artifactEditItem : null;
@@ -444,28 +444,21 @@ function DeskContent({
     setDesignIntent({ kind: 'artifact-design', artifactIds, face, templateId: template.id });
     if (activeTool?.toolId !== 'design') openContextStudio(focusedLocalSetId, 'design', template.id);
   };
-  useEffect(() => {
-    // An account/workspace switch closes the draft to prevent it crossing scopes.
-    if (artifactEditSession && (artifactEditId !== focusedArtifactId || artifactEditSession.scope !== persistenceScope)) {
-      clearCardEdit();
-      setArtifactEditItem(null);
-    }
-  }, [artifactEditId, artifactEditSession, clearCardEdit, focusedArtifactId, persistenceScope]);
-  useEffect(() => { setArtifactEditItem(null); pendingArtifactExitRef.current = null; setArtifactDiscardOpen(false); }, [persistenceScope]);
+  useEffect(() => { pendingArtifactExitRef.current = null; setArtifactDiscardOpen(false); }, [persistenceScope]);
   useEffect(() => {
     const pending = pendingArtifactExitRef.current;
     if (pending && pending.session !== artifactEditSession) { pendingArtifactExitRef.current = null; setArtifactDiscardOpen(false); }
   }, [artifactEditSession]);
   const startArtifactEdit = (artifactId: string) => {
-    if (!focusedLocalSetId || !cardEdit.begin(focusedLocalSetId, artifactId)) { toast({ title: 'Card unavailable', description: 'Refresh this Set before editing. No work was changed.', variant: 'destructive' }); return; }
-    setArtifactEditItem(focusedItem);
+    if (cardEdit.session && cardEdit.dirty) { toast({ title: 'Card draft still open', description: `Return to ${cardEdit.session.cardName} to save or discard your draft before editing another card.` }); return; }
+    if (!focusedLocalSetId || !cardEdit.begin(focusedLocalSetId, artifactId, focusedItem ?? undefined)) { toast({ title: 'Card unavailable', description: 'Refresh this Set before editing. No work was changed.', variant: 'destructive' }); return; }
   };
   const finishArtifactEdit = () => {
     cardEdit.clear();
-    setArtifactEditItem(null);
   };
   const requestArtifactExit = (afterExit: () => void) => {
-    if (!artifactEditing || cardEdit.requestClose() === 'closed') {
+    if (!artifactEditing) { afterExit(); return; }
+    if (cardEdit.requestClose() === 'closed') {
       finishArtifactEdit();
       afterExit();
       return;
@@ -620,6 +613,12 @@ function DeskContent({
         />}
         statusContent={<>
           <OutputActivityStatus />
+          {cardEdit.dirty && artifactEditSession && !artifactEditing ? <EnvironmentStatus
+            label={`Resume draft · ${artifactEditSession.cardName}`}
+            tone="warning"
+            title={`Return to your unsaved card in ${artifactEditItem?.name ?? 'its Set'}`}
+            onClick={() => projection.router.push(`/account?${new URLSearchParams({ focus: `set:${artifactEditSession.setId}`, artifact: artifactEditSession.card.uniqueId })}`)}
+          /> : null}
           <EnvironmentStatus label={projection.isLoading ? 'Refreshing workspace' : `${visibleWork.length} visible work`} tone={projection.isLoading ? 'warning' : 'neutral'} />
           <EnvironmentStatus label={storageStatusLabel} icon={HardDrive} tone={storageNeedsAttention ? 'warning' : 'success'} onClick={() => setStorageOpen(true)} title="Open Locations & connections" />
           <EnvironmentStatus label={saveStatusLabel} tone={browserSaveStatus === 'failed' ? 'danger' : browserSaveStatus === 'saving' ? 'warning' : 'success'} onClick={requestBrowserWorkspaceRecovery} title="Open browser workspace, recovery, and backup tools" />
@@ -736,11 +735,13 @@ function DeskContent({
               onMoveTargetChange={setMoveTargetId}
               onMoveSelected={moveSelectedCards}
               onEditSelected={(artifactId) => { if (artifactId) startArtifactEdit(artifactId); }}
-              editingArtifactId={artifactEditId}
-              editingCard={artifactEditSession?.scope === persistenceScope ? artifactEditSession.card : null}
+              editingArtifactId={artifactEditSession?.setId === interactionSession.focusPath.setId ? artifactEditId : null}
+              editingCard={artifactEditSession?.scope === persistenceScope && artifactEditSession.setId === interactionSession.focusPath.setId ? artifactEditSession.card : null}
               editingCardName={artifactEditSession?.scope === persistenceScope ? artifactEditSession.cardName : null}
               onCancelArtifactEdit={() => requestArtifactExit(() => undefined)}
-              onArtifactEditDirtyChange={cardEdit.setDirty}
+              onArtifactEditDirtyChange={(dirty) => { if (artifactEditing) cardEdit.setDirty(dirty); }}
+              editDraft={artifactEditing ? cardEdit.draft : null}
+              onEditDraftChange={cardEdit.setDraft}
               onSaveArtifact={(card) => {
                 const result = cardEdit.save(card);
                 if (result.kind === 'saved') { finishArtifactEdit(); return true; }

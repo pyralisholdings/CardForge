@@ -250,11 +250,6 @@ export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtif
       // The in-place governance layer owns its pushed entry and dirty/uncertain Back decision.
       if (externalHistoryRef.current) return;
       const current = currentRef.current;
-      if (cardEditExitRef.current.dirty && cardEditExitRef.current.request && !bypassDirtyCloseRef.current) {
-        pushSnapshot(current);
-        cardEditExitRef.current.request(() => { bypassDirtyCloseRef.current = true; requestHistoryBackRef.current(); });
-        return;
-      }
       const activeTool = current.session.toolStack.at(-1);
       if (activeTool?.dirty && !bypassDirtyCloseRef.current) {
         pushSnapshot(current);
@@ -313,6 +308,7 @@ export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtif
     };
     commitReturnSnapshot(next, true);
   }, [commitReturnSnapshot, setDirtyCloseRequested]);
+
   requestHistoryBackRef.current = requestHistoryBack;
 
   useEffect(() => {

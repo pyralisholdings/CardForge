@@ -623,7 +623,7 @@ test.describe('mobile Library location tools', () => {
   });
 
   test('@golden edits a focused Artifact in place without overlapping the mobile stage, inspector, or rails', async ({ page }) => {
-    await seedGuestScaleWorkspace(page, 100, { cardLimit: 5, exportSample: true });
+    await seedGuestScaleWorkspace(page, 100, { cardLimit: 5, exportSample: true, staleToolTemplate: true });
     await page.setViewportSize({ width: 320, height: 667 });
     await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await openScaleSet(page, 100);
@@ -633,6 +633,13 @@ test.describe('mobile Library location tools', () => {
     await boardCard.press('Enter');
 
     const workspace = page.locator('[data-focused-artifact-workspace]');
+    await page.getByRole('button', { name: 'Browse this Set' }).click();
+    await page.getByRole('button', { name: 'Open Artifact to the right' }).click();
+    const focusedCard = page.locator('[data-focused-artifact-workspace] button[data-focused="true"][data-artifact-id]');
+    const forwardCardId = await focusedCard.getAttribute('data-artifact-id');
+    expect(forwardCardId).not.toBe('scale-card-1');
+    await page.goBack();
+    await expect(focusedCard).toHaveAttribute('data-artifact-id', 'scale-card-1');
     await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(workspace).toHaveAttribute('data-editing', 'true');
 
@@ -648,24 +655,37 @@ test.describe('mobile Library location tools', () => {
     await expect(titleInput).toHaveValue('Scale Card 0001');
     await titleInput.fill('Draft Mobile Artifact');
     await expect(page.locator('[data-scene-depth="edit"]')).toContainText('Draft Mobile Artifact');
+    await page.getByRole('button', { name: /Show back of/ }).click();
+    await page.getByRole('button', { name: 'All fields', exact: true }).click();
+    await expect(titleInput).toHaveValue('Back · Scale Card 0001');
+    await titleInput.fill('Draft Back Artifact');
+    await page.goForward();
+    await expect(focusedCard).toHaveAttribute('data-artifact-id', forwardCardId!);
     await page.goBack();
-    await expect(page.getByRole('alertdialog', { name: 'Discard unsaved card changes?' })).toBeVisible();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(workspace).toHaveAttribute('data-editing', 'true');
+    await page.getByRole('button', { name: 'All fields', exact: true }).click();
+    await expect(titleInput).toHaveValue('Draft Back Artifact');
+    await page.getByRole('button', { name: /Show front of/ }).click();
+    await page.locator('[data-field-element-id="scale-template-title"]').tap();
+    await expect(titleInput).toHaveValue('Draft Mobile Artifact');
+    await page.goBack();
+    await expect(workspace).toHaveCount(0);
+    await expect(boardCard).toContainText('Scale Card 0001');
+    await page.goForward();
+    await expect(workspace).toHaveAttribute('data-editing', 'true');
+    await page.locator('[data-field-element-id="scale-template-title"]').tap();
+    await expect(titleInput).toHaveValue('Draft Mobile Artifact');
+    await page.goBack();
+    await expect(workspace).toHaveCount(0);
+    await page.getByRole('button', { name: 'Resume draft · Scale Card 0001', exact: true }).click();
+    await expect(workspace).toHaveAttribute('data-editing', 'true');
+    await page.locator('[data-field-element-id="scale-template-title"]').tap();
     await expect(titleInput).toHaveValue('Draft Mobile Artifact');
     await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Back to Set', exact: true }).focus();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('alertdialog', { name: 'Discard unsaved card changes?' })).toBeVisible();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
     await expect(titleInput).toHaveValue('Draft Mobile Artifact');
-    await page.goBack();
-    await page.getByRole('alertdialog', { name: 'Discard unsaved card changes?' }).getByRole('button', { name: 'Discard changes', exact: true }).click();
-    await expect(workspace).toHaveCount(0);
-    await expect(boardCard).toContainText('Scale Card 0001');
-    await boardCard.focus();
-    await boardCard.press('Enter');
-    await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.locator('[data-field-element-id="scale-template-title"]').tap();
-    await page.getByRole('textbox', { name: 'Card Name', exact: true }).fill('Draft Mobile Artifact');
     await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Library', exact: true }).click();
     await expect(page.getByRole('alertdialog', { name: 'Discard unsaved card changes?' })).toContainText('Scale Card 0001');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -713,4 +733,32 @@ test.describe('mobile Library location tools', () => {
     await page.getByText('100 Card Scale Set', { exact: true }).first().click();
     await expect(page.getByRole('button', { name: 'Edit Saved Mobile Artifact', exact: true })).toBeVisible();
   });
+  test('recovers a retained card draft when its Set is removed from the device', async ({ page }) => {
+    await seedGuestScaleWorkspace(page, 100, { cardLimit: 5, exportSample: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await openScaleSet(page, 100);
+    const card = page.locator('button[data-artifact-id="scale-card-1"]');
+    await card.focus();
+    await card.press('Enter');
+    await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'All fields', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Card Name', exact: true }).fill('Recoverable card draft');
+    await page.goBack();
+    await expect(page.locator('[data-focused-artifact-workspace]')).toHaveCount(0);
+    await page.goBack();
+    await page.getByRole('button', { name: 'Actions for 100 Card Scale Set', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Trash', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete selected copies', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Resume draft · Scale Card 0001', exact: true }).click();
+    const workspace = page.locator('[data-focused-artifact-workspace]');
+    await expect(workspace).toHaveAttribute('data-editing', 'true');
+    await workspace.getByRole('button', { name: 'All fields', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Card Name', exact: true })).toHaveValue('Recoverable card draft');
+    await workspace.getByRole('button', { name: 'Save & Done', exact: true }).click();
+    await expect(page.getByText('Card was not updated', { exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Card Name', exact: true })).toHaveValue('Recoverable card draft');
+  });
+
 });

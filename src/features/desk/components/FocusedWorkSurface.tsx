@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { CardFace, CardSet, CardSetOrganization } from '@/domain/cards';
 import type { DisplayCard } from '@/domain/rendering';
+import type { CardEditDraft } from '@/features/project/client/useCardEditLifecycle';
 import type { TCGCardTemplate } from '@/domain/templates';
 import { setCreatorLens, useEnvironmentToolLifecycle, type CreatorInteractionSession } from '@/features/app-shell/client/environment';
 import { getArtifactWorkState } from '@/features/card-generator/client';
@@ -78,6 +79,8 @@ export interface FocusedWorkSurfaceProps {
   editingCardName: string | null;
   onCancelArtifactEdit: () => void;
   onArtifactEditDirtyChange: (dirty: boolean) => void;
+  editDraft: CardEditDraft | null;
+  onEditDraftChange: (draft: CardEditDraft, dirty: boolean) => void;
   onSaveArtifact: (card: DisplayCard) => boolean;
   onDesignArtifact: (card: DisplayCard, face: CardFace) => void;
   onDuplicateSelected: () => void;
@@ -191,7 +194,7 @@ export function FocusedWorkSurface(props: FocusedWorkSurfaceProps) {
           stageRef={props.stageRef} onFocusArtifact={props.onFocusArtifact} onReturnToSet={props.onReturnToSet}
           onEditArtifact={props.onEditSelected} editingArtifactId={props.editingArtifactId}
           editingCardName={props.editingCardName}
-          onCancelArtifactEdit={props.onCancelArtifactEdit} onArtifactEditDirtyChange={props.onArtifactEditDirtyChange}
+          onCancelArtifactEdit={props.onCancelArtifactEdit} onArtifactEditDirtyChange={props.onArtifactEditDirtyChange} editDraft={props.editDraft} onEditDraftChange={props.onEditDraftChange}
           onSaveArtifact={props.onSaveArtifact} onDesignArtifact={props.onDesignArtifact} onMoveArtifacts={props.onMoveArtifacts}
           onMoveTemplates={(positions) => {
             const referencedTemplateIds = new Set(templateEntries.map((entry) => entry.template.id).filter((id): id is string => Boolean(id)));

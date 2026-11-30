@@ -38,8 +38,8 @@ const workspaceStateFor = (
       { key: 'requiredFixture', elementId: 'required-fixture', label: 'Required Fixture', type: 'text', required: true },
     ];
   }
-  const staleTemplate = { ...fixture.userTemplates[0]!, id: 'unrelated-template', name: 'Unrelated Template' };
-  const backingTemplate = { ...fixture.userTemplates[0]!, id: 'scale-back', name: 'Scale Fixture Back', templateUsage: 'back-preset' as const };
+  const staleTemplate = { ...structuredClone(fixture.userTemplates[0]!), id: 'unrelated-template', name: 'Unrelated Template' };
+  const backingTemplate = { ...structuredClone(fixture.userTemplates[0]!), id: 'scale-back', name: 'Scale Fixture Back', templateUsage: 'back-preset' as const };
   const mixedTemplate = { ...fixture.userTemplates[0]!, id: 'scale-template-variant', name: 'Scale Fixture Variant Template' };
   if (templateContent) {
     for (const template of [fixture.userTemplates[0]!, backingTemplate]) {
