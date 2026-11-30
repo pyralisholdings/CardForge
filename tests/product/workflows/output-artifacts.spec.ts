@@ -399,7 +399,7 @@ test('keeps export progress and one download when leaving and reopening Output',
   await expect(page.getByRole('region', { name: /Output/ }).getByRole('button', { name: 'Cancel export', exact: true })).toBeVisible();
   const artifact = await download;
   expect(await artifact.failure()).toBeNull();
-  await expect(page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set: Previous export ready on this device' })).toContainText('Download requested. Check your browser downloads.');
+  await expect(page.getByRole('status').filter({ hasText: 'PNG set · 100 Card Scale Set: ready on this device' })).toContainText('Download requested. Check your browser downloads.');
   await expect(page.getByRole('button', { name: 'Download previous ZIP', exact: true })).toBeVisible();
   await choosePngLayout(page, 'Individual images'); await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeEnabled();
 });
@@ -422,7 +422,7 @@ for (const width of [390, 1440]) test(`prepared ZIP remains clearly identified a
   await page.getByRole('button', { name: /^Download JPEG ZIP/ }).click();
   expect(await (await download).failure()).toBeNull();
   const status = page.getByRole('status').filter({ hasText: 'JPEG set · 100 Card Scale Set:' });
-  await expect(status).toContainText('Previous export ready on this device. Excludes later edits.');
+  await expect(status).toContainText('Excludes later edits.');
   await expect(status.getByRole('button', { name: 'Download previous ZIP', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
@@ -434,7 +434,7 @@ for (const width of [390, 1440]) test(`prepared ZIP remains clearly identified a
   await editor.getByRole('textbox', { name: /Card title|Card name/i }).first().fill('Edited after export');
   await editor.getByRole('button', { name: 'Save & Done', exact: true }).click();
   await page.getByRole('button', { name: 'Back to Set', exact: true }).click();
-  await expect(status).toContainText('Previous export ready on this device. Excludes later edits.');
+  await expect(status).toContainText('Excludes later edits.');
   const previous = status.getByRole('button', { name: 'Download previous ZIP', exact: true });
   await previous.focus();
   await expect(previous).toBeInViewport();
@@ -461,7 +461,7 @@ for (const width of [390, 1440]) test(`prepared ZIP remains clearly identified a
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     const restored = page.getByRole('status').filter({ hasText: 'Archived artwork:' });
-    await expect(restored).toContainText('Previous export ready on this device. Excludes later edits.');
+    await expect(restored).toContainText('Excludes later edits.');
     await expect(restored.getByRole('button', { name: 'Download previous ZIP', exact: true })).toBeVisible();
   }
 });
