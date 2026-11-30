@@ -274,20 +274,29 @@ export function useDeskSpatialLayout({
       setSceneReady(true);
     }
   }, [focused, positionsResolved, visibleItemIds.length]);
-  const measureVisibleWork = useCallback(() => {
+  const collectWorldItems = useCallback((): DeskWorldItemRect[] => {
     const world = workWorldRef.current;
-    if (!world) return;
-    const next = collectDeskWorldItems({
+    if (!world) return [];
+    // React may have computed a newer camera before its transform is committed.
+    // Divide the rendered rectangles by the rendered world scale, not that newer target.
+    const renderedTransform = new DOMMatrixReadOnly(getComputedStyle(world).transform);
+    const renderedScale = Math.hypot(renderedTransform.a, renderedTransform.b);
+    return collectDeskWorldItems({
       tiles: world.querySelectorAll<HTMLElement>('[data-desk-set-object-id]:not([aria-hidden="true"])'),
       bounds: world.getBoundingClientRect(),
-      projection: { scale: cameraApiRef.current?.zoom ?? 1 },
+      projection: { scale: renderedScale },
       positions,
     });
+  }, [positions]);
+
+  const measureVisibleWork = useCallback(() => {
+    if (!workWorldRef.current) return;
+    const next = collectWorldItems();
     setFramingItems((current) => {
       const signature = (items: DeskWorldItemRect[]) => items.map((item) => `${item.id}:${item.x}:${item.y}:${item.width}:${item.height}`).join('|');
       return signature(current) === signature(next) ? current : next;
     });
-  }, [positions]);
+  }, [collectWorldItems]);
 
   // Camera measurements must not restart the scene's reveal deadline.
   useLayoutEffect(() => {
@@ -325,17 +334,6 @@ export function useDeskSpatialLayout({
       if (settleTimeout !== null) clearTimeout(settleTimeout);
     };
   }, [focused, itemIds.length, itemKey, measureVisibleWork, positionKey, positionsResolved, visibleItemKey]);
-
-  const collectWorldItems = useCallback((): DeskWorldItemRect[] => {
-    const world = workWorldRef.current;
-    if (!world) return [];
-    return collectDeskWorldItems({
-      tiles: world.querySelectorAll<HTMLElement>('[data-desk-set-object-id]:not([aria-hidden="true"])'),
-      bounds: world.getBoundingClientRect(),
-      projection: { scale: camera.zoom },
-      positions,
-    });
-  }, [camera.zoom, positions]);
 
   const persistPositions = useCallback((changed: Record<string, DeskWorldPosition>) => {
     if (resolvedPositionKey !== positionKey) return;

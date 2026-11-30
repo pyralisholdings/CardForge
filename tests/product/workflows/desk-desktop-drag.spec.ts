@@ -523,6 +523,30 @@ for (const width of [390, 1280]) test(`returns to the same Desk after a Library 
   expect(await page.evaluate(() => (window as typeof window & { deskReturnWaits: string[] }).deskReturnWaits)).toEqual([]);
 });
 
+test('Fit Selection with reduced motion keeps Library navigation and Desk return usable', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, additionalSets: 1 });
+  await page.goto('/account', { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 60_000 });
+  const set = page.getByRole('button', { name: /^(Select|Selected) 100 Card Scale Set/ });
+  await set.click();
+  await page.getByRole('button', { name: 'Quick actions', exact: true }).click();
+  await page.getByRole('button', { name: 'Fit Selection', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Library', exact: true }).first().click();
+  await expect(page.locator('[data-library-surface]')).toBeVisible();
+  await page.getByRole('link', { name: 'Desk', exact: true }).first().click();
+  await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 60_000 });
+  await expect(set).toHaveAttribute('aria-pressed', 'true');
+  const viewport = page.locator('[data-desk-viewport]');
+  await expect(viewport).toHaveAttribute('data-camera-mode', 'fit-selection');
+  const zoom = await viewport.getAttribute('data-zoom');
+  await page.waitForTimeout(500);
+  await expect(viewport).toHaveAttribute('data-zoom', zoom!);
+});
+
 test('does not restore a Desk view after an unseen newer workspace', async ({ page, context }) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(15_000);
