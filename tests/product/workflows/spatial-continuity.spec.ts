@@ -32,6 +32,17 @@ test.describe('persistent Artifact scene', () => {
     const set = page.getByRole('button', { name: /^(Select|Selected) 100 Card Scale Set/ });
     await set.click();
     await set.press('Enter');
+    const inlineRail = page.locator('[data-desk-context-rail][data-depth="set"]');
+    const inlineSearch = page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true });
+    for (const width of [640, 700, 767]) {
+      await page.setViewportSize({ width, height: 585 });
+      await inlineSearch.focus();
+      await expect(inlineSearch).toBeFocused(); await expect(inlineSearch).toBeInViewport();
+      expect((await inlineSearch.boundingBox())!.width).toBeGreaterThanOrEqual(80);
+      await expect(inlineRail.getByRole('button', { name: 'Back to Desk', exact: true })).toBeInViewport();
+      await expect(inlineRail.getByRole('button', { name: 'More Set actions', exact: true })).toBeInViewport();
+      await expect(inlineRail.getByText('100 Card Scale Set', { exact: true })).toBeInViewport();
+    }
     for (const width of [768, 800]) {
       await page.setViewportSize({ width, height: 585 });
       const rail = page.locator('[data-desk-context-rail][data-depth="set"]');
