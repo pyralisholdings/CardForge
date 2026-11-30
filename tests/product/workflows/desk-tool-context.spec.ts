@@ -831,9 +831,12 @@ test('@golden waits for catalog Templates before opening a deep-linked Generate 
   });
   await page.goto('/account?focus=set%3Ascale-set-100&tool=generate', { waitUntil: 'domcontentloaded' });
   await requestStarted;
-  await expect(page.locator('#deck-front-template')).toHaveCount(0);
+  const setup = page.getByRole('button', { name: /Card setup/ });
+  await expect(setup).toHaveCount(0);
   releaseCatalog();
-  await expect(page.locator('#deck-front-template')).toContainText('Scale Fixture Template', { timeout: 30_000 });
+  await expect(setup).toBeVisible({ timeout: 30_000 });
+  await setup.click();
+  await expect(page.locator('#deck-front-template')).toContainText('Scale Fixture Template');
   await expect(page.locator('#deck-backing-template')).toContainText('Scale Fixture Back');
 });
 
