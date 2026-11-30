@@ -37,7 +37,7 @@ test('@golden gives an empty Set one creation next step before output controls',
   await expect(output.getByText(/Return to Desk, then create a design or generate cards/)).toBeVisible();
   await expect(output.getByText('Individual image profile', { exact: true })).toHaveCount(0);
   await expect(output.getByRole('button', { name: /^Download PNG set/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Return to Desk', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('empty-set-output.png') });
 });
 
@@ -391,7 +391,7 @@ test('keeps export progress and one download when leaving and reopening Output',
   const status = page.getByRole('status').filter({ hasText: /PNG set · 100 Card Scale Set:.*(?:Rendering|Finalizing)/ });
   await expect(status).toBeVisible();
   await rail.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.getByRole('searchbox', { name: 'Search cards in this Set' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search cards in this Set' })).toBeVisible();
   await expect(status).toBeVisible();
   await openOutput();
   await expect(page.getByRole('button', { name: /^Download PNG set/ })).toBeDisabled();

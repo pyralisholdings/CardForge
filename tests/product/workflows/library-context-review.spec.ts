@@ -1495,7 +1495,7 @@ for (const mode of ['success','activity','readback','uncertain','unstructured','
 for(const mode of ['healthy','refresh','invalidation','unknown','unknownPartial','unknownMalformed','unknownWrongId','unknownUnavailable','unknownTimeout','unknownOpaque','rejected'])test(`@golden actual Library vote receipt ${mode} preserves exact outcome`,async({page})=>{
  await mount(page,`?queueActual=1&scope=pipeline&voteReceipt=${mode}`);
  await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
- await page.getByLabel('pipeline Library objects').locator('article').first().click();
+ await page.getByLabel('pipeline Library objects').locator('article').first().locator('button[id^="library-object-"]').dblclick();
  const vote=page.getByRole('button',{name:/Vote up on/}).first();await expect(vote).toBeEnabled();await vote.click();
  if(mode.startsWith('unknown')){
   await expect(page.getByText('Vote not confirmed',{exact:true})).toBeVisible();
@@ -1513,7 +1513,7 @@ for(const mode of ['healthy','refresh','invalidation','unknown','unknownPartial'
 for (const oldResult of ['success', 'failure'] as const) test(`@golden Library exact heart read wins over older collection ${oldResult}`, async ({ page }) => {
   await mount(page, `?queueActual=1&scope=pipeline&heartRace=${oldResult}`);
   await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
-  await page.getByLabel('pipeline Library objects').locator('article').first().click();
+  await page.getByLabel('pipeline Library objects').locator('article').first().locator('button[id^="library-object-"]').dblclick();
   const heart = page.getByRole('button', { name: /^Heart / }).first();
   await expect(heart).toBeEnabled();
   await heart.click();
@@ -1538,7 +1538,7 @@ for (const oldResult of ['success', 'failure'] as const) test(`@golden Library e
 for (const state of ['Pending', 'Unavailable'] as const) test(`@golden Library committed vote retains exact state when refresh is ${state}`, async ({ page }) => {
   await mount(page, `?queueActual=1&scope=pipeline&voteReceipt=committed${state}`);
   await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
-  await page.getByLabel('pipeline Library objects').locator('article').first().click();
+  await page.getByLabel('pipeline Library objects').locator('article').first().locator('button[id^="library-object-"]').dblclick();
   const vote = page.getByRole('button', { name: /Vote up on/ }).first();
   await vote.click();
   if (state === 'Pending') {
@@ -1566,7 +1566,7 @@ for (const state of ['Pending', 'Unavailable'] as const) test(`@golden Library c
 test('@golden Library refreshes exact displayed vote after another feedback event', async ({ page }) => {
   await mount(page, '?queueActual=1&scope=pipeline&voteReceipt=committedExternal');
   await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
-  await page.getByLabel('pipeline Library objects').locator('article').first().click();
+  await page.getByLabel('pipeline Library objects').locator('article').first().locator('button[id^="library-object-"]').dblclick();
   const up = page.getByRole('button', { name: /Vote up on/ }).first();
   const down = page.getByRole('button', { name: /Vote down on/ }).first();
   await up.click();
