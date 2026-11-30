@@ -28,7 +28,7 @@ export function EnvironmentSearch({ id, label, value, onChange, inputRef, disabl
     requestAnimationFrame(() => triggerRef.current?.focus());
   };
   return <div className={styles.search} data-environment-search data-open={open} onKeyDown={event => { if (event.key === 'Escape' && compact && open) { event.preventDefault(); event.stopPropagation(); close(); } }}>
-    <button ref={triggerRef} type="button" className={styles.openButton} aria-label={label} aria-expanded={open} title={value ? `${label} (filter active)` : label} data-has-value={Boolean(value)} disabled={disabled} onClick={() => ref.current?.focus()}><Search aria-hidden="true" size={20} /></button>
+    <button ref={triggerRef} type="button" className={styles.openButton} aria-label={label} aria-expanded={open} title={value ? `${label} (filter active)` : label} data-has-value={Boolean(value)} disabled={disabled} onClick={() => { setOpen(true); requestAnimationFrame(() => ref.current?.focus()); }}><Search aria-hidden="true" size={20} /></button>
     <div className={styles.inputWrap}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[var(--cf-text-subtle)]" />
       <Input id={id} ref={ref} type="search" aria-label={label} placeholder={label} disabled={disabled} tabIndex={compact && !open ? -1 : undefined} aria-hidden={compact && !open ? true : undefined} value={value} onFocus={() => setOpen(true)} onChange={event => onChange(event.target.value)} className="h-11 min-w-0 w-full pl-8 pr-11 [&::-webkit-search-cancel-button]:appearance-none" />

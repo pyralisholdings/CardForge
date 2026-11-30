@@ -186,11 +186,18 @@ test.describe('mobile Desk controls', () => {
     const search = page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true });
     for (const width of [320, 390, 767]) {
       await page.setViewportSize({ width, height: 844 });
+      if (width < 640) {
+        const trigger = page.getByRole('button', { name: 'Search cards in this Set', exact: true });
+        await expectTouchTarget(trigger);
+        await trigger.tap();
+      }
       await expectTouchTarget(search);
       await expect(page.getByRole('searchbox')).toHaveCount(1);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+      if (width < 640) await page.getByRole('button', { name: 'Close search', exact: true }).tap();
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Search cards in this Set', exact: true }).tap();
     await search.fill('0001');
     const cards = page.locator('[data-desk-artifact-stage] [data-artifact-id]');
     await expect(cards).toHaveCount(1);
@@ -433,7 +440,11 @@ test.describe('mobile Desk controls', () => {
     await page.locator('[data-desk-context-rail][data-depth="tool"]').getByRole('button', { name: 'Done' }).tap();
     await expect(tool).toHaveCount(0);
     await expect(page.locator('[data-desk-context-rail][data-depth="set"]')).toBeVisible();
-    await expect(page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true })).toBeVisible();
+    const setSearch = page.getByRole('button', { name: 'Search cards in this Set', exact: true });
+    await expectTouchTarget(setSearch);
+    await setSearch.tap();
+    await expect(page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Close search', exact: true }).tap();
     await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'More Set actions', exact: true }).tap();
     await page.getByRole('menuitem', { name: 'Output', exact: true }).tap();
     await expect(page.getByRole('region', { name: 'Output Set', exact: true })).toBeVisible();
