@@ -34,6 +34,8 @@
 .objectTile:hover, .objectTile[data-selected="true"] { border-color: var(--cf-border-strong); background: var(--cf-surface-raised); }
 .objectTile[data-selected="true"] { box-shadow: inset 0 0 0 1px var(--cf-accent); }
 .objectButton { display: grid; width: 100%; min-width: 0; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.objectOpen { min-height: 2.75rem; width: 100%; border: 1px solid var(--cf-border-strong); color: var(--cf-accent-text); background: var(--cf-surface-raised); cursor: pointer; }
+.objectTile:not([data-selected="true"]) .objectOpen { visibility: hidden; }
 .objectMenu { position: absolute; z-index: 4; top: .45rem; right: .45rem; display: grid; width: 2.5rem; height: 2.5rem; place-items: center; border: 1px solid var(--cf-border-subtle); background: color-mix(in srgb, var(--cf-canvas) 90%, transparent); color: var(--cf-text-muted); opacity: 0; cursor: pointer; transition: opacity .16s ease, border-color .16s ease, color .16s ease; }
 .objectFlip { position: absolute; z-index: 4; top: .45rem; left: .45rem; display: grid; width: 2.5rem; height: 2.5rem; place-items: center; border: 1px solid var(--cf-border-subtle); background: color-mix(in srgb, var(--cf-canvas) 90%, transparent); color: var(--cf-accent-text); opacity: .82; cursor: pointer; transition: opacity .16s ease, border-color .16s ease, color .16s ease; }
 .objectTile:hover .objectMenu, .objectTile:focus-within .objectMenu { opacity: 1; }

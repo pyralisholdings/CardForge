@@ -78,11 +78,11 @@
   display: flex;
   flex-wrap: wrap;
   min-width: 0;
-  min-height: 3.25rem;
+  min-height: 2.75rem;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.25rem 0.75rem;
+  padding: 0;
 }
 
 .contextPath,
@@ -167,6 +167,14 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.25rem;
+}
+
+@media (min-width: 768px) and (max-width: 899px) {
+  .contextRail { flex-wrap: nowrap; gap: 0.35rem; }
+  .contextRail .contextPath { flex: 1 1 0; }
+  .contextRail .contextActions { flex: 0 0 auto; flex-wrap: nowrap; }
+  .contextRail .contextReturn span { display: none; }
+  .desktopSaveAction { display: none; }
 }
 
 .contextStatus,
@@ -302,27 +310,8 @@
   padding-inline: 0.5rem;
 }
 
-.searchField {
-  position: relative;
-  width: min(15rem, 100%);
-}
 
-.searchField svg {
-  position: absolute;
-  z-index: 1;
-  top: 50%;
-  left: 0.7rem;
-  width: 0.92rem;
-  height: 0.92rem;
-  transform: translateY(-50%);
-  color: var(--cf-text-subtle);
-  pointer-events: none;
-}
 
-.searchField input {
-  height: 2.2rem;
-  padding-left: 2rem;
-}
 
 .sourceSelect {
   height: 2.2rem;
@@ -425,9 +414,7 @@
 }
 
 @media (min-width: 1050px) and (max-width: 1400px) {
-  .searchField {
-    width: 13rem;
-  }
+
 
   /* Keep filter wrapping enabled. Selected-work actions and saved views can
      exceed the remaining laptop width; nowrap lets their hit targets overlap
@@ -1561,10 +1548,6 @@
     flex-wrap: nowrap;
   }
 
-  .contentToolbar > .searchField {
-    min-width: 0;
-    flex: 1 1 8rem;
-  }
 
   .selectionBar {
     min-width: 9rem;
@@ -1583,9 +1566,10 @@
   }
 
   .contextRail {
-    min-height: 3.5rem;
+    min-height: 2.75rem;
+    flex-wrap: nowrap;
     gap: 0.35rem;
-    padding: 0.3rem 0.45rem;
+    padding: 0;
   }
 
   .contextRail[data-depth="set"] {
@@ -1633,25 +1617,18 @@
 
   .contextBreadcrumbs strong:last-of-type {
     display: block;
-    overflow: visible;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     line-height: 1.15;
   }
 
   .contextRail[data-depth="tool"] .contextBreadcrumbs {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
+    flex-direction: row;
   }
 
   .contextRail[data-depth="tool"] .contextBreadcrumbs strong:nth-last-of-type(2) {
-    display: block;
-    max-width: 100%;
-    order: 1;
-    color: var(--cf-text-muted);
-    font-size: 0.67rem;
-    font-weight: 400;
+    display: none;
   }
 
   .contextActions {
@@ -1742,9 +1719,6 @@
     max-width: none;
   }
 
-  .searchField {
-    grid-column: 1;
-  }
 
   .sourceSelect {
     gap: 0.25rem;
@@ -1862,9 +1836,6 @@
     justify-content: flex-end;
   }
 
-  .searchField {
-    width: 100%;
-  }
 
   .workGrid {
     height: 100%;
@@ -1983,9 +1954,8 @@
   .focusWorkspace[data-has-selection="true"] .contentToolbar > [data-set-organization-trigger] {
     display: none;
   }
-  .contentToolbar > .searchField { flex: 1; width: auto; }
 
-  .contentToolbar > .searchField,
+
   .contentToolbar > .organizationToolbar,
   .contentToolbar > .selectionBar {
     grid-column: 1 / -1;

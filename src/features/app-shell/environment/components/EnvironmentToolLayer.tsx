@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from 'lucide-react';
-import { Component, useRef, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useEffect, useRef, type ErrorInfo, type MutableRefObject, type ReactNode } from 'react';
 import { useEnvironmentToolLifecycle } from './useEnvironmentToolLifecycle';
 
 import type { CreatorToolPresentation } from '../interactionSession';
@@ -23,6 +23,7 @@ interface EnvironmentToolLayerProps {
   presentation?: CreatorToolPresentation;
   railOwned?: boolean;
   sceneVisible?: boolean;
+  closeControlRef?: MutableRefObject<(() => void) | null>;
 }
 
 class ToolLayerErrorBoundary extends Component<{
@@ -67,6 +68,7 @@ export function EnvironmentToolLayer({
   presentation = 'sheet',
   railOwned = false,
   sceneVisible = false,
+  closeControlRef,
 }: EnvironmentToolLayerProps) {
   const workspace = presentation === 'floating' || presentation === 'inline';
   const modal = presentation === 'provider-handoff';
@@ -77,6 +79,11 @@ export function EnvironmentToolLayer({
   const { closeFromControl, navigationPrompt } = useEnvironmentToolLifecycle({
     id, dirty, closeBlocked, onClose, onDirtyCloseRequest, panelRef, closeButtonRef, modal, manageHistory,
   });
+  useEffect(() => {
+    if (!closeControlRef) return;
+    closeControlRef.current = closeFromControl;
+    return () => { if (closeControlRef.current === closeFromControl) closeControlRef.current = null; };
+  }, [closeControlRef, closeFromControl]);
 
   return (
     <><div className={`${styles.toolLayer} ${workspace ? styles.toolLayerWorkspace : ''} ${mobileToolAboveNavigation ? 'max-md:!z-[70]' : ''}`} role={modal ? 'dialog' : 'region'} aria-modal={modal || undefined} aria-labelledby={id} data-presentation={presentation} data-scene-visible={sceneVisible} data-rail-owned={railOwned || undefined} data-desk-tool-surface>

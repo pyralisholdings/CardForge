@@ -6,7 +6,7 @@ import { usePipelineReviewNotices } from '@/features/pipeline/client/review-noti
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { HardDrive } from 'lucide-react';
+import { ArrowLeft, HardDrive, MoreHorizontal, X } from 'lucide-react';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/components/ui/use-toast';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { DisplayCard } from '@/domain/rendering';
 import { getCardTitle } from '@/domain/cards';
 import { createGoogleDriveProjectThumbnail } from '@/features/card-generator/client';
@@ -23,7 +24,7 @@ import { PublicAuthControls } from '@/features/account/client/auth';
 import {
   ENVIRONMENT_ZONES, EnvironmentBoundaryNotice, EnvironmentSearch, EnvironmentShell, EnvironmentStatus, EnvironmentToolLayer, useEnvironmentToolLifecycle,
   closeEnvironmentDetail, closeEnvironmentToolSession, createSelectionSession, deriveEnvironmentPresentation, getVisibleEnvironmentZones,
-  openEnvironmentDetail, openEnvironmentToolSession, setEnvironmentToolSessionDirty,
+  openEnvironmentDetail, openEnvironmentToolSession, selectEnvironmentObject, setEnvironmentToolSessionDirty,
   type EnvironmentToolSession, type EnvironmentViewer, type SelectionSession,
 } from '@/features/app-shell/client/environment';
 import type { WorkbenchBusinessIdentity } from '@/features/creator-workbench/client';
@@ -123,6 +124,7 @@ interface UnifiedAccountLibraryProps {
 }
 
 export function UnifiedAccountLibrary({ persistenceScope, experience, businessIdentity, initialReturnContextKey = null, initialTool = null, initialCampaignNotice, storageConnections }: UnifiedAccountLibraryProps) {
+  const toolCloseControl = useRef<(() => void) | null>(null);
   const isSignedIn = experience.signedIn;
   const pipelineAccess = experience.contributor.canSubmit || experience.contributor.canReview || experience.contributor.canPublish;
   const projection = useAccountLibraryProjection({ persistenceScope, isSignedIn, manageLibraryView: true });
@@ -445,6 +447,11 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     const frame = requestAnimationFrame(() => setWorkspaceRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [openedSetId]);
+  useEffect(() => {
+    if (!activeTool) return;
+    const frame = requestAnimationFrame(() => document.getElementById('library-tool-close')?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [activeTool]);
   const selectedLocalSet = cardSets.find((set) => set.id === (openedSetId ?? (currentItem?.scope === 'personal' ? currentItem.personal.references.localSetId : undefined)));
   const downloadSelectedSet = useProjectDownload({ canUseProjectFiles: experience.capabilities.canUseProjectFiles, setId: selectedLocalSet?.id ?? null, toast });
   const hasLinkedDrive = Boolean(selectedLocalSet && currentItem?.scope === 'personal' && currentItem.personal.references.driveFileId);
@@ -580,6 +587,11 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     const params = new URLSearchParams({ section: 'library', scope: activeScope, tool: 'contribute' });
     if (setId) params.set('submitSet', setId);
     projection.router.replace(`/account?${params.toString()}`);
+  };
+  const selectItem = (item: LibraryViewItem) => {
+    setPreparationContext.current = { ...setPreparationContext.current };
+    const listOffset = collectionRef.current?.scrollTop ?? 0;
+    setSelection((current) => selectEnvironmentObject(closeEnvironmentDetail(current), { objectId: item.id, listOffset, focusReturnId: `library-object-${item.id}` }));
   };
   const inspectItem = (item: LibraryViewItem) => {
     setPreparationContext.current = { ...setPreparationContext.current };
@@ -773,9 +785,6 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   const setContents = selectedLocalSet ? (<div className="min-w-0"><div className="flex flex-wrap gap-1 border-b pb-3" aria-label="Set tools">
       <SetDirection key={`direction-${selectedLocalSet.id}`} set={selectedLocalSet} useLifecycle={useEnvironmentToolLifecycle} />
       <SetUpdates key={`updates-${selectedLocalSet.id}`} setId={selectedLocalSet.id} />
-      {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" variant="outline" onClick={() => runPersonalAction('library.open', currentItem.personal)}>Open on Desk</Button> : null}
-      {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" variant="outline" disabled={!experience.capabilities.canUseProjectFiles} onClick={() => openItemLocations(currentItem.personal)}>Save &amp; move</Button> : null}
-      <Button type="button" variant="outline" onClick={() => { void downloadSelectedSet(); }}>Download Set</Button>
     </div>
     {hasLinkedDrive ? <section className="space-y-2 border-t pt-4" aria-label="Google Drive save">
       <p role="status" className="text-sm text-muted-foreground">{driveWorkingSession.state.message}</p>
@@ -811,9 +820,28 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
 
   const scopeDefinition = scopeDefinitions.find((definition) => definition.id === activeScope)!;
   const presentation = deriveEnvironmentPresentation({
-    focusDepth: activeTool ? 'tool' : currentRecord ? 'object' : 'zone',
+    focusDepth: activeTool ? 'tool' : openedSetId || selection.detailOpen ? 'object' : 'zone',
     activity: activeTool === 'design' ? 'edit' : activeTool ? 'task' : 'none',
   });
+  const returnToCollection = () => {
+    const origin = openedSetContext;
+    setOpenedSet(null);
+    setSelection(closeEnvironmentDetail);
+    requestAnimationFrame(() => {
+      collectionRef.current?.scrollTo({ top: origin?.listOffset ?? 0 });
+      (document.getElementById(origin?.focusReturnId ?? '') ?? document.getElementById(`library-object-set:${openedSetId}`))?.focus({ preventScroll: true });
+    });
+  };
+  const toolTitles: Record<LibraryToolId, string> = {
+    'review-manage': 'Review & manage', 'pipeline-operations': 'Pipeline operations', 'revise-existing': 'Revise existing',
+    locations: 'Locations', contribute: 'Submit & revise', 'edit-contribution': 'Edit submission',
+    design: 'Design Template', 'card-edit': `Edit ${cardEditSession?.cardName ?? 'card'}`,
+  };
+  const toolCloseLabels: Record<LibraryToolId, string> = {
+    'review-manage': 'Close Pipeline tool', 'pipeline-operations': 'Close Pipeline tool', 'revise-existing': 'Close Pipeline tool',
+    locations: 'Close locations and connections', contribute: 'Close contribution tool', 'edit-contribution': 'Close submission editor',
+    design: 'Close Design', 'card-edit': 'Close card editor',
+  };
   return <>
   <EnvironmentShell
     ariaLabel="CardForge Library" brand={{ src: '/brand/cardforge-studio/brand-mark.svg', alt: 'CardForge' }} viewer={viewer}
@@ -857,7 +885,19 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     /> : undefined}</>}
     primaryDisabledReason={campaignExitReason}
     primaryAction={createLibraryZoneAction('library.create-set', 'New Set')}
-    showPrimaryAction={!activeTool}
+    showPrimaryAction={!activeTool && !openedSetId}
+    contextBand={activeTool || openedSetId ? <div className="flex min-w-0 items-center gap-2">
+      {!activeTool ? <Button type="button" size="icon" variant="ghost" aria-label="Back to Library" title="Back to Library" onClick={returnToCollection}><ArrowLeft aria-hidden="true" /></Button> : null}
+      <strong className="min-w-0 flex-1 truncate">{activeTool ? toolTitles[activeTool] : selectedLocalSet?.name ?? 'Opening Set'}</strong>
+      {activeTool ? <Button id="library-tool-close" data-tool-safe-action type="button" size="sm" variant="outline" aria-label={toolCloseLabels[activeTool]} onClick={() => toolCloseControl.current?.()}><X aria-hidden="true" />Done</Button> : null}
+      {!activeTool && selectedLocalSet ? <>
+        {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" size="sm" variant="outline" onClick={() => runPersonalAction('library.open', currentItem.personal)}>Open on Desk</Button> : null}
+        <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" size="icon" variant="ghost" aria-label="More Set actions"><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
+          {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <DropdownMenuItem disabled={!experience.capabilities.canUseProjectFiles} onSelect={() => openItemLocations(currentItem.personal)}>Save &amp; move</DropdownMenuItem> : null}
+          <DropdownMenuItem onSelect={() => { void downloadSelectedSet(); }}>Download Set</DropdownMenuItem>
+        </DropdownMenuContent></DropdownMenu>
+      </> : null}
+    </div> : undefined}
     actions={actions}
     accountControl={<><WorkspaceUpdateNotices pipelineReview={isSignedIn && experience.contributor.canReview ? {
       ...pipelineNotices,
@@ -867,12 +907,12 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         setToolStack([]); setTrashReviewNotice(null); setSharedTrashMode(false); setRevisionMode(false); setScope('pipeline'); setRequestedReviewNotice(target); return true;
       },
     } : undefined} /><PublicAuthControls /></>}
-    search={openedSetId ? undefined : <EnvironmentSearch id="library-global-search" label={`Search ${activeScope}`} value={projection.query} onChange={projection.setQuery} inputRef={searchRef} disabled={Boolean(activeTool)} />}
+    search={activeTool || openedSetId ? undefined : <EnvironmentSearch id="library-global-search" label={`Search ${activeScope}`} value={projection.query} onChange={projection.setQuery} inputRef={searchRef} />}
     focusReturnId={selection.focusReturnId ?? undefined}
     surfaceRef={surfaceRef}
     statusContent={<>
-      <EnvironmentStatus label={`${scopeDefinition.label} · ${activeStatus.label}`} tone={activeStatus.kind === 'unavailable' || activeStatus.kind === 'partial' ? 'warning' : activeStatus.kind === 'ready' ? 'success' : 'neutral'} />
       <EnvironmentStatus label="Storage" icon={HardDrive} tone={projection.failures.length ? 'warning' : 'success'} onClick={openLocations} title="Open Locations & connections" />
+      <EnvironmentStatus label={`${scopeDefinition.label} · ${activeStatus.label}`} tone={activeStatus.kind === 'unavailable' || activeStatus.kind === 'partial' ? 'warning' : activeStatus.kind === 'ready' ? 'success' : 'neutral'} />
       <EnvironmentStatus label={activeScope === 'campaigns' ? 'Marketing work' : activeLoading ? 'Loading objects' : `${unfilteredScopeItemCount} object${unfilteredScopeItemCount === 1 ? '' : 's'}`} tone={activeLoading ? 'warning' : 'neutral'} />
     </>}
     footerContent={activeTool ? <span>{activeTool === 'locations' ? 'Nothing moves between locations automatically' : activeTool === 'edit-contribution' ? 'Only your current Pipeline submission details will change' : activeTool === 'design' ? 'Design changes stay with the selected local Template' : activeTool === 'card-edit' ? 'Card changes update this local working copy' : 'Submission preserves the selected source until you confirm'}</span> : currentRecord ? <span>{currentRecord.title} selected</span> : <span>Work stays in its named location until you move it.</span>}
@@ -907,15 +947,15 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         } catch { setVoteAttempt({ ...voteAttempt, readConfirmed: false, message: voteAttempt.outcome === 'committed' ? 'Vote committed. Exact engagement is unavailable; read it before another vote.' : 'Exact engagement is unavailable. The vote remains unconfirmed; do not repeat it.' }); }
         finally { voteInFlight.current = false; setVotingId(null); }
       }}>Read exact vote engagement</button>{voteAttempt.readConfirmed ? <button type="button" disabled={Boolean(votingId)} onClick={() => setVoteAttempt(null)}>Allow a new explicit vote</button> : null}</div> : null}
-      <nav className={styles.scopeTabs} aria-label="Library scopes">
+      {!openedSetId && !activeTool ? <nav className={styles.scopeTabs} aria-label="Library scopes">
         {scopeDefinitions.map((definition) => <button key={definition.id} type="button" aria-current={activeScope === definition.id ? 'page' : undefined} disabled={Boolean(activeTool)} onClick={() => chooseScope(definition.id)}><span>{definition.label}</span><small>{definition.owner}</small></button>)}
-      </nav>
+      </nav> : null}
       {experience.owner && activeScope === 'pipeline' ? <button id="library-pipeline-operations" type="button" disabled={Boolean(activeTool)} className="border px-3 py-2 text-sm" onClick={() => {
         reviewReturn.current = { focus: document.activeElement as HTMLElement, scroll: surfaceRef.current?.scrollTop ?? 0 };
         openTool('pipeline-operations');
       }}>Pipeline operations</button> : null}
       {activeScope === 'pipeline' ? <PipelineContentHealthPanel catalog={shared.catalog} onClassified={shared.refresh} health={contentHealth} canRepair={experience.owner} canOpenObject={experience.owner || experience.contributor.canReview} onOpenObject={openHealthObject} /> : null}
-      {storageCallback ? <EnvironmentBoundaryNotice title={storageCallback.title} message={storageCallback.message} /> : null}
+      {storageCallback && activeTool !== 'locations' ? <EnvironmentBoundaryNotice title={storageCallback.title} message={storageCallback.message} /> : null}
       {activeScope === 'pipeline' && experience.owner && isSignedIn ? <LibraryRevisionQueueControls disabled={Boolean(activeTool)} revisions={revisionsEnabled} queue={revisionQueue} onModeChange={value => { setRevisionMode(value); setSelection(closeEnvironmentDetail); }} /> : null}
       <NewSetDialog renderPublishedSetDetails={set => set.submissionId ? <PipelineSourceDisclosure submissionId={set.submissionId} /> : <p className="text-xs">Exact source reactions are unavailable for this starter.</p>} createOpen={setStarters.createOpen} onCreateOpenChange={setStarters.setCreateOpen} onCreateWork={createSet} onSetFileOpened={focusCreatedSet} onCreatePublishedSet={set => { void setStarters.createFromPublishedSet(set); }} onRetryPublishedSets={setStarters.openCreateMenu} publishedSets={setStarters.publishedSets} publishedSetsLoading={setStarters.publishedSetsLoading} publishedSetsFailure={setStarters.publishedSetsFailure} creatingPublishedSetId={setStarters.creatingPublishedSetId} />
       {campaignExitReason ? <p role="status" className="px-3 py-2 text-sm text-[var(--cf-warning)]">{campaignExitReason}</p> : null}
@@ -925,7 +965,6 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         </button>
       </div> : null}
       {openedSetId ? <section ref={setWorkspaceRef} tabIndex={-1} inert={Boolean(activeTool)} aria-label={selectedLocalSet ? `Set ${selectedLocalSet.name}` : 'Opening Set'} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
-        <Button type="button" variant="ghost" onClick={() => { const origin = openedSetContext; setOpenedSet(null); setSelection(closeEnvironmentDetail); requestAnimationFrame(() => { collectionRef.current?.scrollTo({ top: origin?.listOffset ?? 0 }); (document.getElementById(origin?.focusReturnId ?? '') ?? document.getElementById(`library-object-set:${openedSetId}`))?.focus({ preventScroll: true }); }); }}>Back to Library</Button>
         {selectedLocalSet ? <><h2 className="font-serif text-2xl">{selectedLocalSet.name}</h2>{setContents}</> : activeLoading ? <p role="status">Preparing this Set…</p> : <p role="alert">This Set is unavailable in this browser workspace. Return to Library and check its location before opening it again.</p>}
       </section> : activeScope === 'pipeline' && isSignedIn && sharedTrashMode ? <SharedPipelineTrashCollection refreshEpoch={sharedTrashRefreshEpoch} noticeTarget={trashReviewNotice} onNoticeOpened={acknowledgePipelineNotice} onBrowseAll={() => setTrashReviewNotice(null)} actorScope={JSON.stringify([persistenceScope, isSignedIn, experience.owner, experience.contributor.active])} onOpenAuthorizedRevision={experience.owner ? async item => {
         if (activeTool || !sharedTrashMode || activeScope !== 'pipeline' || !experience.owner || !isSignedIn) return;
@@ -976,6 +1015,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         isOwner={experience.owner}
         onDensityChange={setDensity}
         onOpenContribution={() => openContributionTool()}
+        onSelect={selectItem}
         onOpenDetail={openDetail}
         onPersonalAction={runPersonalAction}
         onPublishedAction={runPublishedRowAction}
@@ -996,7 +1036,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         isVoteBlocked={isVoteBlocked}
       />}
       {(activeTool === 'review-manage' || activeTool === 'pipeline-operations' || activeTool === 'revise-existing') ? (
-        <EnvironmentToolLayer id="library-pipeline-context" eyebrow="Library Pipeline tool"
+        <EnvironmentToolLayer railOwned closeControlRef={toolCloseControl} id="library-pipeline-context" eyebrow="Library Pipeline tool"
           title={activeTool === 'pipeline-operations' ? 'Pipeline operations' : activeTool === 'revise-existing' ? 'Revise existing' : 'Review & manage'}
           summary={reviewTarget ? `Selected ${reviewTarget.assetId ?? reviewTarget.submissionId} · revision ${reviewTarget.revisionNumber ?? 'unassigned'} · ${reviewTarget.status}` : 'Global queue, rules, quotas and routing.'}
           closeLabel="Close Pipeline tool" onClose={() => runAction(actions[0]!)} dirty={toolDirty} closeBlocked={Boolean(toolCloseBlocked)}
@@ -1026,7 +1066,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         </EnvironmentToolLayer>
       ) : null}
       {activeTool === 'locations' ? (
-        <EnvironmentToolLayer
+        <EnvironmentToolLayer railOwned closeControlRef={toolCloseControl}
           id="library-locations-title"
           eyebrow="Library tool"
           title="Locations & connections"
@@ -1035,6 +1075,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
           onClose={() => runAction(actions[0]!)}
           presentation={activeToolSession?.presentation}
         >
+          {storageCallback ? <EnvironmentBoundaryNotice title={storageCallback.title} message={storageCallback.message} /> : null}
           <DefaultWorkLocationControl isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} driveConnected={Boolean(projection.driveConnection?.connected && projection.driveConnection.rootFolderId)} localFolderSupported={projection.localFolderSupported} />
           <StorageLocationProvider key={persistenceScope} projection={projection} isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} onDeviceRemoved={() => closeDetail()}>
             {storageConnections ?? <EnvironmentBoundaryNotice title="Location tools are unavailable" message="CardForge could not compose the location controls. Existing work remains unchanged." />}
@@ -1042,7 +1083,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         </EnvironmentToolLayer>
       ) : null}
       {activeTool === 'contribute' ? (
-        <EnvironmentToolLayer
+        <EnvironmentToolLayer railOwned closeControlRef={toolCloseControl}
           id="library-contribute-title"
           eyebrow="Library tool"
           title="Submit & revise Pipeline work"
@@ -1055,7 +1096,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         </EnvironmentToolLayer>
       ) : null}
       {activeTool === 'edit-contribution' && editingSubmission ? (
-        <EnvironmentToolLayer
+        <EnvironmentToolLayer railOwned closeControlRef={toolCloseControl}
           id="library-edit-contribution-title"
           eyebrow="Pipeline tool"
           title={`Edit ${editingSubmission.name}`}
@@ -1098,7 +1139,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         </EnvironmentToolLayer>
       ) : null}
       {activeTool === 'card-edit' && cardEditSession?.scope === persistenceScope ? (
-        <EnvironmentToolLayer id="library-card-edit-title" eyebrow="Library tool"
+        <EnvironmentToolLayer railOwned closeControlRef={toolCloseControl} id="library-card-edit-title" eyebrow="Library tool"
           title={`Edit ${cardEditSession.cardName}`}
           summary="Edit this card in its Set without leaving Library."
           closeLabel="Close card editor" onClose={() => runAction(actions[0]!)} dirty={toolDirty}
@@ -1133,7 +1174,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
         </EnvironmentToolLayer>
       ) : null}
       {activeTool === 'design' ? (
-        <EnvironmentToolLayer
+        <EnvironmentToolLayer railOwned closeControlRef={toolCloseControl}
           id="library-design-title"
           eyebrow="Library tool"
           title="Design Template"

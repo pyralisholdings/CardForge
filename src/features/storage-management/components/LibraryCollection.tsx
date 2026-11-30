@@ -83,6 +83,7 @@ interface LibraryCollectionProps {
   isOwner: boolean;
   onDensityChange: (density: LibraryDensity) => void;
   onOpenContribution: () => void;
+  onSelect: (item: LibraryViewItem) => void;
   onOpenDetail: (item: LibraryViewItem) => void;
   onInspect?: (item: LibraryViewItem) => void;
   onPersonalAction: (actionId: string, item: AccountLibraryItem) => void;
@@ -106,7 +107,7 @@ interface LibraryCollectionProps {
 
 export function LibraryCollection({
   activeFailure, activeLoading, activeScope, onCampaignDirtyChange, onCampaignCloseBlockedChange, campaignNotice, campaignTargetId, canReview, canSubmit, cardsFor, density,
-  heartMetrics, voteMetrics, heartBlocked, heartMetricsFailed, heartMetricsLoading, heartingId, isSignedIn, isSelfVoteBlocked, onDensityChange, onOpenContribution, onOpenDetail, onInspect, onPersonalAction,
+  heartMetrics, voteMetrics, heartBlocked, heartMetricsFailed, heartMetricsLoading, heartingId, isSignedIn, isSelfVoteBlocked, onDensityChange, onOpenContribution, onSelect, onOpenDetail, onInspect, onPersonalAction,
   onPublishedAction, onRefresh, onSharedTypeChange, onToggleHeart, onVote, personalActions, publishedRevisionByLineage, projection,
   scopeDefinition, selection, sharedType, sharedTypes, templateFor, unfilteredScopeItemCount, viewItems, isVoteBlocked, isOwner,
   serverFiltered = false, interactionDisabled = false, scrollRef,
@@ -187,7 +188,8 @@ export function LibraryCollection({
           const face = faces[item.id] ?? 'front';
           const canFlip = cards.some(hasCardBacking);
           return <article key={item.id} className={styles.objectTile} data-selected={selection.objectId === item.id}>
-            <button id={`library-object-${item.id}`} type="button" className={styles.objectButton} onClick={() => onOpenDetail(item)}><span className={styles.visualSlot} data-card-face={face}><LibraryVisual item={item} cards={cards} template={templateFor(item)} face={face} /></span><span className={styles.objectCopy}><span className={styles.objectTopline}><small>{item.kindLabel}</small><small>{item.statusLabel}</small></span><strong>{item.name}</strong>{item.scope === 'personal' && item.personal.kind === 'template' ? <small className={styles.objectOwnership}>{item.personal.details.join(' · ')}</small> : null}{serverFiltered && displayedRevision ? <span>{getPipelineRevisionLabel(displayedRevision)}{pipelineItem?.pipeline.catalogPublication ? ' · Current publication' : ''}</span> : null}<span>{item.sourceLabel}</span><p>{item.summary}</p></span></button>
+            <button id={`library-object-${item.id}`} type="button" className={styles.objectButton} aria-pressed={selection.objectId === item.id} onClick={() => onSelect(item)} onDoubleClick={() => onOpenDetail(item)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (selection.objectId === item.id) onOpenDetail(item); else onSelect(item); } }}><span className={styles.visualSlot} data-card-face={face}><LibraryVisual item={item} cards={cards} template={templateFor(item)} face={face} /></span><span className={styles.objectCopy}><span className={styles.objectTopline}><small>{item.kindLabel}</small><small>{item.statusLabel}</small></span><strong>{item.name}</strong>{item.scope === 'personal' && item.personal.kind === 'template' ? <small className={styles.objectOwnership}>{item.personal.details.join(' · ')}</small> : null}{serverFiltered && displayedRevision ? <span>{getPipelineRevisionLabel(displayedRevision)}{pipelineItem?.pipeline.catalogPublication ? ' · Current publication' : ''}</span> : null}<span>{item.sourceLabel}</span><p>{item.summary}</p></span></button>
+            <button type="button" className={styles.objectOpen} onClick={() => onOpenDetail(item)} aria-label={`Open ${item.name}`}>Open</button>
             {canFlip ? <button type="button" className={styles.objectFlip} onClick={() => setFaces((current) => ({ ...current, [item.id]: face === 'front' ? 'back' : 'front' }))} aria-label={`Show ${face === 'front' ? 'back' : 'front'} of ${item.name}`} title={`Show ${face === 'front' ? 'back' : 'front'}`}><RefreshCcw aria-hidden="true" /></button> : null}
             {item.scope === 'personal' ? <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className={styles.objectMenu} aria-label={`Actions for ${item.name}`}><MoreHorizontal aria-hidden="true" /></button></DropdownMenuTrigger><DropdownMenuContent align="end">
               {item.personal.kind === 'set' && onInspect ? <DropdownMenuItem onSelect={() => onInspect(item)}>Details</DropdownMenuItem> : null}

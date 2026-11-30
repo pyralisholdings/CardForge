@@ -66,4 +66,4 @@
 .stack[data-physical-scale='true'] .card[data-card-position='1'] { transform: translate(-20%, 5%) rotate(var(--inline-fan-angle, 0deg)); }
 .stack[data-physical-scale='true'] .card[data-card-position='2'] { transform: translate(20%, 6%) rotate(var(--inline-fan-angle, 0deg)); }
 .stack[data-physical-scale='true'] .card[data-card-position='3'] { transform: translate(-38%, 12%) rotate(var(--inline-fan-angle, 0deg)); }
-.stack[data-physical-scale='true'] .card[data-card-position='4'] { transform: translate(38%, 13%) rotate(var(--inline-fan-angle, 0deg)); }
+.stack[data-physical-scale='true'] .card[data-card-position='4'] { transform: translate(38%, 12%) rotate(var(--inline-fan-angle, 0deg)); }

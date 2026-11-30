@@ -11,13 +11,22 @@ test.describe('mobile Library location tools', () => {
     await page.addInitScript(() => {
       Object.defineProperty(FileSystemDirectoryHandle.prototype, 'queryPermission', { configurable: true, value: async function (this: FileSystemDirectoryHandle, options?: { mode?: string }) {
         if (this.name !== 'secondary-folder') return 'granted';
-        return options?.mode === 'readwrite' ? 'denied' : sessionStorage.getItem('secondary-read') ?? 'prompt';
+        return options?.mode === 'readwrite' ? sessionStorage.getItem('secondary-write') ?? 'denied' : sessionStorage.getItem('secondary-read') ?? 'prompt';
       } });
       Object.defineProperty(FileSystemDirectoryHandle.prototype, 'requestPermission', { configurable: true, value: async function (this: FileSystemDirectoryHandle, options?: { mode?: string }) {
         if (this.name !== 'secondary-folder') return 'granted';
-        if (options?.mode === 'readwrite') return 'denied';
+        if (options?.mode === 'readwrite') return sessionStorage.getItem('secondary-write') ?? 'denied';
         sessionStorage.setItem('secondary-read', 'granted'); return 'granted';
       } });
+      const getFile = FileSystemFileHandle.prototype.getFile;
+      FileSystemFileHandle.prototype.getFile = async function () {
+        const state = window as typeof window & { pauseSecondaryRead?: boolean; releaseSecondaryRead?: () => void };
+        if (this.name === 'secondary.cardforge' && state.pauseSecondaryRead) {
+          state.pauseSecondaryRead = false;
+          await new Promise<void>((resolve) => { state.releaseSecondaryRead = resolve; });
+        }
+        return Reflect.apply(getFile, this, []);
+      };
     });
     await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
     const document = createProjectScaleFixture(100);
@@ -47,6 +56,52 @@ test.describe('mobile Library location tools', () => {
     await locations.getByRole('button', { name: 'Reconnect secondary-folder', exact: true }).click();
     await locations.getByRole('button', { name: 'Open secondary.cardforge', exact: true }).click();
     await expect(page.locator('[data-desk="focused"]').first()).toBeVisible();
+    for (const width of [768, 800]) {
+      await page.setViewportSize({ width, height: 844 });
+      const rail = page.locator('[data-desk-context-rail][data-depth="set"]');
+      expect((await rail.boundingBox())!.height).toBeLessThanOrEqual(56);
+      await rail.getByRole('button', { name: 'Folder save options', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Save to folder secondary-folder', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Save as new copy', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+    document.cardSets[0]!.name = 'Changed secondary folder Set';
+    const changed = await buildCardForgeProjectSnapshot({ document, name: 'Changed secondary folder Set' });
+    const changedBytes = Array.from(new Uint8Array(await (await createCardForgeProjectPackageBlob(changed)).arrayBuffer()));
+    await page.evaluate(async (packageBytes) => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('secondary-folder');
+      const writable = await (await dir.getFileHandle('secondary.cardforge')).createWritable();
+      await writable.write(new Uint8Array(packageBytes)); await writable.close();
+      // This disposable fixture represents an already-verified Set binding;
+      // the separate read-only open above deliberately starts unverified.
+      const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('cardforge-browser-storage'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('key-value', 'readwrite'); const cursor = tx.objectStore('key-value').openCursor();
+        cursor.onsuccess = () => { const item = cursor.result; if (!item) return; if (typeof item.key === 'string' && item.key.includes(':local-work-folder-binding:') && item.value?.folderName === 'secondary-folder') item.update({ ...item.value, verifiedSetScope: true }); item.continue(); };
+        tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
+      });
+      db.close(); window.dispatchEvent(new Event('cardforge:local-folder-changed'));
+      sessionStorage.setItem('secondary-write', 'granted');
+      (window as typeof window & { pauseSecondaryRead?: boolean }).pauseSecondaryRead = true;
+    }, changedBytes);
+    await expect.poll(() => page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => { const request = indexedDB.open('cardforge-browser-storage'); request.onsuccess = () => resolve(request.result); });
+      const keys = await new Promise<IDBValidKey[]>((resolve) => { const request = db.transaction('key-value').objectStore('key-value').getAllKeys(); request.onsuccess = () => resolve(request.result); });
+      db.close(); return keys.some((key) => typeof key === 'string' && key.includes(':local-work-folder-binding:'));
+    })).toBe(true);
+    await page.setViewportSize({ width: 800, height: 400 });
+    await page.getByRole('button', { name: 'Folder save options', exact: true }).click();
+    await page.getByRole('button', { name: 'Save to folder secondary-folder', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => Boolean((window as typeof window & { releaseSecondaryRead?: () => void }).releaseSecondaryRead))).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as typeof window & { releaseSecondaryRead: () => void }).releaseSecondaryRead());
+    const conflict = page.getByRole('alert').filter({ hasText: 'folder file has changed' });
+    await expect(conflict).toBeVisible();
+    const cancel = conflict.getByRole('button', { name: 'Cancel', exact: true });
+    await cancel.scrollIntoViewIfNeeded(); await expect(cancel).toBeInViewport(); await cancel.click();
+    await expect(conflict).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTitle('Open Locations & connections').click();
     await page.getByRole('button', { name: /Local folders/ }).click();
     await expect(page.getByText('Primary: primary-folder', { exact: true })).toBeVisible();
@@ -386,13 +441,42 @@ test.describe('mobile Library location tools', () => {
     await expect(optIn).toBeChecked();
   });
 
-  for (const surface of ['Desk', 'Library'] as const) test(`@golden ${surface} Locations names device work and targets its Delete action`, async ({ page }) => {
+  for (const surface of ['Desk', 'Library', 'Profile'] as const) for (const width of [320, 390, 1440]) test(`@golden ${surface} Locations names device work and targets its Delete action at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
     await seedGuestScaleWorkspace(page, 100, { additionalSets: 1, cardLimit: 0 });
-    await page.goto(surface === 'Desk' ? '/account' : '/account?section=library&tool=locations', { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.goto(surface === 'Desk' ? '/account' : surface === 'Profile' ? '/account?section=profile' : '/account?section=library&tool=locations', { waitUntil: 'domcontentloaded', timeout: 120_000 });
     if (surface === 'Desk') await page.getByTitle('Open Locations & connections').click();
+    let profileScroll = 0;
+    if (surface === 'Profile') {
+      await page.waitForLoadState('networkidle');
+      const opener = page.getByRole('button', { name: /Storage & connections/ });
+      await opener.scrollIntoViewIfNeeded();
+      await opener.evaluate(element => element.addEventListener('click', () => { (window as typeof window & { profileOpenScroll?: number }).profileOpenScroll = window.scrollY; }, { capture: true, once: true }));
+      await opener.click();
+      profileScroll = await page.evaluate(() => (window as typeof window & { profileOpenScroll?: number }).profileOpenScroll ?? 0);
+      await expect(page.getByRole('region', { name: 'Locations & connections', exact: true })).toBeVisible();
+      expect(await page.evaluate(() => new URLSearchParams(location.search).get('utility'))).toBe('storage');
+      await page.goBack();
+      await expect(opener).toBeFocused();
+      await page.goForward();
+      await expect(page.getByRole('region', { name: 'Locations & connections', exact: true })).toBeVisible();
+    }
     const tool = page.getByRole('region', { name: 'Locations & connections', exact: true });
+    if (width < 768) {
+      const account = page.getByRole('button', { name: 'Account and notifications' });
+      await expect(account).toBeInViewport();
+      const rail = page.locator('[data-environment-rail="top"]');
+      await expect.poll(async () => {
+        const [a, r] = await Promise.all([account.boundingBox(), rail.boundingBox()]);
+        return Boolean(a && r && a.x >= r.x && a.x + a.width <= r.x + r.width + 1);
+      }).toBe(true);
+    }
     await tool.getByRole('button', { name: /Browser storage/ }).click();
     const contents = tool.getByRole('region', { name: 'Browser storage contents' });
+    await expect.poll(() => tool.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    const screenshot = testInfo.outputPath('locations.png');
+    await page.screenshot({ path: screenshot });
+    await testInfo.attach('locations', { path: screenshot, contentType: 'image/png' });
     const row = contents.locator('div').filter({ has: page.getByText('Touch Companion Set 1', { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Delete Touch Companion Set 1 from browser storage', exact: true }) }).last();
     await expect(row).toBeVisible();
     await row.getByRole('button', { name: 'Delete Touch Companion Set 1 from browser storage', exact: true }).click();
@@ -401,6 +485,12 @@ test.describe('mobile Library location tools', () => {
     await expect(confirm).toContainText('permanently deleted');
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await expect(row).toBeVisible();
+    if (surface === 'Profile') {
+      await page.getByRole('button', { name: 'Close profile tool' }).click();
+      await expect(page.getByRole('button', { name: /Storage & connections/ })).toBeFocused();
+      await expect(page).toHaveURL(/section=profile/);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(profileScroll, 0);
+    }
   });
 
   test('@golden gives Locations the compact Task viewport while keeping its controls scrollable', async ({ page }) => {
@@ -659,7 +749,7 @@ test.describe('mobile Library location tools', () => {
     await expect(titleInput).toHaveValue('Scale Card 0001');
     await titleInput.fill('Draft Mobile Artifact');
     await expect(page.locator('[data-scene-depth="edit"]')).toContainText('Draft Mobile Artifact');
-    await page.getByRole('button', { name: /Show back of/ }).click();
+    await page.getByLabel('Focused Artifact tools', { exact: true }).getByRole('button', { name: /Show back of/ }).click();
     await page.getByRole('button', { name: 'All fields', exact: true }).click();
     await expect(titleInput).toHaveValue('Back · Scale Card 0001');
     await titleInput.fill('Draft Back Artifact');
@@ -669,7 +759,7 @@ test.describe('mobile Library location tools', () => {
     await expect(workspace).toHaveAttribute('data-editing', 'true');
     await page.getByRole('button', { name: 'All fields', exact: true }).click();
     await expect(titleInput).toHaveValue('Draft Back Artifact');
-    await page.getByRole('button', { name: /Show front of/ }).click();
+    await page.getByLabel('Focused Artifact tools', { exact: true }).getByRole('button', { name: /Show front of/ }).click();
     await page.locator('[data-field-element-id="scale-template-title"]').tap();
     await expect(titleInput).toHaveValue('Draft Mobile Artifact');
     await page.goBack();
@@ -735,6 +825,7 @@ test.describe('mobile Library location tools', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(page.getByRole('region', { name: 'CardForge Library', exact: true })).toBeVisible();
     await page.getByText('100 Card Scale Set', { exact: true }).first().click();
+    await page.getByRole('button', { name: 'Open 100 Card Scale Set', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Edit Saved Mobile Artifact', exact: true })).toBeVisible();
   });
   test('recovers a retained card draft when its Set is removed from the device', async ({ page }) => {

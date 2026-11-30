@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Search, X, ArrowLeft } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import styles from './EnvironmentSearch.module.css';
@@ -22,13 +22,21 @@ export function EnvironmentSearch({ id, label, value, onChange, inputRef, disabl
   const triggerRef = useRef<HTMLButtonElement>(null);
   const ref = inputRef ?? localRef;
   const [open, setOpen] = useState(false);
+  const pendingFocus = useRef<'input' | 'trigger' | null>(null);
   const compact = useSyncExternalStore(subscribeCompact, isCompact, isServer);
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if ((target === 'input' && open) || (target === 'trigger' && !open)) {
+      pendingFocus.current = null;
+      if (target === 'input') ref.current?.focus(); else triggerRef.current?.focus();
+    }
+  }, [open, ref]);
   const close = () => {
+    pendingFocus.current = 'trigger';
     setOpen(false);
-    requestAnimationFrame(() => triggerRef.current?.focus());
   };
   return <div className={styles.search} data-environment-search data-open={open} onKeyDown={event => { if (event.key === 'Escape' && compact && open) { event.preventDefault(); event.stopPropagation(); close(); } }}>
-    <button ref={triggerRef} type="button" className={styles.openButton} aria-label={label} aria-expanded={open} title={value ? `${label} (filter active)` : label} data-has-value={Boolean(value)} disabled={disabled} onClick={() => { setOpen(true); requestAnimationFrame(() => ref.current?.focus()); }}><Search aria-hidden="true" size={20} /></button>
+    <button ref={triggerRef} type="button" className={styles.openButton} aria-label={label} aria-expanded={open} title={value ? `${label} (filter active)` : label} data-has-value={Boolean(value)} disabled={disabled} onClick={() => { pendingFocus.current = 'input'; setOpen(true); }}><Search aria-hidden="true" size={20} /></button>
     <div className={styles.inputWrap}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[var(--cf-text-subtle)]" />
       <Input id={id} ref={ref} type="search" aria-label={label} placeholder={label} disabled={disabled} tabIndex={compact && !open ? -1 : undefined} aria-hidden={compact && !open ? true : undefined} value={value} onFocus={() => setOpen(true)} onChange={event => onChange(event.target.value)} className="h-11 min-w-0 w-full pl-8 pr-11 [&::-webkit-search-cancel-button]:appearance-none" />

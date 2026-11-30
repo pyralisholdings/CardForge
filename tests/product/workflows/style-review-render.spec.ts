@@ -104,6 +104,9 @@ for (const width of [390, 1440]) test(`@golden Library same-name Style and Divid
   await expect(tile('missing-svg')).toContainText('Preview unavailable');
   await tile('svg-gilded').click();
   await expect(page.getByTestId('selected-identity')).toHaveText('pipeline:svg-gilded');
+  await expect(detail()).toHaveCount(0);
+  await tile('svg-gilded').dblclick();
+  await expect(page.getByTestId('selected-identity')).toHaveText('pipeline:svg-gilded');
   const image = detail().locator('img'); await expect(image).toHaveAttribute('src', '/synthetic-divider.svg');
   const pixels = await image.evaluate(async (node: HTMLImageElement) => {
     await node.decode(); const canvas = document.createElement('canvas'); canvas.width = 240; canvas.height = 60;
@@ -114,7 +117,7 @@ for (const width of [390, 1440]) test(`@golden Library same-name Style and Divid
   await settleDetail();
   await page.screenshot({ path: info.outputPath('divider.png') }); await info.attach('same-name-divider', { path: info.outputPath('divider.png'), contentType: 'image/png' });
   await closeMobile();
-  await tile('style-gilded').click();
+  await tile('style-gilded').dblclick();
   await expect(page.getByTestId('selected-identity')).toHaveText('pipeline:style-gilded');
   await expect(detail().locator('img')).toHaveCount(0);
   const swatch = detail().locator('[aria-label="Gilded Filigree style preview"]');
@@ -123,10 +126,10 @@ for (const width of [390, 1440]) test(`@golden Library same-name Style and Divid
   await settleDetail();
   await page.screenshot({ path: info.outputPath('style.png') }); await info.attach('same-name-style', { path: info.outputPath('style.png'), contentType: 'image/png' });
   await closeMobile();
-  await tile('missing-svg').click(); await expect(detail()).toContainText('Preview unavailable'); await expect(detail().locator('[aria-label$="style preview"]')).toHaveCount(0);
+  await tile('missing-svg').dblclick(); await expect(detail()).toContainText('Preview unavailable'); await expect(detail().locator('[aria-label$="style preview"]')).toHaveCount(0);
   await closeMobile();
   await page.getByRole('button', { name: 'Toggle historical-only projection' }).click();
-  await tile('svg-gilded').click();
+  await tile('svg-gilded').dblclick();
   await expect(detail().locator('img')).toHaveAttribute('src', '/historical.svg');
   await expect(detail()).toContainText('Revision 1');
   await settleDetail();

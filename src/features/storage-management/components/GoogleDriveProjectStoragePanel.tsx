@@ -38,11 +38,13 @@ export function GoogleDriveProjectStoragePanel({
   embedded = false,
   isSignedIn,
   persistenceScope,
+  signInReturnTo = '/account?section=library&tool=locations',
 }: {
   canUseProjectFiles: boolean;
   embedded?: boolean;
   isSignedIn: boolean;
   persistenceScope: ProjectPersistenceScope;
+  signInReturnTo?: string;
 }) {
   const router = useRouter();
   const returnTo = useSafeCurrentReturnPath('/account?section=library&tool=locations');
@@ -326,7 +328,7 @@ export function GoogleDriveProjectStoragePanel({
           <div className="mt-4 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface)] p-3">
             <p className="text-sm text-[var(--cf-text-muted)]">Sign in to connect your Google Drive.</p>
             <Button asChild className="mt-3" size="sm">
-              <Link href={createAuthRouteHref('/sign-in', '/account?section=library&tool=locations')} prefetch={false}>
+              <Link href={createAuthRouteHref('/sign-in', signInReturnTo)} prefetch={false}>
                 <LogIn className="mr-2 h-4 w-4" /> Sign in to connect
               </Link>
             </Button>

@@ -1,10 +1,11 @@
 "use client";
 
 import { useUser } from '@clerk/nextjs';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { CreditCard, Crown, HardDrive, UserCircle2, Wrench, type LucideIcon } from 'lucide-react';
+import { CreditCard, Crown, HardDrive, UserCircle2, Wrench, X, type LucideIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 import {
   CompactSettingRow,
@@ -45,6 +46,9 @@ import type { McpAllowance } from '@/features/mcp-usage/client/plans';
 import type { StudioAutosaveDelaySeconds } from '@/features/experience-settings/client';
 import type { ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { SavingPreferencesPanel } from '@/features/editor-preferences/client';
+import { AccountProjectWorkspaceBoundary } from '@/features/project/client';
+import { WorkspaceUpdatesBoundary } from '@/features/creator-workbench/client';
+import { DefaultWorkLocationControl, GoogleDrivePreviewWarmupBoundary, StorageLocationProvider, useAccountLibraryProjection } from '@/features/storage-management/client';
 
 import { ContributorProfilePanel } from './ContributorProfilePanel';
 
@@ -54,14 +58,26 @@ const OwnerProfileOperations = dynamic(() => import('@/features/owner/client').t
 
 interface AccountProfileEnvironmentProps {
   persistenceScope: ProjectPersistenceScope;
+  storageConnections?: ReactNode;
+  storageResult?: { title: string; message: string } | null;
   defaultAutosaveDelaySeconds: StudioAutosaveDelaySeconds;
   checkoutStatus?: 'cancelled' | 'success' | null;
   initialAuthConfigured: boolean;
   initialPlanIntent?: 'creator' | 'designer' | null;
-  initialUtility?: 'billing' | 'identity' | 'contributor' | 'owner' | null;
+  initialUtility?: 'billing' | 'identity' | 'contributor' | 'owner' | 'storage' | null;
   initialOwnerWorkspace?: 'overview' | 'audience' | 'governance';
   initialContributorAccess: ContributorAccessSessionState;
   plans?: McpAllowance[];
+}
+
+function ProfileLocations({ persistenceScope, isSignedIn, canUseProjectFiles, children }: {
+  persistenceScope: ProjectPersistenceScope; isSignedIn: boolean; canUseProjectFiles: boolean; children: ReactNode;
+}) {
+  const projection = useAccountLibraryProjection({ persistenceScope, isSignedIn });
+  return <>
+    <DefaultWorkLocationControl isSignedIn={isSignedIn} canUseProjectFiles={canUseProjectFiles} driveConnected={Boolean(projection.driveConnection?.connected && projection.driveConnection.rootFolderId)} localFolderSupported={projection.localFolderSupported} />
+    <StorageLocationProvider projection={projection} isSignedIn={isSignedIn} canUseProjectFiles={canUseProjectFiles}>{children}</StorageLocationProvider>
+  </>;
 }
 
 const utilityIcons: Record<AccountProfileUtilityTarget, LucideIcon> = {
@@ -104,6 +120,8 @@ function ClerkAccountProfileEnvironment(props: AccountProfileEnvironmentProps) {
 
 function AccountProfileContent({
   persistenceScope,
+  storageConnections,
+  storageResult = null,
   defaultAutosaveDelaySeconds,
   checkoutStatus = null,
   initialAuthConfigured,
@@ -118,10 +136,15 @@ function AccountProfileContent({
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const surfaceRef = useRef<HTMLElement | null>(null);
-  const [activeUtility, setActiveUtility] = useState<'billing' | 'identity' | 'contributor' | 'owner' | null>(() => (
+  const toolCloseControl = useRef<(() => void) | null>(null);
+  const returnScroll = useRef(0);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const storageOpenedHere = useRef(false);
+  const priorUtility = useRef(initialUtility);
+  const [activeUtility, setActiveUtility] = useState<'billing' | 'identity' | 'contributor' | 'owner' | 'storage' | null>(() => (
     initialUtility === 'billing' || checkoutStatus !== null || initialPlanIntent !== null
       ? 'billing'
-        : initialUtility === 'identity' ? 'identity' : initialUtility === 'contributor' ? 'contributor' : initialUtility === 'owner' ? 'owner' : null
+        : initialUtility === 'storage' ? 'storage' : initialUtility === 'identity' ? 'identity' : initialUtility === 'contributor' ? 'contributor' : initialUtility === 'owner' ? 'owner' : null
   ));
   const entitlement = useAccountEntitlement({ initialAuthConfigured });
   const contributorAccess = useContributorAccess({
@@ -179,6 +202,23 @@ function AccountProfileContent({
   }), [accountEmail, entitlement.authConfigured, entitlement.isLoadingEntitlement, entitlementUnavailable, isContributor, isOwner, isSignedIn, planLabel]);
 
   useEffect(() => {
+    const previous = priorUtility.current;
+    priorUtility.current = initialUtility;
+    if (initialUtility === 'storage') {
+      if (previous !== 'storage' && !returnFocus.current) {
+        const active = document.activeElement;
+        returnFocus.current = active instanceof HTMLElement && active !== document.body ? active : null;
+        if (!storageOpenedHere.current) returnScroll.current = window.scrollY;
+      }
+      setActiveUtility('storage');
+      requestAnimationFrame(() => { window.scrollTo({ top: 0 }); surfaceRef.current?.scrollTo({ top: 0 }); document.getElementById('profile-utility-surface')?.focus({ preventScroll: true }); });
+      return;
+    }
+    if (previous === 'storage') {
+      const opener = returnFocus.current;
+      returnFocus.current = null;
+      requestAnimationFrame(() => { window.scrollTo({ top: returnScroll.current }); (opener?.isConnected ? opener : document.getElementById('environment-object-profile-storage-connections'))?.focus({ preventScroll: true }); });
+    }
     if (initialUtility === 'billing' || checkoutStatus !== null || initialPlanIntent !== null) {
       setActiveUtility('billing');
       return;
@@ -189,22 +229,34 @@ function AccountProfileContent({
   const visibleGroups = [...filterAccountProfileUtilityGroups(groups, query)]
     .sort((left, right) => Number(right.id === 'account-utilities') - Number(left.id === 'account-utilities'));
 
+  const focusUtilitySurface = () => requestAnimationFrame(() => {
+    window.scrollTo({ top: 0 });
+    surfaceRef.current?.scrollTo({ top: 0 });
+    document.getElementById('profile-utility-surface')?.focus({ preventScroll: true });
+  });
+
   const openIdentity = () => {
+    returnScroll.current = window.scrollY;
     setActiveUtility('identity');
-    requestAnimationFrame(() => document.getElementById('profile-utility-surface')?.focus());
+    focusUtilitySurface();
     router.push('/account?section=profile&utility=identity');
   };
 
   const openBilling = () => {
+    returnScroll.current = window.scrollY;
     setActiveUtility('billing');
-    requestAnimationFrame(() => {
-      surfaceRef.current?.scrollTo({ top: 0 });
-      document.getElementById('profile-utility-surface')?.focus();
-    });
+    focusUtilitySurface();
     router.push('/account?section=profile&utility=billing');
   };
 
   const closeUtility = () => {
+    if (activeUtility === 'storage') {
+      if (storageOpenedHere.current) router.back();
+      else router.push('/account?section=profile');
+      return;
+    }
+    const opener = returnFocus.current;
+    returnFocus.current = null;
     const focusId = activeUtility === 'billing'
       ? 'environment-object-profile-plan-billing'
       : activeUtility === 'contributor'
@@ -214,19 +266,29 @@ function AccountProfileContent({
           : 'environment-object-profile-identity';
     setActiveUtility(null);
     router.push('/account?section=profile');
-    requestAnimationFrame(() => document.getElementById(focusId)?.focus());
+    requestAnimationFrame(() => { window.scrollTo({ top: returnScroll.current }); (opener?.isConnected ? opener : document.getElementById(focusId))?.focus({ preventScroll: true }); });
   };
 
-  const openUtility = (target: AccountProfileUtilityTarget) => {
+  const openUtility = (target: AccountProfileUtilityTarget, opener?: HTMLElement | null) => {
+    const active = document.activeElement;
+    returnFocus.current = opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
     if (target === 'clerk') openIdentity();
     if (target === 'billing') openBilling();
-    if (target === 'storage') router.push('/account?section=library&tool=locations');
+    if (target === 'storage') {
+      returnScroll.current = window.scrollY;
+      storageOpenedHere.current = true;
+      router.push('/account?section=profile&utility=storage');
+    }
     if (target === 'contributor') {
+      returnScroll.current = window.scrollY;
       setActiveUtility('contributor');
+      focusUtilitySurface();
       router.push('/account?section=profile&utility=contributor');
     }
     if (target === 'owner') {
+      returnScroll.current = window.scrollY;
       setActiveUtility('owner');
+      focusUtilitySurface();
       router.push('/account?section=profile&utility=owner');
     }
   };
@@ -252,7 +314,8 @@ function AccountProfileContent({
       detail={null}
       actions={actions}
       accountControl={<PublicAuthControls />}
-      search={<EnvironmentSearch label="Search Profile utilities" value={query} onChange={setQuery} inputRef={searchRef} disabled={Boolean(activeUtility)} />}
+      contextBand={activeUtility ? <div className="flex min-w-0 items-center gap-2"><strong className="min-w-0 flex-1 truncate">{activeUtility === 'storage' ? 'Locations' : activeUtility === 'billing' ? 'Plan & billing' : activeUtility === 'identity' ? 'Identity & security' : activeUtility === 'owner' ? 'Owner access' : 'Contributor'}</strong><Button data-tool-safe-action type="button" size="sm" variant="outline" aria-label="Close profile tool" onClick={() => toolCloseControl.current?.()}><X aria-hidden="true" />Done</Button></div> : undefined}
+      search={activeUtility ? undefined : <EnvironmentSearch label="Search Profile utilities" value={query} onChange={setQuery} inputRef={searchRef} />}
       showPrimaryAction={false}
       surfaceRef={surfaceRef}
       statusContent={(
@@ -296,7 +359,7 @@ function AccountProfileContent({
           <EnvironmentBoundaryNotice title="Contributor access is unavailable"
             message={contributorAccess.error} actionLabel="Retry" onAction={contributorAccess.retry} />
         ) : null}
-        {!activeUtility ? <SavingPreferencesPanel persistenceScope={persistenceScope} defaultAutosaveDelaySeconds={defaultAutosaveDelaySeconds} accountState={isSignedIn ? 'signed-in' : entitlement.isLoadingEntitlement || entitlementUnavailable ? 'unavailable' : 'guest'} /> : null}
+        <div inert={Boolean(activeUtility)}><SavingPreferencesPanel persistenceScope={persistenceScope} defaultAutosaveDelaySeconds={defaultAutosaveDelaySeconds} accountState={isSignedIn ? 'signed-in' : entitlement.isLoadingEntitlement || entitlementUnavailable ? 'unavailable' : 'guest'} onOpenLocations={(opener) => openUtility('storage', opener)} /></div>
         {!activeUtility && isSignedIn ? (
           <div className="mt-4">
             <AccountMcpUsageSection presentation="summary" onOpenDetails={openBilling} />
@@ -312,18 +375,22 @@ function AccountProfileContent({
             <EnvironmentSectionHeading id={`profile-${group.id}-heading`} title={group.title} meta={`${group.items.length} ${group.items.length === 1 ? 'utility' : 'utilities'}`} />
             {[...group.items].sort((left, right) => Number(right.target === 'storage') - Number(left.target === 'storage')).map((item) => {
               const record = toRecord(item);
-              return <CompactSettingRow key={item.id} item={record} selected={false} onOpen={() => openUtility(item.target)} />;
+              return <CompactSettingRow key={item.id} item={record} selected={false} onOpen={() => openUtility(item.target, document.getElementById(`environment-object-${item.id}`))} />;
             })}
           </section>
         ))}
         {!visibleGroups.length ? <p role="status" className="py-4 text-sm text-[var(--cf-text-muted)]">No Profile utilities match this search.</p> : null}
         {activeUtility ? (
           <EnvironmentToolLayer
+            railOwned
+            closeControlRef={toolCloseControl}
+            manageHistory={activeUtility !== 'storage'}
             id="profile-utility-title"
-            eyebrow={activeUtility === 'billing' ? 'Plan & billing' : activeUtility === 'identity' ? 'Identity & security' : activeUtility === 'owner' ? 'Owner access' : 'Contributor'}
-            title={activeUtility === 'billing' ? 'Manage access, billing, and usage' : activeUtility === 'identity' ? 'Manage your account' : activeUtility === 'owner' ? 'Protected CardForge operations' : 'Your contribution access and work'}
+            eyebrow={activeUtility === 'storage' ? 'Profile' : activeUtility === 'billing' ? 'Plan & billing' : activeUtility === 'identity' ? 'Identity & security' : activeUtility === 'owner' ? 'Owner access' : 'Contributor'}
+            title={activeUtility === 'storage' ? 'Locations & connections' : activeUtility === 'billing' ? 'Manage access, billing, and usage' : activeUtility === 'identity' ? 'Manage your account' : activeUtility === 'owner' ? 'Protected CardForge operations' : 'Your contribution access and work'}
             summary={activeUtility === 'billing'
               ? 'Review your access, update payment details, view invoices, change plans, or cancel.'
+              : activeUtility === 'storage' ? 'See where your Sets are saved and manage their locations.'
               : activeUtility === 'identity'
                 ? 'Update your profile, verified addresses, sign-in methods, devices, and security settings.'
                 : activeUtility === 'owner'
@@ -333,7 +400,18 @@ function AccountProfileContent({
             onClose={closeUtility}
           >
             <section id="profile-utility-surface" tabIndex={-1} className="outline-none">
-              {activeUtility === 'billing' ? (
+              {activeUtility === 'storage' ? (
+                <AccountProjectWorkspaceBoundary persistenceScope={persistenceScope} canUseProjectFiles={experience.capabilities.canUseProjectFiles}>
+                  <WorkspaceUpdatesBoundary scope={persistenceScope}>
+                    <GoogleDrivePreviewWarmupBoundary enabled={isSignedIn}>
+                      {storageResult ? <EnvironmentBoundaryNotice title={storageResult.title} message={storageResult.message} /> : null}
+                      <ProfileLocations persistenceScope={persistenceScope} isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles}>
+                        {storageConnections ?? <EnvironmentBoundaryNotice title="Location tools are unavailable" message="Existing work remains unchanged." />}
+                      </ProfileLocations>
+                    </GoogleDrivePreviewWarmupBoundary>
+                  </WorkspaceUpdatesBoundary>
+                </AccountProjectWorkspaceBoundary>
+              ) : activeUtility === 'billing' ? (
                 <>
                   <span id="account-and-billing" className="sr-only" aria-hidden="true" />
                   <AccountPlanBillingUtility

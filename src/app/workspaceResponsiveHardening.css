@@ -58,24 +58,8 @@
 /* The shell owns search. Feature toolbars keep filters/actions, not a second search.
    Keep these retirement selectors inside the private workspace shells so future
    features can reuse the same placeholder text without disappearing globally. */
-[aria-label="CardForge Library"] label:has(> #library-search),
-[aria-label="CardForge Desk"] label:has(input[placeholder="Search cards"]) {
+[aria-label="CardForge Library"] label:has(> #library-search) {
   display: none !important;
-}
-
-[aria-label="CardForge Desk"] header[data-context="true"][data-has-search="true"] > :nth-child(2),
-[aria-label="CardForge Library"] header[data-context="true"][data-has-search="true"] > :nth-child(2) {
-  width: min(32rem, 42vw);
-  min-width: 10rem;
-}
-
-/* When a context component intentionally renders no content, do not keep an
-   empty first row. Search + account/primary action become the single top rail. */
-[aria-label="CardForge Desk"] header[data-context="true"][data-has-search="true"]:has(> :first-child:empty) {
-  grid-template-columns: minmax(0, 1fr) auto !important;
-  gap: 0.4rem !important;
-  min-height: 3.4rem;
-  padding: 0.3rem 0.55rem;
 }
 
 /* The whole remaining center rectangle is the Desk. Controls sit outside the
@@ -278,30 +262,6 @@ section[data-desk-work-surface] {
   [aria-label="CardForge Desk"],
   [aria-label="CardForge Library"] {
     height: 100dvh;
-  }
-
-  [aria-label="CardForge Desk"] header[data-context="true"][data-has-search="true"],
-  [aria-label="CardForge Library"] header[data-context="true"][data-has-search="true"] {
-    grid-template-columns: minmax(0, 1fr) auto !important;
-    gap: 0.25rem !important;
-  }
-
-  [aria-label="CardForge Desk"] header[data-context="true"][data-has-search="true"] > :first-child,
-  [aria-label="CardForge Library"] header[data-context="true"][data-has-search="true"] > :first-child {
-    grid-column: 1 / -1;
-  }
-
-  [aria-label="CardForge Desk"] header[data-context="true"][data-has-search="true"] > :nth-child(2),
-  [aria-label="CardForge Library"] header[data-context="true"][data-has-search="true"] > :nth-child(2) {
-    grid-column: 1;
-    width: 100%;
-    min-width: 0;
-  }
-
-  [aria-label="CardForge Desk"] header[data-context="true"][data-has-search="true"] > :last-child,
-  [aria-label="CardForge Library"] header[data-context="true"][data-has-search="true"] > :last-child {
-    grid-column: 2;
-    min-width: 0;
   }
 
   /* Feature CSS used to drop the third status item on phones. The compact

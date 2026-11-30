@@ -365,7 +365,7 @@ for (const mobile of [false, true]) {
       await page.keyboard.press('Escape');
       await expect(actions).toBeFocused();
 
-      await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).click();
+      await page.locator('[id^="library-object-set:"]').filter({ hasText: '100 Card Scale Set' }).dblclick();
       const libraryTemplate = page.getByRole('region', { name: 'Templates in this Set', exact: true }).getByRole('button', { name: /^Design Template Scale Fixture Template,/ });
       await expect(libraryTemplate).toBeVisible();
       await libraryTemplate.click();

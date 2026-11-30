@@ -68,7 +68,9 @@ export function LibraryStorageConnectionsTool({
   localProjectFolder,
 }: LibraryStorageConnectionsToolProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mobileDetail, setMobileDetail] = useState(false);
+  // Start with the narrow layout until the container is measured. This avoids
+  // briefly laying out a 16rem sidebar beside a detail pane on a phone.
+  const [mobileDetail, setMobileDetail] = useState(true);
   const containerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {

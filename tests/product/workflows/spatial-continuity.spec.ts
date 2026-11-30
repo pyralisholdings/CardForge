@@ -8,7 +8,7 @@ test.describe('persistent Artifact scene', () => {
     await seedGuestScaleWorkspace(page, 100);
     await page.goto('/account', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /^Select 100 Card Scale Set/ }).press('Enter');
-    const search = page.getByRole('textbox', { name: 'Search cards in this work' });
+    const search = page.getByRole('searchbox', { name: 'Search cards in this Set' });
     await search.fill('Scale Card 0001');
     await page.getByRole('button', { name: 'More Set actions' }).click();
     await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
@@ -27,10 +27,32 @@ test.describe('persistent Artifact scene', () => {
     await page.setViewportSize({ width: 1280, height: 585 });
     await seedGuestScaleWorkspace(page, 100, { additionalSets: 8, templateContent: true });
     await page.goto('/account', { waitUntil: 'domcontentloaded' });
-    await page.getByRole('textbox', { name: 'Search open work' }).fill('100 Card Scale Set');
-    const set = page.getByRole('button', { name: /^Select 100 Card Scale Set/ });
+    page.setDefaultTimeout(10_000);
+    await page.getByRole('searchbox', { name: 'Search Desk work' }).fill('100 Card Scale Set');
+    const set = page.getByRole('button', { name: /^(Select|Selected) 100 Card Scale Set/ });
     await set.click();
-    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await set.press('Enter');
+    const inlineRail = page.locator('[data-desk-context-rail][data-depth="set"]');
+    const inlineSearch = page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true });
+    for (const width of [640, 700, 767]) {
+      await page.setViewportSize({ width, height: 585 });
+      await inlineSearch.focus();
+      await expect(inlineSearch).toBeFocused(); await expect(inlineSearch).toBeInViewport();
+      expect((await inlineSearch.boundingBox())!.width).toBeGreaterThanOrEqual(80);
+      await expect(inlineRail.getByRole('button', { name: 'Back to Desk', exact: true })).toBeInViewport();
+      await expect(inlineRail.getByRole('button', { name: 'More Set actions', exact: true })).toBeInViewport();
+      await expect(inlineRail.getByText('100 Card Scale Set', { exact: true })).toBeInViewport();
+    }
+    for (const width of [768, 800]) {
+      await page.setViewportSize({ width, height: 585 });
+      const rail = page.locator('[data-desk-context-rail][data-depth="set"]');
+      await expect(rail).toBeVisible();
+      expect((await rail.boundingBox())!.height).toBeLessThanOrEqual(56);
+      await rail.getByRole('button', { name: 'More Set actions', exact: true }).click();
+      for (const action of ['Generate', 'Output', 'Save & move']) await expect(page.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize({ width: 1280, height: 585 });
     const field = page.locator('[data-desk-artifact-stage]');
     const before = await field.boundingBox();
     expect(before!.height).toBeGreaterThan(300);
@@ -92,14 +114,18 @@ test.describe('persistent Artifact scene', () => {
   test('@golden carries the same artifact node from stack through editing and back', async ({ page }, testInfo) => {
     await seedGuestScaleWorkspace(page, 100, { staleToolTemplate: true });
     await page.goto('/account', { waitUntil: 'domcontentloaded' });
+    page.setDefaultTimeout(10_000);
     const visual = page.locator('[data-scene-artifact="scale-card-1"]');
     await expect(visual).toHaveAttribute('data-scene-depth', 'stack');
     await expect(page.locator('[data-scene-depth="stack"]')).toHaveCount(5);
     const original = await visual.elementHandle();
     expect(original).not.toBeNull();
+    await expect(page.locator('[data-scene-inline-stack="true"]')).toHaveCount(5);
     await expect.poll(async () => {
       const title = await page.locator('[data-set-object] strong').first().boundingBox();
-      const bottoms = await page.locator('[data-scene-depth="stack"]').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().bottom));
+      // Settled stack pixels belong to the inline tile; retained scene frames
+      // are invisible and intentionally stop tracking the tile's layout.
+      const bottoms = await page.locator('[data-scene-inline-stack="true"]').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().bottom));
       return Boolean(title && bottoms.every((bottom) => bottom < title.y));
     }).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('desk.png') });
@@ -131,7 +157,7 @@ test.describe('persistent Artifact scene', () => {
     await page.keyboard.press('Enter');
     await expect(visual).toHaveAttribute('data-scene-depth', 'focus');
     expect(await original!.evaluate((node) => node.isConnected)).toBe(true);
-    await visual.getByRole('button', { name: /^Show back of/ }).click();
+    await page.getByLabel('Focused Artifact tools', { exact: true }).getByRole('button', { name: 'Show back of Scale Card 0001', exact: true }).click();
     await expect(visual).toHaveAttribute('data-scene-face', 'back');
     await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.locator('[data-artifact-edit-workspace]')).toBeVisible();
@@ -140,9 +166,9 @@ test.describe('persistent Artifact scene', () => {
     expect(await original!.evaluate((node) => node.isConnected)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('edit.png') });
     const editor = page.locator('[data-artifact-edit-workspace]');
-    await visual.getByRole('button', { name: /^Show front of/ }).click();
+    await page.getByLabel('Focused Artifact tools', { exact: true }).getByRole('button', { name: 'Show front of Scale Card 0001', exact: true }).click();
     await expect(visual).toHaveAttribute('data-scene-face', 'front');
-    await visual.getByRole('button', { name: /^Show back of/ }).click();
+    await page.getByLabel('Focused Artifact tools', { exact: true }).getByRole('button', { name: 'Show back of Scale Card 0001', exact: true }).click();
     await expect(visual).toHaveAttribute('data-scene-face', 'back');
     await editor.getByRole('button', { name: 'All fields', exact: true }).click();
     const artwork = editor.getByRole('textbox', { name: /Artwork/ }).first();
