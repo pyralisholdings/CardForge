@@ -23,7 +23,7 @@ export async function prepareReadyOutputHandoff(
   try {
     return await Promise.race([
       prepare(),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Checking the prepared file took too long. Try Save again.')), timeoutMs); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Checking the prepared file took too long. Try downloading the previous file again.')), timeoutMs); }),
     ]);
   } finally {
     waiting = false;

@@ -427,7 +427,7 @@ test.describe('mobile Library location tools', () => {
     expect(taskGeometry.bottom).toBeLessThanOrEqual(taskGeometry.viewportHeight + 1);
     expect(['auto', 'scroll']).toContain(taskGeometry.overflowY);
     const mobileNav = page.locator('[class*="mobileNav"]');
-    await expect(mobileNav).toBeHidden();
+    await expect(mobileNav).toBeVisible();
     await expect.poll(async () => {
       const [toolPanel, primary] = await Promise.all([
         tool.locator(':scope > section').boundingBox(),
@@ -552,7 +552,7 @@ test.describe('mobile Library location tools', () => {
 
     await openScaleSet(page, 100);
     const mobileNav = page.getByRole('navigation', { name: 'CardForge zones', exact: true });
-    await expect(mobileNav).toBeHidden();
+    await expect(mobileNav).toBeVisible();
     // Focused creator depth keeps the same horizontally scrollable status rail;
     // Quick Actions is one compact item in that rail rather than a sibling bar.
     await expect(status).toBeVisible();
@@ -602,7 +602,7 @@ test.describe('mobile Library location tools', () => {
     await selectedCard.focus();
     await selectedCard.press('Enter');
     await expect(page.locator('[data-focused-artifact-workspace]')).toBeVisible();
-    await expect(page.locator('[data-mobile-environment-navigation]')).toHaveCount(0);
+    await expect(page.locator('[data-mobile-environment-navigation]')).toBeVisible();
     await expect.poll(async () => page.evaluate(() => {
       const workspace = document.querySelector('[data-focused-artifact-workspace]');
       const stage = workspace?.querySelector('[data-desk-artifact-stage]')?.getBoundingClientRect();
@@ -665,7 +665,7 @@ test.describe('mobile Library location tools', () => {
     })).toBe(true);
 
     await workspace.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(page.getByRole('alertdialog', { name: 'Discard unsaved Artifact changes?' })).toBeVisible();
+    await expect(page.getByRole('alertdialog', { name: 'Discard unsaved card changes?' })).toContainText('Scale Card 0001');
     await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(workspace).toHaveAttribute('data-editing', 'false');
     await expect(page.locator('[data-scene-depth="focus"]')).toContainText('Scale Card 0001');

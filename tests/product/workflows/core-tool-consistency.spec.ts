@@ -151,6 +151,12 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   const editor = page.locator('[data-artifact-edit-workspace]');
   await editor.getByRole('button', { name: 'All fields', exact: true }).click();
   await editor.getByRole('textbox', { name: /Card title|Card name/i }).first().fill('Edited in Library');
+  if (width < 768) {
+    await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Profile', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('unsaved changes');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(editor.getByRole('textbox', { name: /Card title|Card name/i }).first()).toHaveValue('Edited in Library');
+  }
   await page.getByTitle('Open Locations & connections').click();
   await expect(page.getByRole('alertdialog')).toContainText('Leave with unsaved changes');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -190,6 +196,16 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   })).toBe(true);
   await input.click();
   await expect(input).toBeFocused();
+  if (width < 768) {
+    await input.fill('cardName\nUnsaved draft');
+    const nav = page.getByRole('navigation', { name: 'CardForge zones', exact: true });
+    await expect(nav.getByRole('link', { name: 'Desk', exact: true })).toHaveAttribute('aria-current', 'page');
+    await nav.getByRole('link', { name: 'Library', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('unsaved changes');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(input).toHaveValue('cardName\nUnsaved draft');
+    await input.fill('');
+  }
   await page.locator('[data-desk-context-rail][data-depth="tool"]').getByRole('button', { name: 'Done', exact: true }).click();
   if (width < 768) await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
   await page.getByRole('link', { name: 'Library', exact: true }).first().click();

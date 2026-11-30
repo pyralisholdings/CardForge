@@ -1210,7 +1210,7 @@
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
   }
 
   .shell[data-presentation-mode="task"] .primarySurface,
@@ -1220,16 +1220,9 @@
     flex: 1 1 auto;
     overflow: hidden;
   }
-  .shell[data-viewport="desk"][data-presentation-mode]:not([data-presentation-mode="browse"]) {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
   .shell[data-viewport="desk"] .primarySurface { flex: 1; height: auto; min-height: 0; }
   .shell[data-viewport="desk"] .commandStack,
   .shell[data-viewport="desk"] .statusBar { flex-shrink: 0; }
-
-  .shell[data-presentation-mode]:not([data-presentation-mode="browse"]) .mobileNav {
-    display: none;
-  }
 
   .shell[data-presentation-mode]:not([data-presentation-mode="browse"]) .statusBar {
     display: none !important;

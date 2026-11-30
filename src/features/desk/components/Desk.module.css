@@ -66,6 +66,14 @@
   background: var(--cf-canvas);
 }
 
+/* Design keeps the Desk scene as visual context. Its controls belong to the
+   Set, so leave their space in place while the Design controls are active. */
+.spatialPlane[data-studio-context="true"] .contentToolbar,
+.spatialPlane[data-studio-context="true"] [data-set-view-controls] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .contextRail {
   display: flex;
   flex-wrap: wrap;

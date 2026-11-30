@@ -54,8 +54,7 @@ export function EnvironmentShell({ ariaLabel, brand, viewer, zones, activeZone, 
   }, []);
   const ownedSurfaceRef = useRef<HTMLElement | null>(null);
   const resolvedSurfaceRef = surfaceRef ?? ownedSurfaceRef;
-  const mobileNavigationPersistent = presentation.mode === 'browse' && presentation.focusDepth === 'zone';
-  const containedMobileNavigation = viewportPolicy === 'desk' && mobileNavigationPersistent;
+  const containedMobileNavigation = viewportPolicy === 'desk';
   const activeDefinition = zones.find((zone) => zone.id === activeZone) ?? zones[0];
   const applicableContext = detail ?? actionContext;
   const visibleActions = actions.filter((action) => isActionApplicable(action, {
@@ -103,7 +102,7 @@ export function EnvironmentShell({ ariaLabel, brand, viewer, zones, activeZone, 
         data-presentation-mode={presentation.mode}
         data-has-persistent-status
       >
-        <EnvironmentNavigation zones={zones} activeZone={activeZone} brand={brand} onActiveZoneNavigate={onActiveZoneNavigate} mobilePersistent={mobileNavigationPersistent} />
+        <EnvironmentNavigation zones={zones} activeZone={activeZone} brand={brand} onActiveZoneNavigate={onActiveZoneNavigate} mobilePersistent />
         <div className={styles.commandStack}>
           <EnvironmentCommandBand zone={activeDefinition} brand={brand} primaryAction={primaryAction} primaryDisabledReason={primaryDisabledReason} search={search} accountControl={accountControl} context={contextBand} onAction={onAction} />
         </div>
