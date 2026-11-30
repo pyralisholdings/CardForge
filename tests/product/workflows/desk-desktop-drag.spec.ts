@@ -469,3 +469,101 @@ test.describe('Desk desktop spatial interaction', () => {
     await expect(page.locator('[data-artifact-edit-workspace]')).toBeVisible();
   });
 });
+
+for (const width of [390, 1280]) test(`returns to the same Desk after a Library edit at ${width}px`, async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(15_000);
+  await page.setViewportSize({ width, height: 800 });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, additionalSets: 1 });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 60_000 });
+  const set = page.getByRole('button', { name: /^(Select|Selected) 100 Card Scale Set/ });
+  await set.click();
+  await expect(set).toHaveAttribute('aria-pressed', 'true');
+  if (width < 768) {
+    await page.getByRole('button', { name: 'Quick actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Fit Selection', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Quick actions menu', includeHidden: true })).toHaveCount(0);
+    await page.waitForTimeout(350); // Let the existing camera motion finish before recording its settled view.
+  } else await page.getByRole('button', { name: 'Zoom Desk in', exact: true }).click();
+  const viewport = page.locator('[data-desk-viewport]');
+  const camera = () => viewport.evaluate((element) => ({
+    x: element.getAttribute('data-camera-x'), y: element.getAttribute('data-camera-y'),
+    zoom: element.getAttribute('data-zoom'), mode: element.getAttribute('data-camera-mode'),
+  }));
+  const before = await camera();
+  await page.evaluate(() => {
+    const target = window as typeof window & { deskReturnWaits: string[] };
+    target.deskReturnWaits = [];
+    new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.nodeType === 1 && ((node as Element).tagName === 'MAIN' || Boolean((node as Element).querySelector('main')))
+          && node.textContent?.includes('Restoring the workspace saved for this account')) target.deskReturnWaits.push('restore');
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByRole('link', { name: 'Library', exact: true }).first().click();
+  await expect(page.locator('[data-library-surface]')).toBeVisible();
+  const tile = page.locator('[id="library-object-set:scale-set-100"]');
+  await tile.click();
+  await tile.press('Enter');
+  const workspace = page.getByRole('region', { name: 'Set 100 Card Scale Set' });
+  await workspace.getByRole('button', { name: 'Edit Scale Card 0001', exact: true }).click();
+  const editor = page.locator('[data-artifact-edit-workspace]');
+  await editor.getByRole('button', { name: 'All fields' }).click();
+  await editor.getByRole('textbox', { name: 'Artwork (Image URL or Upload)' }).fill('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2ZxQAAAAASUVORK5CYII=');
+  await editor.getByRole('button', { name: 'Save & Done' }).click();
+  await expect(workspace.getByRole('button', { name: 'Edit Scale Card 0001' })).toBeVisible();
+  await page.getByRole('link', { name: 'Desk', exact: true }).first().click();
+  await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 60_000 });
+  await expect(set).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(camera).toEqual(before);
+  await expect(set).toBeFocused();
+  expect(await page.evaluate(() => (window as typeof window & { deskReturnWaits: string[] }).deskReturnWaits)).toEqual([]);
+});
+
+test('does not restore a Desk view after an unseen newer workspace', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(15_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 60_000 });
+  const set = page.getByRole('button', { name: /^(Select|Selected) 100 Card Scale Set/ });
+  await set.click();
+  await expect(set).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('link', { name: 'Library', exact: true }).first().click();
+  await expect(page.locator('[data-library-surface]')).toBeVisible();
+
+  // Simulate an unseen second-tab commit without sending a BroadcastChannel event.
+  const other = await context.newPage();
+  await other.goto('/robots.txt');
+  await other.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('cardforge-browser-storage');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('key-value', 'readwrite');
+      const store = transaction.objectStore('key-value');
+      const key = 'project-workspace:local:workspace';
+      const request = store.get(key);
+      request.onsuccess = () => {
+        const record = JSON.parse(request.result);
+        if (record.cardforgeWorkspaceRecord !== 1) throw new Error('Expected a versioned disposable workspace.');
+        record.revision += 1;
+        record.writerId = 'disposable-other-tab';
+        store.put(JSON.stringify(record), key);
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+    database.close();
+  });
+  await page.getByRole('link', { name: 'Desk', exact: true }).first().click();
+  await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 60_000 });
+  await expect(set).toHaveAttribute('aria-pressed', 'false');
+  await other.close();
+});

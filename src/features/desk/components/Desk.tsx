@@ -201,6 +201,7 @@ function DeskContent({
     setArtifactDiscardOpen(true);
   }, [artifactEditSession, persistenceScope]);
   const {
+    rememberDeskBeforeLeaving,
     actions,
     addLibrarySetToDesk,
     deskMembership,
@@ -533,7 +534,7 @@ function DeskContent({
         zones={zones.length ? zones : ENVIRONMENT_ZONES.filter((zone) => zone.id === 'desk' || zone.id === 'library' || zone.id === 'profile')}
         activeZone="desk"
         onActiveZoneNavigate={() => requestArtifactExit(requestDeskReturn)}
-        onNavigateAway={artifactEditing ? (href) => requestArtifactExit(() => projection.router.push(href)) : undefined}
+        onNavigateAway={(href) => requestArtifactExit(() => { rememberDeskBeforeLeaving(); projection.router.push(href); })}
         viewportPolicy="desk"
         primaryScroll="contained"
         detail={detail}

@@ -20,6 +20,7 @@ import {
   workSourceLabel,
 } from '../model/desk';
 import { useDeskSpatialLayout } from './useDeskSpatialLayout';
+import type { DeskCameraSnapshot } from './useDeskCamera';
 
 interface DeskLayoutOptions {
   persistenceScope: ProjectPersistenceScope;
@@ -36,6 +37,7 @@ interface DeskLayoutOptions {
   focusedItemId: string | null;
   snapToGrid: boolean;
   selectedIds: readonly string[];
+  returnCamera: DeskCameraSnapshot | null;
   onSelectionChange: (ids: string[], anchorId: string | null) => void;
 }
 
@@ -54,6 +56,7 @@ export function useDeskLayout({
   focusedItemId,
   snapToGrid,
   selectedIds,
+  returnCamera,
   onSelectionChange,
 }: DeskLayoutOptions) {
   const [deskOrderIds, setDeskOrderIds] = useState<string[]>([]);
@@ -144,6 +147,7 @@ export function useDeskLayout({
     focused,
     snapToGrid,
     selectedIds,
+    returnCamera,
     onSelectionChange,
   });
 

@@ -20,6 +20,35 @@ test('@golden keeps compact Library filters readable and saved views usable', as
   const source = page.getByRole('button', { name: 'Filter Library by source' });
   const kind = page.getByRole('button', { name: 'Filter Library by object kind' });
   const sort = toolbar.getByRole('combobox', { name: 'Sort library' });
+  await page.setViewportSize({ width: 320, height: 400 });
+  await toggle.scrollIntoViewIfNeeded();
+  const collection = page.locator('[aria-labelledby="library-collection-heading"]');
+  const collectionScroll = await collection.evaluate((node) => node.scrollTop);
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(source).toBeFocused();
+  expect(await collection.evaluate((node) => node.scrollTop)).toBe(collectionScroll);
+  const compactReset = page.getByRole('button', { name: 'Reset', exact: true });
+  await compactReset.focus();
+  await compactReset.scrollIntoViewIfNeeded();
+  await expect(compactReset).toBeVisible();
+  const resetBounds = (await compactReset.boundingBox())!;
+  expect(resetBounds.width).toBeGreaterThanOrEqual(44);
+  expect(resetBounds.height).toBeGreaterThanOrEqual(44);
+  expect(resetBounds.y).toBeGreaterThanOrEqual(-1);
+  expect(resetBounds.y + resetBounds.height).toBeLessThanOrEqual(401);
+  expect(await compactReset.evaluate((button) => {
+    const bounds = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+  })).toBe(true);
+  expect(await collection.evaluate((node) => node.scrollTop)).toBe(collectionScroll);
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await toggle.tap();
+  await page.keyboard.press('Escape');
+  await sort.focus();
+  await expect(page.locator('[role="dialog"][aria-label="Library filters and views"]')).toHaveCount(0);
+  await expect(sort).toBeFocused();
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await toggle.scrollIntoViewIfNeeded();
@@ -54,32 +83,6 @@ test('@golden keeps compact Library filters readable and saved views usable', as
     await test.info().attach(`compact-library-filters-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
     await toggle.tap();
   }
-  await page.setViewportSize({ width: 320, height: 400 });
-  await toggle.scrollIntoViewIfNeeded();
-  const collection = page.locator('[aria-labelledby="library-collection-heading"]');
-  const collectionScroll = await collection.evaluate((node) => node.scrollTop);
-  await toggle.tap();
-  const compactReset = page.getByRole('button', { name: 'Reset', exact: true });
-  await compactReset.focus();
-  await compactReset.scrollIntoViewIfNeeded();
-  await expect(compactReset).toBeVisible();
-  const resetBounds = (await compactReset.boundingBox())!;
-  expect(resetBounds.width).toBeGreaterThanOrEqual(44);
-  expect(resetBounds.height).toBeGreaterThanOrEqual(44);
-  expect(resetBounds.y).toBeGreaterThanOrEqual(-1);
-  expect(resetBounds.y + resetBounds.height).toBeLessThanOrEqual(401);
-  expect(await compactReset.evaluate((button) => {
-    const bounds = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
-  })).toBe(true);
-  expect(await collection.evaluate((node) => node.scrollTop)).toBe(collectionScroll);
-  await page.keyboard.press('Escape');
-  await expect(toggle).toBeFocused();
-  await toggle.tap();
-  await page.keyboard.press('Escape');
-  await sort.focus();
-  await expect(page.locator('[role="dialog"][aria-label="Library filters and views"]')).toHaveCount(0);
-  await expect(sort).toBeFocused();
   await page.setViewportSize({ width: 320, height: 844 });
   await sort.click();
   await page.getByRole('option', { name: 'Updates first', exact: true }).click();

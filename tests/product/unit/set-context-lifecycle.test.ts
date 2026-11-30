@@ -12,6 +12,7 @@ import { parseBrowserWorkspaceRecord } from '@/features/project/persistence/work
 import { getBrowserProjectAssetIds } from '@/features/project/persistence/contentAddressedBrowserAssets';
 import { mapProjectDocumentIdentity, type ProjectDocumentIdentityMap } from '@/features/project/model/projectDocumentIdentity';
 import { getRetainedGuestWorkSummary, importRetainedGuestWorkspaceAsCopy } from '@/features/project/client/retainedGuestWorkspace';
+import { captureProjectWorkspaceReturnGuard, isProjectWorkspaceReturnCurrent } from '@/features/project/client/persistence-workspace';
 
 let ordinal = 0;
 let scope: `account:${string}`;
@@ -323,7 +324,9 @@ describe('Set context native lifecycle', () => {
     const captured = await captureCurrentProjectDocument();
     const archive = await encodeCardForgeProjectPackage(await buildCardForgeProjectSnapshot({ document: captured, name: 'Workspace backup' }));
     await hydrateProjectWorkspaceForScope(`account:restore-${ordinal}`);
+    const priorView = captureProjectWorkspaceReturnGuard()!;
     await applyProjectDocumentToWorkspace(hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(archive)), 'replace');
+    await expect(isProjectWorkspaceReturnCurrent(priorView)).resolves.toBe(false);
     expect(useProjectStore.getState().cardSets.map((set) => ({ id: set.id, plan: set.plan }))).toEqual(captured.cardSets.map((set) => ({ id: set.id, plan: set.plan })));
   });
 

@@ -209,35 +209,6 @@ export default async function AccountPage({
     </SiteContentProvider>
   );
 
-  if (activeSection === 'library') {
-    return (
-      <CardForgeAppProviders scope="shell">
-        <AccountProjectWorkspaceBoundary persistenceScope={persistenceScope} canUseProjectFiles={entitlement.capabilities.canUseProjectFiles}>
-          <WorkspaceUpdatesBoundary scope={persistenceScope}>
-          <GoogleDrivePreviewWarmupBoundary enabled={entitlement.isSignedIn}>
-            <UnifiedAccountLibrary
-              persistenceScope={persistenceScope}
-              experience={experience}
-              businessIdentity={{
-                brandName: businessIdentity.brandName,
-                copyrightHolder: businessIdentity.copyrightHolder,
-              }}
-              initialReturnContextKey={initialReturnContextKey}
-              initialCampaignNotice={params.meta === 'connected'
-                ? { kind: 'success', message: 'Meta accounts connected. Review the discovered destinations before enabling publishing.' }
-                : params.meta === 'error'
-                  ? { kind: 'error', message: (params.message ?? 'Unable to connect Meta.').slice(0, 240) }
-                  : undefined}
-              initialTool={params.tool === 'locations' || storageStatus !== null || params.section === 'storage' ? 'locations' : null}
-              storageConnections={storageConnections}
-            />
-          </GoogleDrivePreviewWarmupBoundary>
-          </WorkspaceUpdatesBoundary>
-        </AccountProjectWorkspaceBoundary>
-      </CardForgeAppProviders>
-    );
-  }
-
   return (
     <CardForgeAppProviders scope="shell">
       {activeSection === 'profile' ? (
@@ -257,26 +228,45 @@ export default async function AccountPage({
       ) : <AccountProjectWorkspaceBoundary persistenceScope={persistenceScope} canUseProjectFiles={entitlement.capabilities.canUseProjectFiles}>
           <WorkspaceUpdatesBoundary scope={persistenceScope}>
           <GoogleDrivePreviewWarmupBoundary enabled={entitlement.isSignedIn}>
-            <AccountDeskBoundary initialAuthConfigured={authConfigured}>
-              <Desk
-                defaultAutosaveDelaySeconds={experienceSettings.studioAutosaveDelaySeconds}
-                key={getAccountDeskKey({ focusedWorkId: initialFocusedWorkId, focusedArtifactId: initialFocusedArtifactId, returnContextKey: initialReturnContextKey, documentId: params.document, revision: params.revision, outputRef: params.outputRef })}
+            {activeSection === 'library' ? (
+              <UnifiedAccountLibrary
                 persistenceScope={persistenceScope}
                 experience={experience}
                 businessIdentity={{
                   brandName: businessIdentity.brandName,
                   copyrightHolder: businessIdentity.copyrightHolder,
                 }}
-                initialContributorAccess={contributorAccess}
-                initialFocusedWorkId={initialFocusedWorkId}
-                initialFocusedArtifactId={initialFocusedArtifactId}
-                initialTool={initialDeskTool}
                 initialReturnContextKey={initialReturnContextKey}
-                accessStatus={deskAccessStatus}
-                securityStatus={deskSecurityStatus}
+                initialCampaignNotice={params.meta === 'connected'
+                  ? { kind: 'success', message: 'Meta accounts connected. Review the discovered destinations before enabling publishing.' }
+                  : params.meta === 'error'
+                    ? { kind: 'error', message: (params.message ?? 'Unable to connect Meta.').slice(0, 240) }
+                    : undefined}
+                initialTool={params.tool === 'locations' || storageStatus !== null || params.section === 'storage' ? 'locations' : null}
                 storageConnections={storageConnections}
               />
-            </AccountDeskBoundary>
+            ) : (
+              <AccountDeskBoundary initialAuthConfigured={authConfigured}>
+                <Desk
+                  defaultAutosaveDelaySeconds={experienceSettings.studioAutosaveDelaySeconds}
+                  key={getAccountDeskKey({ focusedWorkId: initialFocusedWorkId, focusedArtifactId: initialFocusedArtifactId, returnContextKey: initialReturnContextKey, documentId: params.document, revision: params.revision, outputRef: params.outputRef })}
+                  persistenceScope={persistenceScope}
+                  experience={experience}
+                  businessIdentity={{
+                    brandName: businessIdentity.brandName,
+                    copyrightHolder: businessIdentity.copyrightHolder,
+                  }}
+                  initialContributorAccess={contributorAccess}
+                  initialFocusedWorkId={initialFocusedWorkId}
+                  initialFocusedArtifactId={initialFocusedArtifactId}
+                  initialTool={initialDeskTool}
+                  initialReturnContextKey={initialReturnContextKey}
+                  accessStatus={deskAccessStatus}
+                  securityStatus={deskSecurityStatus}
+                  storageConnections={storageConnections}
+                />
+              </AccountDeskBoundary>
+            )}
           </GoogleDrivePreviewWarmupBoundary>
           </WorkspaceUpdatesBoundary>
       </AccountProjectWorkspaceBoundary>}
