@@ -51,6 +51,7 @@ test('Profile Locations retains simulated Drive returns and sign-in origin', asy
   await page.goto('/account?storage=google-drive-error&message=Disposable+cancel', { waitUntil: 'networkidle' });
   const libraryLocations = page.getByRole('region', { name: 'Locations & connections', exact: true });
   await expect(libraryLocations).toBeVisible();
+  await expect(libraryLocations.getByRole('status').filter({ hasText: 'Google Drive could not be connected' })).toContainText('Disposable cancel');
   await expect(page.getByRole('region', { name: 'CardForge Library' })).toBeVisible();
   await libraryLocations.getByRole('button', { name: /Google Drive/ }).first().click();
   const fallback = await libraryLocations.getByRole('link', { name: 'Sign in to connect', exact: true }).first().getAttribute('href');
