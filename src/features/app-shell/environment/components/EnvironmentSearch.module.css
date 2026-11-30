@@ -1,0 +1,29 @@
+.search { position: relative; min-width: 0; width: 100%; }
+.openButton, .closeButton { display: none; }
+
+@media (max-width: 639px) {
+  .search[data-open="false"] { width: 44px; height: 44px; }
+  .openButton, .closeButton {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    color: var(--cf-text-muted);
+  }
+  .openButton { border: 1px solid var(--cf-border-subtle); }
+  .openButton[data-has-value="true"] { color: var(--cf-accent, #e4aa48); }
+  .search[data-open="false"] .clearButton { visibility: hidden; }
+  .search[data-open="false"] .inputWrap {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .search[data-open="true"] { display: flex; align-items: center; gap: .25rem; }
+  .inputWrap { position: relative; min-width: 0; flex: 1; }
+  .search[data-open="true"] .openButton,
+  .search[data-open="false"] .closeButton { display: none; }
+}

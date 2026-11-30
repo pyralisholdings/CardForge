@@ -144,6 +144,7 @@ test.describe('mobile Desk controls', () => {
       const workspace = page.locator('#desk-world-viewport');
       await expect(workspace).toBeVisible();
       expect((await workspace.boundingBox())?.height ?? 0).toBeGreaterThan(200);
+      await page.getByRole('button', { name: 'Search cards in this Set', exact: true }).tap();
       await search.fill('abcd');
       await search.press('ArrowLeft');
       expect(await search.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(3);
@@ -158,6 +159,7 @@ test.describe('mobile Desk controls', () => {
       await expect(page.getByRole('dialog', { name: 'Quick actions menu' })).toBeVisible();
       await page.keyboard.press('Escape');
       await search.fill('');
+      await page.getByRole('button', { name: 'Close search', exact: true }).tap();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     }
     await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
@@ -261,7 +263,7 @@ test.describe('mobile Desk controls', () => {
     await test.info().attach('owned-filter-selection', { body: await page.screenshot(), contentType: 'image/png' });
     // The expanded panel covers the Set tile; use the exposed toolbar search
     // field to prove genuine outside dismissal without forcing an obscured tap.
-    await page.getByRole('searchbox', { name: 'Search Desk work', exact: true }).tap();
+    await page.getByRole('button', { name: 'Search Desk work', exact: true }).tap();
     await expect(filters).not.toHaveAttribute('open', '');
     await expect(set).toContainText('Playing deck');
   });
@@ -555,4 +557,59 @@ test.describe('desktop Desk return', () => {
     await original!.dispose();
     await test.info().attach('first-use-desktop-return', { body: await page.screenshot(), contentType: 'image/png' });
   });
+});
+
+test('@golden keeps compact shared search usable and preserves its query', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 4 });
+  await page.goto('/account?section=library&scope=personal', { waitUntil: 'domcontentloaded' });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const trigger = page.getByRole('button', { name: 'Search personal', exact: true });
+    const field = page.getByRole('searchbox', { name: 'Search personal', exact: true });
+    await expectTouchTarget(trigger);
+    await trigger.tap();
+    await expect(field).toBeFocused();
+    expect((await field.boundingBox())!.width).toBeGreaterThan(200);
+    await field.fill('100 Card');
+    await expect(page.locator('[id="library-object-set:scale-set-100"]')).toBeVisible();
+    await test.info().attach(`compact-search-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute('data-has-value', 'true');
+    await trigger.press('Enter');
+    await expect(field).toHaveValue('100 Card');
+    await page.getByRole('button', { name: 'Close search' }).tap();
+    await expect(trigger).toBeFocused();
+  }
+  await page.getByRole('button', { name: 'Search personal', exact: true }).tap();
+  await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Desk', exact: true }).tap();
+  const deskTrigger = page.getByRole('button', { name: 'Search Desk work', exact: true });
+  const deskField = page.getByRole('searchbox', { name: 'Search Desk work', exact: true });
+  await expectTouchTarget(deskTrigger);
+  await deskTrigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(deskField).toBeFocused();
+  await deskField.fill('100 Card');
+  await expect(page.getByRole('button', { name: /^(Select|Selected) 100 Card Scale Set/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(deskTrigger).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await expect(deskField).toBeFocused();
+  await expect(deskField).toHaveValue('100 Card');
+  await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Profile', exact: true }).tap();
+  const profileTrigger = page.getByRole('button', { name: 'Search Profile utilities', exact: true });
+  await expectTouchTarget(profileTrigger);
+  await profileTrigger.tap();
+  const profileSearch = page.getByRole('searchbox', { name: 'Search Profile utilities', exact: true });
+  await expect(profileSearch).toBeFocused();
+  await profileSearch.fill('storage');
+  await page.keyboard.press('Escape');
+  await expect(profileTrigger).toBeFocused();
+  await profileTrigger.press('Enter');
+  await expect(profileSearch).toHaveValue('storage');
+  await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Library', exact: true }).tap();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByRole('searchbox', { name: 'Search personal', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search personal', exact: true })).toBeHidden();
 });
