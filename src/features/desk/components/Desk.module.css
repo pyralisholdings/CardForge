@@ -19,6 +19,22 @@
   background: var(--cf-canvas);
 }
 
+/* Once the workspace is loaded, keep it and the navigation in view while
+   scene placement settles. The scene itself remains inert until ready. */
+.environmentArrival[data-desk-arrival="composing"] {
+  inset: auto 1rem 1rem auto;
+  display: block;
+  padding: .5rem .7rem;
+  border: 1px solid var(--cf-border-subtle);
+  background: var(--cf-surface-raised);
+  pointer-events: none;
+}
+.environmentArrival[data-desk-arrival="composing"] .environmentArrivalContent { display: block; width: auto; }
+.environmentArrival[data-desk-arrival="composing"] .environmentArrivalContent > svg,
+.environmentArrival[data-desk-arrival="composing"] .environmentArrivalBrand,
+.environmentArrival[data-desk-arrival="composing"] .environmentArrivalContent p { display: none; }
+.environmentArrival[data-desk-arrival="composing"] .environmentArrivalContent strong { font-size: .75rem; }
+
 .environmentArrivalContent {
   display: grid;
   width: min(28rem, 100%);

@@ -28,7 +28,11 @@ test('@golden keeps compact Library filters readable and saved views usable', as
     await expectTouchTarget(sort);
     expect(await sort.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await test.info().attach(`compact-library-closed-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    const setTile = page.locator('[id="library-object-set:scale-set-100"]');
+    const collectionPosition = (await setTile.boundingBox())!.y;
     await toggle.tap();
+    // Filtering should not displace the collection the creator is browsing.
+    expect(Math.abs((await setTile.boundingBox())!.y - collectionPosition)).toBeLessThanOrEqual(1);
     for (const [control, label] of [[source, 'Source'], [kind, 'Kind']] as const) {
       await control.scrollIntoViewIfNeeded();
       await expectTouchTarget(control);
