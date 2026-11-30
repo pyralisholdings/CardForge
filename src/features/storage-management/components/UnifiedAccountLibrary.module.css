@@ -116,15 +116,15 @@
   .collectionHeading > div { display: grid; gap: .1rem; }
   .collectionHeading p { overflow: visible; white-space: normal; }
   .collectionHeading p { max-width: 16rem; }
-  .toolbar { position: static; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); grid-template-areas: "toggle sort" "options options" "density density"; padding: .4rem; }
+  .toolbar { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); grid-template-areas: "toggle sort" "density density"; padding: .4rem; }
   .toolbar[data-server-filtered="true"] { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "sort density"; }
   .mobileSortLabel { display: inline; }
   .filterDisclosure { grid-area: toggle; display: flex; min-width: 0; min-height: 2.75rem; justify-content: center; gap: .3rem; padding-inline: .35rem; white-space: nowrap; }
   .activeFilterCount { flex: none; padding-inline: .3rem; border-radius: 999px; background: var(--cf-surface-raised); font-size: .7rem; }
-  .toolbarOptions { grid-area: options; display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
-  .toolbarOptions[data-expanded="false"], .toolbar[data-server-filtered="true"] .toolbarOptions { display: none; }
-  .toolbarOptions > button, .toolbarOptions > input { min-width: 0; min-height: 2.75rem; }
-  .toolbarOptions > label, .toolbarOptions > [role="alert"], .updatesFilter { grid-column: 1 / -1; }
+  .compactFilterPopover { width: min(23rem, calc(100vw - 1rem)); max-height: var(--radix-popover-content-available-height); overflow-y: auto; padding: .6rem; border-color: var(--cf-border-strong); background: var(--cf-surface-raised); }
+  .compactFilterOptions { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; border: 0; padding: 0; }
+  .compactFilterOptions > button, .compactFilterOptions > input { min-width: 0; min-height: 2.75rem; }
+  .compactFilterOptions > label, .compactFilterOptions > [role="alert"], .updatesFilter { grid-column: 1 / -1; }
   .updatesFilter { display: block; min-width: 0; }
   .updatesFilter > button { width: 100%; min-height: 2.75rem; justify-content: flex-start; }
   .sortSelect { grid-area: sort; min-height: 2.75rem; padding-inline: .55rem; }
@@ -137,7 +137,8 @@
   .objectGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; padding: .45rem; }
   .visualSlot { min-height: 5.7rem; }
   .objectCopy { padding: .45rem .5rem .55rem; }
-  .library[data-density="list"] .objectCopy { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .library[data-density="list"] .objectCopy { display: grid; grid-template-columns: minmax(0, 1fr); gap: .2rem; padding-right: 3rem; }
+  .library[data-density="list"] .objectCopy strong { white-space: normal; overflow-wrap: anywhere; }
   .library[data-density="list"] .objectCopy > span:not(.objectTopline) { display: none; }
 }
 

@@ -211,7 +211,7 @@ section[data-desk-work-surface] {
   flex-wrap: nowrap !important;
   min-height: 2.85rem !important;
   gap: 0.3rem !important;
-  padding-block: 0.15rem !important;
+  padding-block: 0 !important;
   overflow: hidden;
 }
 

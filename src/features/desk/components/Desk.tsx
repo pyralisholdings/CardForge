@@ -603,8 +603,8 @@ function DeskContent({
           selectedCount={contextDepth === 'desk' ? selectedDeskIds.length : selectedCards.length}
           multiSelectActive={contextDepth === 'set' && touchMultiSelect}
           onMultiSelectChange={contextDepth === 'set' ? setTouchMultiSelect : undefined}
-          onFitWork={contextDepth === 'desk' ? deskCamera.fit : undefined}
-          onFitSelection={contextDepth === 'desk' ? deskCamera.fitSelection : undefined}
+          onFitWork={contextDepth === 'desk' && deskArrival.ready ? deskCamera.fit : undefined}
+          onFitSelection={contextDepth === 'desk' && deskArrival.ready ? deskCamera.fitSelection : undefined}
           onSelectShown={contextDepth === 'set' && visibleCards.length ? () => setSelectedCardIds((current) => [...new Set([...current, ...visibleCards.map((card) => card.uniqueId)])]) : undefined}
           onClearSelection={contextDepth === 'desk'
             ? () => setInteractionSession((current) => ({ ...current, deskSelection: [], deskSelectionAnchorId: null }))
@@ -646,7 +646,7 @@ function DeskContent({
         onAction={runAction}
         onCloseDetail={() => setInspectorWorkId(null)}
       >
-        <div className={styles.spatialPlane} data-desk-plane data-studio-context={studioTool?.tool === 'design' ? 'true' : undefined} data-focused={Boolean(presentedFocusedItem)} data-artifact-focused={Boolean(interactionSession.focusPath.artifactId)}>
+        <div className={styles.spatialPlane} inert={deskArrival.phase === 'composing'} data-desk-plane data-studio-context={studioTool?.tool === 'design' ? 'true' : undefined} data-focused={Boolean(presentedFocusedItem)} data-artifact-focused={Boolean(interactionSession.focusPath.artifactId)}>
           {deskMembership.status === 'unavailable' ? <p role="alert">Desk placement is unavailable. Your device Sets remain visible; check browser storage before adding or removing Sets.</p> : null}
           <DeskOverviewSurface
             workItemsCount={Math.max(workItems.length, presentedWork.length)}

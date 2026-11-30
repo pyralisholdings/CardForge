@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from 'next/dynamic';
-import { Fragment, useEffect, useRef, useState, type RefObject } from 'react';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   Boxes, Copy, ExternalLink, Grid2X2, Heart, LayoutList, Loader2, MoreHorizontal,
   PanelRightOpen, RefreshCcw, ThumbsDown, ThumbsUp, Trash2, UploadCloud,
@@ -10,6 +10,7 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { MultiSelectionFilterMenu } from '@/components/ui/multi-selection-filter-menu';
 import { SelectionFilterMenu } from '@/components/ui/selection-filter-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
@@ -119,6 +120,15 @@ export function LibraryCollection({
   if (scopeSession.current.scope !== activeScope) scopeSession.current = { scope: activeScope, epoch: scopeSession.current.epoch + 1 };
   useEffect(() => { setNamingScope(null); setViewName(''); setSavingView(false); setSaveFailed(false); }, [activeScope]);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const filterContentRef = useRef<HTMLDivElement>(null);
+  const filterEscapeRef = useRef(false);
+  const compact = useSyncExternalStore(
+    (callback) => { const media = window.matchMedia('(max-width: 767px)'); media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); },
+    () => window.matchMedia('(max-width: 767px)').matches,
+    () => false,
+  );
+  useEffect(() => { if (!compact) setFiltersOpen(false); }, [compact]);
   const [includeSearch, setIncludeSearch] = useState(true);
   const [savingView, setSavingView] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -135,16 +145,7 @@ export function LibraryCollection({
   const activeFilters = activeScope === 'personal'
     ? projection.sourceFilters.length + projection.kindFilters.length + projection.typeFilters.length + projection.tagFilters.length + Number(projection.updatesOnly)
     : Number(sharedType !== 'all');
-  return <section ref={scrollRef} className={styles.collection} aria-labelledby="library-collection-heading">
-    <div className={styles.collectionHeading}><div><h2 id="library-collection-heading">{scopeDefinition.label}</h2><p>{scopeDefinition.description}</p></div>{activeScope === 'campaigns' ? null : <span>{viewItems.length} {serverFiltered ? 'on this page' : 'shown'}</span>}</div>
-    {activeScope === 'campaigns' ? isOwner
-      ? <OwnerMarketingPanel onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialNotice={campaignNotice} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} />
-      : <CampaignLibraryWorkspace onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialCampaignId={campaignTargetId} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} /> : <>
-      <fieldset disabled={interactionDisabled} className={`${styles.toolbar} min-w-0`} aria-label="Library toolbar" data-server-filtered={serverFiltered}>
-        {!serverFiltered ? <Button type="button" variant="outline" className={styles.filterDisclosure} aria-label={`Filters & views${activeFilters ? `, ${activeFilters} active` : ''}`} aria-expanded={filtersOpen} aria-controls="library-view-controls" onClick={() => setFiltersOpen((open) => !open)}>
-          <span>Filters &amp; views</span>{activeFilters ? <span aria-hidden="true" className={styles.activeFilterCount}>{activeFilters}</span> : null}
-        </Button> : null}
-        <div id="library-view-controls" className={styles.toolbarOptions} data-expanded={filtersOpen}>
+  const filterControls = <>
         {activeScope === 'personal' ? <>
           <MultiSelectionFilterMenu allLabel="All sources" ariaLabel="Filter Library by source" compactLabel="Source" className={styles.filterSelect} values={projection.sourceFilters} onChange={projection.setSourceFilters} options={LIBRARY_SOURCES.map((source) => ({ value: source, label: `${getAccountLibrarySourceLabel(source)} · ${projection.sourceCounts.get(source) ?? 0}` }))} />
           <MultiSelectionFilterMenu allLabel="All object kinds" ariaLabel="Filter Library by object kind" compactLabel="Kind" className={styles.filterSelect} values={projection.kindFilters} onChange={projection.setKindFilters} options={ACCOUNT_LIBRARY_KINDS.map((kind) => ({ value: kind, label: accountLibraryKindLabels[kind] }))} />
@@ -164,7 +165,32 @@ export function LibraryCollection({
           </> : <Button type="button" size="sm" variant="ghost" onClick={() => { setIncludeSearch(true); setViewName(''); setNamingScope(activeScope); }}>Save view</Button>}
           <Button type="button" size="sm" variant="ghost" onClick={() => { projection.resetView(); onSharedTypeChange('all'); }}>Reset</Button>
         </> : null}
-        </div>
+  </>;
+  return <section ref={scrollRef} className={styles.collection} aria-labelledby="library-collection-heading">
+    <div className={styles.collectionHeading}><div><h2 id="library-collection-heading">{scopeDefinition.label}</h2><p>{scopeDefinition.description}</p></div>{activeScope === 'campaigns' ? null : <span>{viewItems.length} {serverFiltered ? 'on this page' : 'shown'}</span>}</div>
+    {activeScope === 'campaigns' ? isOwner
+      ? <OwnerMarketingPanel onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialNotice={campaignNotice} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} />
+      : <CampaignLibraryWorkspace onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialCampaignId={campaignTargetId} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} /> : <>
+      <fieldset disabled={interactionDisabled} className={`${styles.toolbar} min-w-0`} aria-label="Library toolbar" data-server-filtered={serverFiltered}>
+        {!serverFiltered && compact ? <Popover open={filtersOpen} onOpenChange={(open) => { if (open) filterEscapeRef.current = false; setFiltersOpen(open); }}>
+          <PopoverTrigger asChild><Button ref={filterTriggerRef} type="button" variant="outline" className={styles.filterDisclosure} aria-label={`Filters & views${activeFilters ? `, ${activeFilters} active` : ''}`}>
+            <span>Filters &amp; views</span>{activeFilters ? <span aria-hidden="true" className={styles.activeFilterCount}>{activeFilters}</span> : null}
+          </Button></PopoverTrigger>
+          <PopoverContent ref={filterContentRef} align="start" collisionPadding={8} className={styles.compactFilterPopover} aria-label="Library filters and views"
+            onEscapeKeyDown={() => { filterEscapeRef.current = true; }}
+            onCloseAutoFocus={(event) => {
+              if (!filterEscapeRef.current) return;
+              filterEscapeRef.current = false;
+              event.preventDefault();
+              const active = document.activeElement;
+              if (!active || active === document.body || filterContentRef.current?.contains(active)) {
+                filterTriggerRef.current?.focus({ preventScroll: true });
+              }
+            }}>
+            <fieldset disabled={interactionDisabled} className={styles.compactFilterOptions}>{filterControls}</fieldset>
+          </PopoverContent>
+        </Popover> : null}
+        {!compact ? <div className={styles.toolbarOptions}>{filterControls}</div> : null}
         {!serverFiltered ? <Select value={projection.sort === 'updates' && activeScope !== 'personal' ? 'recent' : projection.sort} onValueChange={(value) => projection.setSort(value as 'recent' | 'name' | 'kind' | 'updates')}><SelectTrigger aria-label="Sort library" className={styles.sortSelect}><span><span className={styles.mobileSortLabel}>Sort: </span>{projection.sort === 'name' ? 'Name' : projection.sort === 'kind' ? 'Type' : projection.sort === 'updates' && activeScope === 'personal' ? 'Updates first' : 'Recent'}</span></SelectTrigger><SelectContent><SelectItem value="recent">Recently updated</SelectItem><SelectItem value="name">Name</SelectItem><SelectItem value="kind">Type</SelectItem>{activeScope === 'personal' ? <SelectItem value="updates">Updates first</SelectItem> : null}</SelectContent></Select> : <span className={styles.sortSelect}>Newest submissions first</span>}
         <div className={styles.densityControls} aria-label="Collection view"><button type="button" aria-label="Gallery view" aria-pressed={density === 'gallery'} onClick={() => onDensityChange('gallery')}><Grid2X2 aria-hidden="true" /></button><button type="button" aria-label="Compact list view" aria-pressed={density === 'list'} onClick={() => onDensityChange('list')}><LayoutList aria-hidden="true" /></button><button type="button" aria-label="Expanded view" aria-pressed={density === 'expanded'} onClick={() => onDensityChange('expanded')}><PanelRightOpen aria-hidden="true" /></button></div>
         {canSubmit && activeScope === 'published' ? <button id="library-contribute-trigger" type="button" className={styles.contributeButton} onClick={onOpenContribution}><UploadCloud size={16} aria-hidden="true" />Submit new</button> : null}
