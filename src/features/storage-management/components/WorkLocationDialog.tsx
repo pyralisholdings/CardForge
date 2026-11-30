@@ -22,6 +22,7 @@ interface WorkLocationDialogProps {
   expectedDriveDestination?: { accountId: string; folderId: string };
   expectedFolderBinding?: LocalProjectFolderBinding | null;
   onMoved?: (setId: string) => void;
+  returnFocus?: HTMLElement | null;
 }
 
 const toProjectTarget = (item: AccountLibraryItem | null): ProjectWorkLocationTarget | null => {

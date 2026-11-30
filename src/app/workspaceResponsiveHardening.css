@@ -258,6 +258,18 @@ section[data-desk-work-surface] {
     white-space: nowrap !important;
     border: 0 !important;
   }
+
+  /* The focused tool's exit is the primary local action, not an icon-only
+     shortcut. Keep its Done / Review & close label visible on compact rails. */
+  [data-desk-context-rail] button[data-tool-close] > span {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    clip: auto !important;
+    clip-path: none !important;
+  }
 }
 
 /* Mobile and narrow windows keep the same product owners while the shared

@@ -57,11 +57,21 @@
 }
 
 .spatialPlane {
+  /* Lifted Desk objects stay above one another but below open tool panels. */
+  isolation: isolate;
   width: 100%;
   min-width: 0;
   height: 100%;
   min-height: 0;
   background: var(--cf-canvas);
+}
+
+/* Design keeps the Desk scene as visual context. Its controls belong to the
+   Set, so leave their space in place while the Design controls are active. */
+.spatialPlane[data-studio-context="true"] .contentToolbar,
+.spatialPlane[data-studio-context="true"] [data-set-view-controls] {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .contextRail {

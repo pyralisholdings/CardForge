@@ -829,12 +829,12 @@ export const openRememberedLocalProject = async (workId: string, options: { pres
   const expectedState = useProjectStore.getState();
   const binding = await getLocalProjectWorkBinding(workId, namespace);
   assertFolderScope(namespace);
-  if (!binding?.handle) throw new ProjectPackageError('This folder link is unavailable. Choose Open project folder in Library → Locations to reconnect it.');
+  if (!binding?.handle) throw new ProjectPackageError('This folder link is unavailable. Add or reconnect the folder in Library → Locations.');
   if (binding.disconnected) throw new LocalFolderPermissionRequired('Reconnect this folder to open the saved Set. Browser and folder work remain unchanged.');
   const permission = await getPermission(binding.handle, false, 'read');
   assertFolderScope(namespace);
   if (permission !== 'granted') {
-    throw new ProjectPackageError('This folder needs read permission again. Choose Reconnect folder or Open project folder in Library → Locations; CardForge will not request access in the background.');
+    throw new ProjectPackageError('This folder needs read permission again. Reconnect it in Library → Locations; CardForge will not request access in the background.');
   }
   const opened = await openProjectDirectory(binding.handle, namespace, expectedState, { ...binding, workId }, options.preserveActiveSet, options.assertCurrent);
   return { setId: workId, sourceRevision: opened.sourceRevision! };

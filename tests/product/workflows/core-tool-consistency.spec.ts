@@ -48,7 +48,6 @@ test('matching back creates a new back and returns to the same Generate context'
   await page.goto('/account');
   await openScaleSet(page, 100);
   await page.getByRole('button', { name: 'Generate', exact: true }).click();
-  await page.getByRole('button', { name: 'Continue to card data', exact: true }).click();
   await page.getByRole('textbox', { name: 'Add your card list' }).fill('cardName,rules\nDraft card,Keep this input');
   await page.getByRole('button', { name: 'Change setup', exact: true }).click();
   await page.getByRole('button', { name: 'Create matching back', exact: true }).click();
@@ -128,7 +127,7 @@ test('standalone Library Template keeps drafts across cancelled close and naviga
 for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and returns to its collection at ${width}px`, async ({ page }) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(15_000);
-  await page.setViewportSize({ width, height: 900 });
+  await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, exportSample: true });
   await page.goto('/account?section=library', { waitUntil: 'domcontentloaded', timeout: 120_000 });
   const search = page.getByRole('searchbox', { name: /Search personal/i });
@@ -152,6 +151,12 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   const editor = page.locator('[data-artifact-edit-workspace]');
   await editor.getByRole('button', { name: 'All fields', exact: true }).click();
   await editor.getByRole('textbox', { name: /Card title|Card name/i }).first().fill('Edited in Library');
+  if (width < 768) {
+    await page.getByRole('navigation', { name: 'CardForge zones', exact: true }).getByRole('link', { name: 'Profile', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('unsaved changes');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(editor.getByRole('textbox', { name: /Card title|Card name/i }).first()).toHaveValue('Edited in Library');
+  }
   await page.getByTitle('Open Locations & connections').click();
   await expect(page.getByRole('alertdialog')).toContainText('Leave with unsaved changes');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -162,7 +167,12 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   await page.getByTitle('Open Locations & connections').click();
   await expect(page.getByRole('region', { name: 'Locations & connections', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close locations and connections', exact: true }).click();
-  await expect(workspace.getByRole('button', { name: 'Save & move', exact: true })).toBeVisible();
+  const saveMove = workspace.getByRole('button', { name: 'Save & move', exact: true });
+  await saveMove.focus();
+  await saveMove.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Save & move 100 Card Scale Set' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(saveMove).toBeFocused();
   await workspace.getByRole('button', { name: 'Remove Edited in Library', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toContainText('Edited in Library');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -172,6 +182,31 @@ for (const width of [1440, 390, 320]) test(`Library opens a Set as main work and
   await workspace.getByPlaceholder('Search cards').fill('Edited');
   await workspace.getByRole('button', { name: 'Open on Desk', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Search cards in this Set', exact: true })).toBeVisible();
+  if (width < 768) {
+    await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Generate', exact: true }).click();
+  } else await page.getByRole('button', { name: 'Generate', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Add your card list', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change setup', exact: true })).toBeVisible();
+  const input = page.getByRole('textbox', { name: 'Add your card list', exact: true });
+  await expect.poll(() => input.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const point = document.elementFromPoint(box.left + 12, box.top + 12);
+    return box.top >= 0 && box.top + 48 < window.innerHeight && (point === element || element.contains(point));
+  })).toBe(true);
+  await input.click();
+  await expect(input).toBeFocused();
+  if (width < 768) {
+    await input.fill('cardName\nUnsaved draft');
+    const nav = page.getByRole('navigation', { name: 'CardForge zones', exact: true });
+    await expect(nav.getByRole('link', { name: 'Desk', exact: true })).toHaveAttribute('aria-current', 'page');
+    await nav.getByRole('link', { name: 'Library', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('unsaved changes');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(input).toHaveValue('cardName\nUnsaved draft');
+    await input.fill('');
+  }
+  await page.locator('[data-desk-context-rail][data-depth="tool"]').getByRole('button', { name: 'Done', exact: true }).click();
   if (width < 768) await page.getByRole('button', { name: 'Back to Desk', exact: true }).click();
   await page.getByRole('link', { name: 'Library', exact: true }).first().click();
   await expect(workspace).toBeVisible();

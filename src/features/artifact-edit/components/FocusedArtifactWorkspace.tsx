@@ -41,6 +41,8 @@ interface FocusedArtifactWorkspaceProps {
   editing: boolean;
   onCancelEdit: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  draft?: { front: CardData; back: CardData } | null;
+  onDraftChange?: (draft: { front: CardData; back: CardData }, dirty: boolean) => void;
   onSave: (card: DisplayCard) => boolean | void;
   onDesign: (card: DisplayCard, face: CardFace) => void;
 }
@@ -80,6 +82,8 @@ export function FocusedArtifactWorkspace({
   editing,
   onCancelEdit,
   onDirtyChange,
+  draft,
+  onDraftChange,
   onSave,
   onDesign,
 }: FocusedArtifactWorkspaceProps) {
@@ -88,8 +92,11 @@ export function FocusedArtifactWorkspace({
   const { richTextHighlightColor, setRichTextHighlightColor } = useEditorPreferences();
   const initialFront = useMemo(() => initializeCardDataFromTemplate(card.template, card.data, true), [card.data, card.template]);
   const initialBack = useMemo(() => initializeCardDataFromTemplate(card.backingTemplate, getCardFaceData(card, 'back'), true), [card]);
-  const [frontData, setFrontData] = useState<CardData>(initialFront[1]);
-  const [backData, setBackData] = useState<CardData>(initialBack[1]);
+  const initialDraft = useRef(editing ? draft : null);
+  const [frontData, setFrontData] = useState<CardData>(initialDraft.current?.front ?? initialFront[1]);
+  const [backData, setBackData] = useState<CardData>(initialDraft.current?.back ?? initialBack[1]);
+  const dataRef = useRef({ front: frontData, back: backData });
+  dataRef.current = { front: frontData, back: backData };
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
   const [showAllFields, setShowAllFields] = useState(false);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -97,7 +104,12 @@ export function FocusedArtifactWorkspace({
   useEffect(() => () => { editSessionRef.current += 1; }, [editing, card.uniqueId]);
   const template = getCardFaceTemplate(card, face);
   const data = face === 'back' ? backData : frontData;
-  const setData = face === 'back' ? setBackData : setFrontData;
+  const setData = (update: (current: CardData) => CardData) => {
+    const next = { ...dataRef.current, [face]: update(dataRef.current[face]) };
+    dataRef.current = next;
+    if (face === 'back') setBackData(next.back); else setFrontData(next.front);
+    onDraftChange?.(next, !isSameData(next.front, initialFront[1]) || !isSameData(next.back, initialBack[1]));
+  };
   const fieldMap = useMemo(() => buildArtifactFieldTargetMap(template), [template]);
   const selectedTarget = selectedTargetId ? fieldMap.targets.find((target) => target.element.id === selectedTargetId) ?? null : null;
   const inspectorFields = showAllFields ? fieldMap.fields : selectedTarget?.fields ?? [];
@@ -129,8 +141,6 @@ export function FocusedArtifactWorkspace({
 
   useEffect(() => {
     editGestureReadyAtRef.current = Date.now() + FOCUSED_ARTIFACT_EDIT_GESTURE_DELAY_MS;
-    setFrontData(initialFront[1]);
-    setBackData(initialBack[1]);
     setSelectedTargetId(null);
     setShowAllFields(false);
     swipeRef.current = null;

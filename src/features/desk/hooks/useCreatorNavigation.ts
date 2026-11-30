@@ -31,12 +31,15 @@ import {
 
 interface CreatorNavigationOptions {
   toolLayerOwnsHistory?: boolean;
+  cardEditDirty?: boolean;
+  requestCardEditExit?: (resume: () => void) => void;
   transitionToDesk?: (commit: () => void) => void;
   initialFocusedWorkId?: string | null;
   initialFocusedArtifactId?: string | null;
 }
 
-export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtifactId, transitionToDesk, toolLayerOwnsHistory = false }: CreatorNavigationOptions) {
+
+export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtifactId, transitionToDesk, toolLayerOwnsHistory = false, cardEditDirty = false, requestCardEditExit }: CreatorNavigationOptions) {
   const { toast } = useToast();
   const outputAttemptRef = useRef(0);
   const navigationEpochRef = useRef(0);
@@ -83,6 +86,9 @@ export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtif
     ? null
     : readCreatorHistorySnapshot(window.history.state));
   const bypassDirtyCloseRef = useRef(false);
+  const cardEditExitRef = useRef({ dirty: cardEditDirty, request: requestCardEditExit });
+  cardEditExitRef.current = { dirty: cardEditDirty, request: requestCardEditExit };
+  const requestHistoryBackRef = useRef<() => void>(() => undefined);
   const pendingPopSnapshotRef = useRef<CreatorHistorySnapshot | null>(null);
   const currentRef = useRef<CreatorHistorySnapshot>({
     version: 1,
@@ -280,6 +286,10 @@ export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtif
   const requestHistoryBack = useCallback(() => {
     if (typeof window === 'undefined') return;
     const current = currentRef.current;
+    if (cardEditExitRef.current.dirty && cardEditExitRef.current.request && !bypassDirtyCloseRef.current) {
+      cardEditExitRef.current.request(() => { bypassDirtyCloseRef.current = true; requestHistoryBackRef.current(); });
+      return;
+    }
     if (current.session.toolStack.at(-1)?.dirty && !bypassDirtyCloseRef.current) {
       setDirtyCloseRequested(true);
       return;
@@ -298,6 +308,8 @@ export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtif
     };
     commitReturnSnapshot(next, true);
   }, [commitReturnSnapshot, setDirtyCloseRequested]);
+
+  requestHistoryBackRef.current = requestHistoryBack;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

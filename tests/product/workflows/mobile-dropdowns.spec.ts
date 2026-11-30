@@ -328,16 +328,22 @@ test.describe('mobile Desk controls', () => {
     await expect(tool).toHaveAttribute('data-presentation', 'sheet');
     await expect(page.locator('[aria-label="CardForge Desk"] > [data-presentation-mode]')).toHaveAttribute('data-presentation-mode', 'task');
     await expect(page.locator('[data-desk-context-rail][data-depth="tool"]')).toContainText('Generate');
+    const doneLabel = page.locator('[data-desk-context-rail][data-depth="tool"] [data-tool-close] span');
+    await expect.poll(async () => (await doneLabel.boundingBox())?.width ?? 0).toBeGreaterThan(10);
     await expect(page.locator('[data-scene-artifact="scale-card-1"]')).toHaveAttribute('data-scene-depth', 'board');
-    await expect(page.locator('[class*="mobileNav"]')).toBeHidden();
+    const mobileNav = page.getByRole('navigation', { name: 'CardForge zones', exact: true });
+    await expect(mobileNav).toBeVisible();
+    await expect(mobileNav.getByRole('link', { name: 'Desk', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect.poll(async () => {
-      const [toolPanel, primary] = await Promise.all([
+      const [toolPanel, primary, nav] = await Promise.all([
         tool.locator('section').first().boundingBox(),
         page.locator('main[data-scroll="contained"]').boundingBox(),
+        mobileNav.boundingBox(),
       ]);
-      if (!toolPanel || !primary) return false;
+      if (!toolPanel || !primary || !nav) return false;
       return Math.abs(toolPanel.y - primary.y) <= 1
-        && Math.abs(toolPanel.height - primary.height) <= 1;
+        && Math.abs(toolPanel.height - primary.height) <= 1
+        && toolPanel.y + toolPanel.height <= nav.y + 1;
     }).toBe(true);
 
     await page.locator('[data-desk-context-rail][data-depth="tool"]').getByRole('button', { name: 'Done' }).tap();
@@ -380,6 +386,8 @@ test.describe('mobile Desk controls', () => {
     await setButton.tap();
     await setButton.press('Enter');
     await page.getByRole('button', { name: 'Design', exact: true }).tap();
+    await expect(page.locator('[data-desk-plane] [data-set-view-controls]')).toBeHidden();
+    await expect(page.locator('[data-desk-plane]').getByRole('button', { name: /^Organize/ })).toHaveCount(0);
 
     const editorTools = page.getByRole('button', { name: 'Open editor tools', exact: true });
     await editorTools.tap();

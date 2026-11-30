@@ -426,6 +426,7 @@ for (const mobile of [false, true]) {
         } else await rail.getByRole('button', { name, exact: true }).click();
       };
       await openTool('Generate');
+      await page.getByRole('button', { name: 'Change setup', exact: true }).click();
       await expect(page.locator('#deck-front-template')).toContainText('Creator loop Template Variant');
       await page.getByRole('button', { name: 'Continue to card data', exact: true }).click();
       const artwork = new URL('/brand/cardforge-studio/brand-mark.svg', page.url()).href;
@@ -522,7 +523,6 @@ for (const mobile of [false, true]) {
       await expect(page.getByRole('button', { name: 'Ordered Artifact navigator · 4', exact: true })).toBeVisible();
 
       await openTool('Generate');
-      await page.getByRole('button', { name: 'Continue to card data', exact: true }).click();
       await data.fill(`cardName,artwork\nUncommitted card,${artwork}`);
       await rail.getByRole('button', { name: 'Review & close', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Close Generate', exact: true }).click();
@@ -551,6 +551,12 @@ for (const mobile of [false, true]) {
       const artwork = editor.getByRole('textbox', { name: /Artwork \(Image URL or Upload\)/ });
       const original = await artwork.inputValue();
       await artwork.fill('https://example.com/draft.png');
+      if (!mobile) {
+        await page.getByRole('link', { name: 'Open the CardForge public site', exact: true }).first().click();
+        await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved card changes?');
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+        await expect(artwork).toHaveValue('https://example.com/draft.png');
+      }
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(page.getByRole('alertdialog')).toContainText('Discard unsaved card changes?');
       await expect(page.getByRole('alertdialog')).toContainText('Scale Card 0001');
@@ -653,6 +659,7 @@ for (const mobile of [false, true]) {
         await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Generate', exact: true }).click();
       } else await page.getByRole('button', { name: 'Generate', exact: true }).click();
+      await page.getByRole('button', { name: 'Change setup', exact: true }).click();
       await expect(page.locator('#deck-front-template')).toContainText('Scale Fixture Template');
       await expect(page.locator('#deck-backing-template')).toContainText('Scale Fixture Back');
       await expect(page.getByRole('button', { name: 'Close Generate', exact: true, includeHidden: true })).toHaveCount(0);
@@ -824,9 +831,12 @@ test('@golden waits for catalog Templates before opening a deep-linked Generate 
   });
   await page.goto('/account?focus=set%3Ascale-set-100&tool=generate', { waitUntil: 'domcontentloaded' });
   await requestStarted;
-  await expect(page.locator('#deck-front-template')).toHaveCount(0);
+  const setup = page.getByRole('button', { name: /Card setup/ });
+  await expect(setup).toHaveCount(0);
   releaseCatalog();
-  await expect(page.locator('#deck-front-template')).toContainText('Scale Fixture Template', { timeout: 30_000 });
+  await expect(setup).toBeVisible({ timeout: 30_000 });
+  await setup.click();
+  await expect(page.locator('#deck-front-template')).toContainText('Scale Fixture Template');
   await expect(page.locator('#deck-backing-template')).toContainText('Scale Fixture Back');
 });
 
@@ -907,7 +917,6 @@ test('@golden Generate validates later rows, accepts an ignored column, and reta
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
   await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Generate', exact: true }).click();
-  await page.getByRole('button', { name: 'Continue to card data', exact: true }).click();
   const input = page.getByLabel('Add your card list', { exact: true });
   const add = page.getByRole('button', { name: 'Add Cards to Set', exact: true });
   const rows = Array.from({ length: 26 }, (_, index) => `${index === 25 ? '' : 'A'},note`);

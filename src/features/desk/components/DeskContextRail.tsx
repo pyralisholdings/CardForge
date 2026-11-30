@@ -202,7 +202,7 @@ export function DeskContextRail(props: DeskContextRailProps) {
           </DropdownMenuContent></DropdownMenu>
         </> : null}
 
-        {props.depth === 'tool' ? <Button type="button" size="sm" variant="outline" title={props.toolDirty ? 'Review & close' : 'Done'} onClick={props.onCloseTool}><X className="h-4 w-4" aria-hidden="true" /><span>{props.toolDirty ? 'Review & close' : 'Done'}</span></Button> : null}
+        {props.depth === 'tool' ? <Button type="button" size="sm" variant="outline" data-tool-close title={props.toolDirty ? 'Review & close' : 'Done'} onClick={props.onCloseTool}><X className="h-4 w-4" aria-hidden="true" /><span>{props.toolDirty ? 'Review & close' : 'Done'}</span></Button> : null}
       </div>
     </div>
   );

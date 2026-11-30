@@ -207,8 +207,32 @@
     grid-row: 2;
   }
 
+  /* A focused tool has one close action in its context rail. Keep account
+     controls alongside it; Set and card rails retain room for their menus. */
+  .commandBand[data-context="true"][data-has-account-control="true"]:has([data-desk-context-rail][data-depth="tool"]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"]:has([data-desk-context-rail][data-depth="tool"]) .commandActions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
   .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] > :nth-child(2) {
-    grid-row: 3;
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] .contextBand {
+    grid-column: 1 / -1;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"] .commandActions {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .commandBand[data-context="true"][data-has-account-control="true"][data-has-search="true"]:has([data-desk-context-rail][data-depth="tool"]) > :nth-child(2) {
+    grid-row: 2;
   }
 }
 
@@ -1197,7 +1221,7 @@
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
   }
 
   .shell[data-presentation-mode="task"] .primarySurface,
@@ -1207,16 +1231,9 @@
     flex: 1 1 auto;
     overflow: hidden;
   }
-  .shell[data-viewport="desk"][data-presentation-mode]:not([data-presentation-mode="browse"]) {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
   .shell[data-viewport="desk"] .primarySurface { flex: 1; height: auto; min-height: 0; }
   .shell[data-viewport="desk"] .commandStack,
   .shell[data-viewport="desk"] .statusBar { flex-shrink: 0; }
-
-  .shell[data-presentation-mode]:not([data-presentation-mode="browse"]) .mobileNav {
-    display: none;
-  }
 
   .shell[data-presentation-mode]:not([data-presentation-mode="browse"]) .statusBar {
     display: none !important;

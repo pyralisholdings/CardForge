@@ -61,10 +61,26 @@ export function BulkCsvInputPanel({
 
   return (
     <section aria-labelledby="bulk-data-heading" className="space-y-4 border-y border-[var(--cf-border-subtle)] py-4">
-      <div>
-        <h4 id="bulk-data-heading" className="text-base font-semibold">Choose how to begin</h4>
-        <p className="mt-1 text-sm text-muted-foreground">CardForge accepts ordinary writing, spreadsheets, JSON, or an uploaded file and checks it as you go.</p>
-      </div>
+      <h4 id="bulk-data-heading" className="sr-only">Your card list</h4>
+        <div className="space-y-2">
+          <Label htmlFor="bulkData">Add your card list</Label>
+          <Textarea
+            id="bulkData"
+            value={bulkDataInput}
+            onChange={(event) => onDataInputChange(event.target.value)}
+            placeholder={`CSV:
+Name,Cost,Rules
+Sample Card,3,Deal 3 damage.
+
+Text:
+Name: Sample Card
+Cost: 3
+Rules: Deal 3 damage.
+---
+Name: Second Card`}
+            className="min-h-[180px] font-mono text-xs sm:min-h-[220px]"
+          />
+        </div>
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <div className="space-y-2">
             <Label htmlFor="bulk-starter-choice">Start with</Label>
@@ -103,25 +119,6 @@ export function BulkCsvInputPanel({
           </details>
         ) : null}
 
-        <div className="space-y-2">
-          <Label htmlFor="bulkData">Add your card list</Label>
-          <Textarea
-            id="bulkData"
-            value={bulkDataInput}
-            onChange={(event) => onDataInputChange(event.target.value)}
-            placeholder={`CSV:
-Name,Cost,Rules
-Sample Card,3,Deal 3 damage.
-
-Text:
-Name: Sample Card
-Cost: 3
-Rules: Deal 3 damage.
----
-Name: Second Card`}
-            className="min-h-[180px] font-mono text-xs sm:min-h-[220px]"
-          />
-        </div>
     </section>
   );
 }

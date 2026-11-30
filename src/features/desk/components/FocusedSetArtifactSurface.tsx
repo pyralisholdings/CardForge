@@ -6,6 +6,7 @@ import { Minus, Plus, Redo2, RefreshCcw, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getSpatialDirectionForKey, type SpatialResolvedPointerStart } from '@/components/ui/spatial-viewport';
 import type { ArtifactIdentity, ArtifactPosition } from '@/domain/artifacts';
+import type { CardEditDraft } from '@/features/project/client/useCardEditLifecycle';
 import type { CardFace, CardSetOrganization } from '@/domain/cards';
 import { snapSpatialValue } from '@/domain/spatial';
 import { getCardFaceCanvas, getCardPhysicalSizeMm, getCardPreviewLayout, hasCardBacking, type DisplayCard } from '@/domain/rendering';
@@ -57,6 +58,8 @@ interface FocusedSetArtifactSurfaceProps {
   editingCardName: string | null;
   onCancelArtifactEdit: () => void;
   onArtifactEditDirtyChange: (dirty: boolean) => void;
+  editDraft: CardEditDraft | null;
+  onEditDraftChange: (draft: CardEditDraft, dirty: boolean) => void;
   onSaveArtifact: (card: DisplayCard) => boolean;
   onDesignArtifact: (card: DisplayCard, face: CardFace) => void;
   onMoveArtifacts: (positions: Record<string, ArtifactPosition>) => void;
@@ -156,6 +159,8 @@ export function FocusedSetArtifactSurface({
   editingCardName,
   onCancelArtifactEdit,
   onArtifactEditDirtyChange,
+  editDraft,
+  onEditDraftChange,
   onSaveArtifact,
   onDesignArtifact,
   onMoveArtifacts,
@@ -1120,6 +1125,8 @@ export function FocusedSetArtifactSurface({
         editing={editingArtifactId === focusedEntry.identity.artifactId}
         onCancelEdit={onCancelArtifactEdit}
         onDirtyChange={onArtifactEditDirtyChange}
+        draft={editDraft}
+        onDraftChange={onEditDraftChange}
         onSave={onSaveArtifact}
         onDesign={onDesignArtifact}
       /> : null}

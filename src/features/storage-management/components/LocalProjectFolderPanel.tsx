@@ -163,7 +163,7 @@ export function LocalProjectFolderPanel({
               Store individual .cardforge Sets and workspace backups in a folder you choose. The browser workspace remains a recovery copy; CardForge never receives the folder path or gains access without browser permission.
             </p>
           </div>
-        ) : <span className="text-xs text-[var(--cf-text-muted)]">Browser-authorized folder access</span>}
+        ) : <span className="text-xs text-[var(--cf-text-muted)]">Choose a connected folder to see its Sets, or connect another folder.</span>}
         <Button type="button" size="sm" variant="ghost" onClick={() => void refresh()} disabled={Boolean(busyAction)}>
           <RefreshCw className="mr-2 h-4 w-4" /> Refresh
         </Button>
@@ -171,7 +171,7 @@ export function LocalProjectFolderPanel({
 
       <div className="mt-3 space-y-2" aria-label="Connected local folders">
         {folders.map((folder, index) => <div key={folder.binding.localFolderId ?? `${folder.binding.folderName}-${index}`} className="flex flex-wrap items-center gap-2 border border-[var(--cf-border-subtle)] p-2">
-          <Button type="button" variant="ghost" onClick={() => { viewedFolderRef.current = folder.binding; void refresh(); }}>{folder.binding.folderName}{folder.primary ? ' · Primary' : folder.connected ? '' : ' · Disconnected'}</Button>
+          <Button type="button" variant="ghost" aria-pressed={viewedFolder === folder} onClick={() => { viewedFolderRef.current = folder.binding; void refresh(); }}>{folder.binding.folderName}{folder.primary ? ' · Primary' : folder.connected ? '' : ' · Disconnected'}</Button>
           {!folder.connected || folder.readPermission !== 'granted' ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('reconnect-known', async () => { await reconnectKnownLocalProjectFolder(folder.binding, 'read'); viewedFolderRef.current = folder.binding; })}>Reconnect {folder.binding.folderName}</Button> : !folder.primary ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('primary', async () => { await selectPrimaryLocalProjectFolder(folder.binding); viewedFolderRef.current = folder.binding; })}>Make primary</Button> : null}
         </div>)}
         <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run('add-folder', async () => { const chosen = await chooseAdditionalLocalProjectFolder(); viewedFolderRef.current = chosen; })}>Add folder</Button>
@@ -226,7 +226,9 @@ export function LocalProjectFolderPanel({
 
       <div className="mt-3 flex flex-wrap gap-2">
         {!binding ? (
-          <>
+          <details className="w-full space-y-2">
+            <summary className="cursor-pointer text-sm font-medium">Workspace backup and recovery</summary>
+            <p className="text-xs text-[var(--cf-text-muted)]">Save the whole browser workspace as a backup, or open an existing project or backup from a folder.</p>
             <Button
               type="button"
               size="sm"
@@ -252,9 +254,9 @@ export function LocalProjectFolderPanel({
               })}
             >
               {busyAction === 'open' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FolderInput className="mr-2 h-4 w-4" />}
-              Open project folder
+              Open saved project or backup
             </Button>
-          </>
+          </details>
         ) : (
           <>
             {scopeUnverified ? <div className="w-full space-y-2 text-sm">
@@ -264,7 +266,7 @@ export function LocalProjectFolderPanel({
                 router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
               })}>Reopen project folder</Button>
             </div> : null}
-            {binding.folderOnly ? <p className="text-sm">Choose a CardForge file above to open it.</p> : !binding.workId ? <Button
+            {binding.folderOnly ? <p className="text-sm">Choose a CardForge file above to open it.</p> : !binding.workId ? <details className="w-full space-y-2"><summary className="cursor-pointer text-sm font-medium">Workspace backup and recovery</summary><Button
               type="button"
               size="sm"
               disabled={Boolean(busyAction) || !canUseProjectFiles || permission !== 'granted' || scopeUnverified}
@@ -275,7 +277,7 @@ export function LocalProjectFolderPanel({
             >
               {busyAction === 'save' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
               {scopeUnverified ? 'Reopen before saving' : 'Save workspace backup'}
-            </Button> : <p className="text-sm text-[var(--cf-text-muted)]">Save this Set from Desk or Library.</p>}
+            </Button></details> : <p className="text-sm text-[var(--cf-text-muted)]">Save this Set from Desk or Library.</p>}
             {permission !== 'granted' ? (
               <Button
                 type="button"
