@@ -25,6 +25,8 @@ test('@golden keeps compact Library filters readable and saved views usable', as
     await toggle.scrollIntoViewIfNeeded();
     await expectTouchTarget(toggle);
     await expectTouchTarget(sort);
+    expect(await sort.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await test.info().attach(`compact-library-closed-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
     await toggle.tap();
     for (const [control, label] of [[source, 'Source'], [kind, 'Kind']] as const) {
       await control.scrollIntoViewIfNeeded();
@@ -32,6 +34,17 @@ test('@golden keeps compact Library filters readable and saved views usable', as
       const visibleLabel = control.locator('span:visible').first();
       await expect(visibleLabel).toHaveText(label);
       expect(await visibleLabel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+    const updates = toolbar.getByRole('button', { name: 'Filter by Update review', exact: true });
+    for (const control of [updates, toolbar.getByRole('button', { name: 'Save view', exact: true }), toolbar.getByRole('button', { name: 'Reset', exact: true })]) {
+      await control.scrollIntoViewIfNeeded();
+      await expectTouchTarget(control);
+      expect(await control.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+    const type = toolbar.getByRole('button', { name: 'Filter Library by descriptive type' });
+    if (await type.count()) {
+      const typeBounds = await type.boundingBox(); const updatesBounds = await updates.boundingBox();
+      expect(updatesBounds!.y).toBeGreaterThanOrEqual(typeBounds!.y + typeBounds!.height - 1);
     }
     await test.info().attach(`compact-library-filters-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
     await toggle.tap();
@@ -55,6 +68,15 @@ test('@golden keeps compact Library filters readable and saved views usable', as
   await source.click();
   await expect(page.getByRole('menuitemcheckbox', { name: /Browser storage/ })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
+  await toolbar.getByRole('button', { name: 'Reset', exact: true }).click();
+  await toggle.tap();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('[id="library-object-set:scale-set-100"]').tap();
+    await expect(page.getByRole('region', { name: 'Set 100 Card Scale Set' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Library', exact: true }).tap();
+    await expect(page.locator('[id="library-object-set:scale-set-100"]')).toBeVisible();
+  }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(toggle).toBeHidden();
   await expect(source).toBeVisible();
