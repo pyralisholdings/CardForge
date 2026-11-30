@@ -135,6 +135,7 @@ function AccountProfileContent({
   const searchRef = useRef<HTMLInputElement>(null);
   const surfaceRef = useRef<HTMLElement | null>(null);
   const toolCloseControl = useRef<(() => void) | null>(null);
+  const returnScroll = useRef(0);
   const [activeUtility, setActiveUtility] = useState<'billing' | 'identity' | 'contributor' | 'owner' | 'storage' | null>(() => (
     initialUtility === 'billing' || checkoutStatus !== null || initialPlanIntent !== null
       ? 'billing'
@@ -206,18 +207,23 @@ function AccountProfileContent({
   const visibleGroups = [...filterAccountProfileUtilityGroups(groups, query)]
     .sort((left, right) => Number(right.id === 'account-utilities') - Number(left.id === 'account-utilities'));
 
+  const focusUtilitySurface = () => requestAnimationFrame(() => {
+    window.scrollTo({ top: 0 });
+    surfaceRef.current?.scrollTo({ top: 0 });
+    document.getElementById('profile-utility-surface')?.focus({ preventScroll: true });
+  });
+
   const openIdentity = () => {
+    returnScroll.current = window.scrollY;
     setActiveUtility('identity');
-    requestAnimationFrame(() => document.getElementById('profile-utility-surface')?.focus());
+    focusUtilitySurface();
     router.push('/account?section=profile&utility=identity');
   };
 
   const openBilling = () => {
+    returnScroll.current = window.scrollY;
     setActiveUtility('billing');
-    requestAnimationFrame(() => {
-      surfaceRef.current?.scrollTo({ top: 0 });
-      document.getElementById('profile-utility-surface')?.focus();
-    });
+    focusUtilitySurface();
     router.push('/account?section=profile&utility=billing');
   };
 
@@ -231,19 +237,27 @@ function AccountProfileContent({
           : activeUtility === 'storage' ? 'environment-object-profile-storage-connections' : 'environment-object-profile-identity';
     setActiveUtility(null);
     router.push('/account?section=profile');
-    requestAnimationFrame(() => document.getElementById(focusId)?.focus());
+    requestAnimationFrame(() => { window.scrollTo({ top: returnScroll.current }); document.getElementById(focusId)?.focus({ preventScroll: true }); });
   };
 
   const openUtility = (target: AccountProfileUtilityTarget) => {
     if (target === 'clerk') openIdentity();
     if (target === 'billing') openBilling();
-    if (target === 'storage') setActiveUtility('storage');
+    if (target === 'storage') {
+      returnScroll.current = window.scrollY;
+      setActiveUtility('storage');
+      focusUtilitySurface();
+    }
     if (target === 'contributor') {
+      returnScroll.current = window.scrollY;
       setActiveUtility('contributor');
+      focusUtilitySurface();
       router.push('/account?section=profile&utility=contributor');
     }
     if (target === 'owner') {
+      returnScroll.current = window.scrollY;
       setActiveUtility('owner');
+      focusUtilitySurface();
       router.push('/account?section=profile&utility=owner');
     }
   };

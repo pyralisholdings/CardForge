@@ -391,7 +391,15 @@ test.describe('mobile Library location tools', () => {
     await seedGuestScaleWorkspace(page, 100, { additionalSets: 1, cardLimit: 0 });
     await page.goto(surface === 'Desk' ? '/account' : surface === 'Profile' ? '/account?section=profile' : '/account?section=library&tool=locations', { waitUntil: 'domcontentloaded', timeout: 120_000 });
     if (surface === 'Desk') await page.getByTitle('Open Locations & connections').click();
-    if (surface === 'Profile') { await page.waitForLoadState('networkidle'); await page.getByRole('button', { name: /Storage & connections/ }).click(); }
+    let profileScroll = 0;
+    if (surface === 'Profile') {
+      await page.waitForLoadState('networkidle');
+      const opener = page.getByRole('button', { name: /Storage & connections/ });
+      await opener.scrollIntoViewIfNeeded();
+      await opener.evaluate(element => element.addEventListener('click', () => { (window as typeof window & { profileOpenScroll?: number }).profileOpenScroll = window.scrollY; }, { capture: true, once: true }));
+      await opener.click();
+      profileScroll = await page.evaluate(() => (window as typeof window & { profileOpenScroll?: number }).profileOpenScroll ?? 0);
+    }
     const tool = page.getByRole('region', { name: 'Locations & connections', exact: true });
     if (width < 768) {
       const account = page.getByRole('button', { name: 'Account and notifications' });
@@ -420,6 +428,7 @@ test.describe('mobile Library location tools', () => {
       await page.getByRole('button', { name: 'Close profile tool' }).click();
       await expect(page.getByRole('button', { name: /Storage & connections/ })).toBeFocused();
       await expect(page).toHaveURL(/section=profile/);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(profileScroll, 0);
     }
   });
 
