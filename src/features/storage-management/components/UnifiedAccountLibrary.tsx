@@ -240,6 +240,14 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   const [heartMetricsFailed, setHeartMetricsFailed] = useState(false);
   const [storageCallback, setStorageCallback] = useState<{ title: string; message: string } | null>(null);
   const [locationItem, setLocationItem] = useState<AccountLibraryItem | null>(null);
+  const locationReturnFocus = useRef<HTMLElement | null>(null);
+  const openItemLocations = (item: AccountLibraryItem) => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const menu = active?.closest('[role="menu"]');
+    const triggerId = menu?.getAttribute('aria-labelledby');
+    locationReturnFocus.current = triggerId ? document.getElementById(triggerId) : active;
+    setLocationItem(item);
+  };
   const [pendingDeleteItem, setPendingDeleteItem] = useState<AccountLibraryItem | null>(null);
   const surfaceRef = useRef<HTMLElement | null>(null);
   const collectionRef = useRef<HTMLElement | null>(null);
@@ -731,7 +739,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
     setDesignSource,
     setDesignReturnFocusId,
     setEditingSubmission,
-    setLocationItem,
+    setLocationItem: openItemLocations,
     setPendingDeleteItem,
   });
 
@@ -766,7 +774,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
       <SetDirection key={`direction-${selectedLocalSet.id}`} set={selectedLocalSet} useLifecycle={useEnvironmentToolLifecycle} />
       <SetUpdates key={`updates-${selectedLocalSet.id}`} setId={selectedLocalSet.id} />
       {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" variant="outline" onClick={() => runPersonalAction('library.open', currentItem.personal)}>Open on Desk</Button> : null}
-      {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" variant="outline" disabled={!experience.capabilities.canUseProjectFiles} onClick={() => setLocationItem(currentItem.personal)}>Save &amp; move</Button> : null}
+      {currentItem?.scope === 'personal' && currentItem.personal.references.localSetId === selectedLocalSet.id ? <Button type="button" variant="outline" disabled={!experience.capabilities.canUseProjectFiles} onClick={() => openItemLocations(currentItem.personal)}>Save &amp; move</Button> : null}
       <Button type="button" variant="outline" onClick={() => { void downloadSelectedSet(); }}>Download Set</Button>
     </div>
     {hasLinkedDrive ? <section className="space-y-2 border-t pt-4" aria-label="Google Drive save">
@@ -1185,6 +1193,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
   <WorkLocationDialog
     item={locationItem}
     open={Boolean(locationItem)}
+    returnFocus={locationReturnFocus.current}
     onOpenChange={(open) => { if (!open) setLocationItem(null); }}
     isSignedIn={isSignedIn}
     canUseProjectFiles={experience.capabilities.canUseProjectFiles}

@@ -61,7 +61,7 @@ interface UseAccountLibraryActionsOptions {
   setDesignSource?: (source: PipelineDesignSource | null) => void;
   setDesignReturnFocusId: Dispatch<SetStateAction<string | null>>;
   setEditingSubmission: Dispatch<SetStateAction<PipelineSubmission | null>>;
-  setLocationItem: Dispatch<SetStateAction<AccountLibraryItem | null>>;
+  setLocationItem: (item: AccountLibraryItem) => void;
   setPendingDeleteItem: Dispatch<SetStateAction<AccountLibraryItem | null>>;
 }
 

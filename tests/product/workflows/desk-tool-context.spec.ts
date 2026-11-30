@@ -426,6 +426,7 @@ for (const mobile of [false, true]) {
         } else await rail.getByRole('button', { name, exact: true }).click();
       };
       await openTool('Generate');
+      await page.getByRole('button', { name: 'Change setup', exact: true }).click();
       await expect(page.locator('#deck-front-template')).toContainText('Creator loop Template Variant');
       await page.getByRole('button', { name: 'Continue to card data', exact: true }).click();
       const artwork = new URL('/brand/cardforge-studio/brand-mark.svg', page.url()).href;
@@ -522,7 +523,6 @@ for (const mobile of [false, true]) {
       await expect(page.getByRole('button', { name: 'Ordered Artifact navigator · 4', exact: true })).toBeVisible();
 
       await openTool('Generate');
-      await page.getByRole('button', { name: 'Continue to card data', exact: true }).click();
       await data.fill(`cardName,artwork\nUncommitted card,${artwork}`);
       await rail.getByRole('button', { name: 'Review & close', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Close Generate', exact: true }).click();
@@ -653,6 +653,7 @@ for (const mobile of [false, true]) {
         await page.getByRole('button', { name: 'More Set actions', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Generate', exact: true }).click();
       } else await page.getByRole('button', { name: 'Generate', exact: true }).click();
+      await page.getByRole('button', { name: 'Change setup', exact: true }).click();
       await expect(page.locator('#deck-front-template')).toContainText('Scale Fixture Template');
       await expect(page.locator('#deck-backing-template')).toContainText('Scale Fixture Back');
       await expect(page.getByRole('button', { name: 'Close Generate', exact: true, includeHidden: true })).toHaveCount(0);
@@ -907,7 +908,6 @@ test('@golden Generate validates later rows, accepts an ignored column, and reta
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
   await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Generate', exact: true }).click();
-  await page.getByRole('button', { name: 'Continue to card data', exact: true }).click();
   const input = page.getByLabel('Add your card list', { exact: true });
   const add = page.getByRole('button', { name: 'Add Cards to Set', exact: true });
   const rows = Array.from({ length: 26 }, (_, index) => `${index === 25 ? '' : 'A'},note`);

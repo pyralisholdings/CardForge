@@ -68,6 +68,7 @@ interface ProjectWorkLocationDialogProps extends ProjectWorkLocationContextProps
   expectedDriveDestination?: { accountId: string; folderId: string };
   expectedFolderBinding?: LocalProjectFolderBinding | null;
   onMoved?: (setId: string) => void;
+  returnFocus?: HTMLElement | null;
 }
 
 const locationIcon = {
@@ -141,6 +142,7 @@ export function ProjectWorkLocationDialog({
   expectedDriveDestination,
   expectedFolderBinding,
   onMoved,
+  returnFocus,
 }: ProjectWorkLocationDialogProps) {
   const { toast } = useToast();
   const presentedSession = useRef({ open: false, setId: undefined as string | undefined, scope: getProjectPersistenceScope() });
@@ -174,8 +176,9 @@ export function ProjectWorkLocationDialog({
   }), [canUseProjectFiles, driveConnected, isSignedIn, localFolderSupported]);
   const { defaultLocation, changeDefault } = useDefaultWorkLocation(capabilities);
   const orderedCapabilities = useMemo(() => capabilities.toSorted((left, right) => (
-    Number(right.id === defaultLocation) - Number(left.id === defaultLocation)
-  )), [capabilities, defaultLocation]);
+    Number(target?.locations.includes(right.id) ?? false) - Number(target?.locations.includes(left.id) ?? false)
+    || Number(right.id === defaultLocation) - Number(left.id === defaultLocation)
+  )), [capabilities, defaultLocation, target]);
   const source = target?.localSetId ? 'device' : target?.locations[0] ?? null;
 
   const transfer = async (destination: WorkLocationId, move: boolean, asNew = false) => {
@@ -286,7 +289,12 @@ export function ProjectWorkLocationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={styles.dialog}>
+      <DialogContent className={styles.dialog} onCloseAutoFocus={(event) => {
+        if (returnFocus?.isConnected && !returnFocus.matches(':disabled')) {
+          event.preventDefault();
+          returnFocus.focus();
+        }
+      }}>
         <DialogHeader>
           <DialogTitle className={styles.title}>{strictMoveDestination ? 'Move' : 'Save & move'} {target?.name ?? 'Set'}</DialogTitle>
           <DialogDescription className={styles.description}>
@@ -295,16 +303,6 @@ export function ProjectWorkLocationDialog({
             {!strictMoveDestination ? ' Drive documents can be copied here; remove the original separately in Drive when you are ready.' : null}
           </DialogDescription>
         </DialogHeader>
-
-        <div className={styles.defaultRow}>
-          <div><strong>Preferred save destination</strong><span>Shown first for new saves. Existing attachments keep their destination.</span></div>
-          <Select value={defaultLocation} onValueChange={(value) => { void changeDefault(value as WorkLocationId); }}>
-            <SelectTrigger aria-label="Preferred save destination" className={styles.defaultSelect}>
-              <span>{capabilities.find((capability) => capability.id === defaultLocation)?.label ?? 'Browser storage'}</span>
-            </SelectTrigger>
-            <SelectContent>{capabilities.map((capability) => <SelectItem key={capability.id} value={capability.id} disabled={!capability.available || !capability.create}>{capability.label}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
 
         {driveConflict ? <div className={styles.conflict} role="alert">
           <strong>Drive has a newer revision</strong>
@@ -364,9 +362,9 @@ export function ProjectWorkLocationDialog({
                   <span>{isCurrent ? 'Current copy' : capability.available ? capability.revisionSafe ? 'Revision-safe provider copy' : 'User-owned portable copy' : capability.reason}</span>
                 </div>
                 <div className={styles.locationActions}>
-                  {!strictMoveDestination && copyAvailable ? <Button type="button" size="sm" variant="outline" disabled={busyAction !== null || driveUpdateBlocked} onClick={() => void transfer(capability.id, false)}>{busyAction === `${capability.id}:copy` ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{isCurrent ? 'Save changes' : 'Copy here'}</Button> : null}
-                  {!strictMoveDestination && (driveUpdateBlocked || (capability.id === 'google-drive' && isCurrent && copyAvailable)) && target?.localSetId ? <Button type="button" size="sm" disabled={busyAction !== null} onClick={() => void transfer('google-drive', false, true)}>{busyAction === 'google-drive:save-new' ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}Save as new</Button> : null}
-                  {moveAvailable ? <Button type="button" size="sm" disabled={busyAction !== null || Boolean(retainedFolderMove) || driveUpdateBlocked || (strictMoveDestination && capability.id === 'local-folder' && !expectedFolderBinding)} onClick={() => void transfer(capability.id, true)}>{busyAction === `${capability.id}:move` ? <Loader2 className="animate-spin" aria-hidden="true" /> : <MoveRight aria-hidden="true" />}Move here</Button> : null}
+                  {!strictMoveDestination && copyAvailable ? <Button type="button" size="sm" disabled={busyAction !== null || driveUpdateBlocked} onClick={() => void transfer(capability.id, false)}>{busyAction === `${capability.id}:copy` ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{isCurrent ? 'Save changes' : 'Copy here'}</Button> : null}
+                  {!strictMoveDestination && (driveUpdateBlocked || (capability.id === 'google-drive' && isCurrent && copyAvailable)) && target?.localSetId ? <Button type="button" size="sm" variant="outline" disabled={busyAction !== null} onClick={() => void transfer('google-drive', false, true)}>{busyAction === 'google-drive:save-new' ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}Save as new</Button> : null}
+                  {moveAvailable ? <Button type="button" size="sm" variant={strictMoveDestination ? 'default' : 'outline'} disabled={busyAction !== null || Boolean(retainedFolderMove) || driveUpdateBlocked || (strictMoveDestination && capability.id === 'local-folder' && !expectedFolderBinding)} onClick={() => void transfer(capability.id, true)}>{busyAction === `${capability.id}:move` ? <Loader2 className="animate-spin" aria-hidden="true" /> : <MoveRight aria-hidden="true" />}Move here</Button> : null}
                   {!strictMoveDestination && capability.id === 'local-folder' && source === 'device' && target?.localSetId && isCurrent ? <Button type="button" size="sm" variant="outline" disabled={busyAction !== null} onClick={() => void transfer('local-folder', false, true)}>Save as new copy</Button> : null}
                   {!copyAvailable && !isCurrent ? <span className={styles.unavailable}>{capability.available ? 'Open on device first' : 'Not available'}</span> : null}
                 </div>
@@ -374,6 +372,18 @@ export function ProjectWorkLocationDialog({
             );
           })}
         </div>
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">Save destination preference</summary>
+          <div className={styles.defaultRow}>
+            <div><strong>Preferred save destination</strong><span>Shown first among other destinations. Existing attachments keep their destination.</span></div>
+            <Select value={defaultLocation} onValueChange={(value) => { void changeDefault(value as WorkLocationId); }}>
+              <SelectTrigger aria-label="Preferred save destination" className={styles.defaultSelect}>
+                <span>{capabilities.find((capability) => capability.id === defaultLocation)?.label ?? 'Browser storage'}</span>
+              </SelectTrigger>
+              <SelectContent>{capabilities.map((capability) => <SelectItem key={capability.id} value={capability.id} disabled={!capability.available || !capability.create}>{capability.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </details>
       </DialogContent>
     </Dialog>
   );

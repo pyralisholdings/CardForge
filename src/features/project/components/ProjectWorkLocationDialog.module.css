@@ -67,6 +67,6 @@
   .locationPreference { grid-template-columns: 1fr; }
   .locationRow { grid-template-columns: 2.25rem minmax(0, 1fr); gap: .65rem; }
   .locationActions { grid-column: 1 / -1; justify-content: stretch; }
-  .locationActions button { flex: 1 1 auto; }
+  .locationActions button { flex: 1 1 auto; min-block-size: 2.75rem; }
   .unavailable { max-inline-size: none; text-align: start; }
 }

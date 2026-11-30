@@ -399,6 +399,9 @@ export function GoogleDriveProjectStoragePanel({
                 <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction) || Boolean(disconnectNotice) || !canUseProjectFiles} onClick={() => setCreateFolderOpen(true)}>
                   <FolderPlus className="mr-2 h-4 w-4" /> Create project folder
                 </Button>
+                <details className="w-full space-y-2">
+                  <summary className="cursor-pointer text-sm font-medium">Workspace backup and recovery</summary>
+                  <p className="text-xs text-[var(--cf-text-muted)]">Back up every Set in browser storage separately from individual Set saves.</p>
                 <Button
                   type="button"
                   size="sm"
@@ -431,6 +434,7 @@ export function GoogleDriveProjectStoragePanel({
                     </Button>
                   </div>
                 ) : null}
+                </details>
                 {!disconnectReview && !disconnectNotice ? <Button
                   type="button"
                   size="sm"

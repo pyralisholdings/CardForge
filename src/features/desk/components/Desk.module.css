@@ -57,6 +57,8 @@
 }
 
 .spatialPlane {
+  /* Lifted Desk objects stay above one another but below open tool panels. */
+  isolation: isolate;
   width: 100%;
   min-width: 0;
   height: 100%;

@@ -7,7 +7,7 @@ import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/components/ui/use-toast';
-import { CheckCircle2, Download, FileJson, FileText, PackagePlus, Plus } from 'lucide-react';
+import { CheckCircle2, Download, FileJson, FileText, Plus } from 'lucide-react';
 import { extractTemplateFieldDefinitions } from '@/domain/templates';
 import {
   buildInitialColumnMapping,
@@ -500,20 +500,28 @@ export function BulkGenerator({
 
   return (
     <section aria-labelledby="bulk-generator-heading" className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 id="bulk-generator-heading" className="flex items-center gap-2 text-lg font-semibold"><PackagePlus className="h-5 w-5 text-primary" aria-hidden="true" />Add card data</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Paste a simple list, upload a file, or start from a CardForge example.</p>
-        </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button type="button" variant="outline" size="sm" disabled={!selectedTemplate}><Download className="mr-2 h-4 w-4" aria-hidden="true" />Download starter</Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={handleDownloadStructuredText}><FileText className="mr-2 h-4 w-4" aria-hidden="true" />Text / Markdown</DropdownMenuItem>
-            <DropdownMenuItem onClick={handleDownloadExampleCsv}><Download className="mr-2 h-4 w-4" aria-hidden="true" />CSV</DropdownMenuItem>
-            <DropdownMenuItem onClick={handleDownloadExampleJson}><FileJson className="mr-2 h-4 w-4" aria-hidden="true" />JSON</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </header>
+      <h3 id="bulk-generator-heading" className="sr-only">Add card data</h3>
+
+      <BulkCsvInputPanel
+        selectedTemplateId={selectedTemplateIdProp}
+        selectedTemplate={selectedTemplate}
+        bulkDataInput={bulkDataInput}
+        exampleCsv={exampleCSV}
+        exampleJson={exampleJSON}
+        exampleStructuredText={exampleStructuredText}
+        bulkFieldDefinitions={bulkFieldDefinitions}
+        fileInputRef={fileInputRef}
+        onDataInputChange={handleDataInputChange}
+        onFileUpload={handleFileUpload}
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button type="button" variant="outline" size="sm" disabled={!selectedTemplate}><Download className="mr-2 h-4 w-4" aria-hidden="true" />Download starter</Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={handleDownloadStructuredText}><FileText className="mr-2 h-4 w-4" aria-hidden="true" />Text / Markdown</DropdownMenuItem>
+          <DropdownMenuItem onClick={handleDownloadExampleCsv}><Download className="mr-2 h-4 w-4" aria-hidden="true" />CSV</DropdownMenuItem>
+          <DropdownMenuItem onClick={handleDownloadExampleJson}><FileJson className="mr-2 h-4 w-4" aria-hidden="true" />JSON</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <div className="grid gap-3 border border-[var(--cf-border-subtle)] bg-[var(--cf-surface-inset)] p-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
         <div className="inline-flex rounded-md border border-[var(--cf-border)] p-1" role="group" aria-label="Bulk operation">
@@ -541,19 +549,6 @@ export function BulkGenerator({
         /> : null}</div> : null}
         </div> : <p className="text-sm text-[var(--cf-text-muted)]">Generate appends new cards. Revise preserves existing CardForge identities and the final Set count.</p>}
       </div>
-
-        <BulkCsvInputPanel
-          selectedTemplateId={selectedTemplateIdProp}
-          selectedTemplate={selectedTemplate}
-          bulkDataInput={bulkDataInput}
-          exampleCsv={exampleCSV}
-          exampleJson={exampleJSON}
-          exampleStructuredText={exampleStructuredText}
-          bulkFieldDefinitions={bulkFieldDefinitions}
-          fileInputRef={fileInputRef}
-          onDataInputChange={handleDataInputChange}
-          onFileUpload={handleFileUpload}
-        />
 
         {bulkDataInput.trim() ? (
           <div className={`flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm ${reviewIssues.length > 0 ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/30 bg-emerald-500/10'}`}>
