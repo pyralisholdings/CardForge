@@ -574,12 +574,21 @@ test('@golden keeps compact shared search usable and preserves its query', async
     await field.fill('100 Card');
     await expect(page.locator('[id="library-object-set:scale-set-100"]')).toBeVisible();
     await test.info().attach(`compact-search-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.getByRole('button', { name: 'Clear search personal' }).focus();
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
+    await expect(page.locator('#library-global-search')).toHaveAttribute('aria-hidden', 'true');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#library-global-search')).not.toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toHaveAttribute('data-has-value', 'true');
     await trigger.press('Enter');
     await expect(field).toHaveValue('100 Card');
-    await page.getByRole('button', { name: 'Close search' }).tap();
+    const close = page.getByRole('button', { name: 'Close search' });
+    await close.focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !document.activeElement?.closest('[data-environment-search]'))).toBe(true);
+    await close.tap();
     await expect(trigger).toBeFocused();
   }
   await page.getByRole('button', { name: 'Search personal', exact: true }).tap();
