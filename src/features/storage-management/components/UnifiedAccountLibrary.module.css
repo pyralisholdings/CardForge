@@ -125,7 +125,7 @@
   .toolbarOptions > label, .toolbarOptions > [role="alert"], .updatesFilter { grid-column: 1 / -1; }
   .updatesFilter { display: block; min-width: 0; }
   .updatesFilter > button { width: 100%; min-height: 2.75rem; justify-content: flex-start; }
-  .sortSelect { grid-area: sort; min-height: 2.75rem; }
+  .sortSelect { grid-area: sort; min-height: 2.75rem; padding-inline: .55rem; }
   .densityControls { grid-area: density; }
   .searchField { grid-column: 1 / -1; }
   .filterSelect, .sortSelect { width: 100%; min-width: 0; }

@@ -49,6 +49,14 @@ test('@golden keeps compact Library filters readable and saved views usable', as
     await test.info().attach(`compact-library-filters-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
     await toggle.tap();
   }
+  await page.setViewportSize({ width: 320, height: 844 });
+  await sort.click();
+  await page.getByRole('option', { name: 'Updates first', exact: true }).click();
+  const sortLabel = sort.locator(':scope > span').first();
+  await expect(sortLabel).toHaveText('Sort: Updates first');
+  expect(await sortLabel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await sort.click();
+  await page.getByRole('option', { name: 'Recently updated', exact: true }).click();
   await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
