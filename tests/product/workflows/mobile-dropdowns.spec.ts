@@ -112,6 +112,19 @@ test.describe('mobile Desk controls', () => {
       await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: bounds.x + 20, y }] });
       await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await client.detach();
+      // Let the native momentum from the swipe finish before the next tap.
+      await rail.evaluate((node) => new Promise<void>((resolve, reject) => {
+        let last = node.scrollLeft;
+        let stableSince = performance.now();
+        const deadline = stableSince + 3000;
+        const check = (now: number) => {
+          if (node.scrollLeft !== last) { last = node.scrollLeft; stableSince = now; }
+          if (now - stableSince >= 150) resolve();
+          else if (now >= deadline) reject(new Error('Rail did not settle after swipe'));
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      }));
     };
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
@@ -145,6 +158,7 @@ test.describe('mobile Desk controls', () => {
       await expect(workspace).toBeVisible();
       expect((await workspace.boundingBox())?.height ?? 0).toBeGreaterThan(200);
       await page.getByRole('button', { name: 'Search cards in this Set', exact: true }).tap();
+      await expect(page.locator('[data-environment-search]')).toHaveAttribute('data-open', 'true');
       await search.fill('abcd');
       await search.press('ArrowLeft');
       expect(await search.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(3);
