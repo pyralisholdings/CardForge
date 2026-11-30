@@ -121,6 +121,7 @@ export function LibraryCollection({
   useEffect(() => { setNamingScope(null); setViewName(''); setSavingView(false); setSaveFailed(false); }, [activeScope]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const filterContentRef = useRef<HTMLDivElement>(null);
   const filterEscapeRef = useRef(false);
   const compact = useSyncExternalStore(
     (callback) => { const media = window.matchMedia('(max-width: 767px)'); media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); },
@@ -171,17 +172,20 @@ export function LibraryCollection({
       ? <OwnerMarketingPanel onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialNotice={campaignNotice} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} />
       : <CampaignLibraryWorkspace onDirtyChange={onCampaignDirtyChange} onCloseBlockedChange={onCampaignCloseBlockedChange} initialCampaignId={campaignTargetId} searchQuery={projection.query} onSearchQueryChange={projection.setQuery} /> : <>
       <fieldset disabled={interactionDisabled} className={`${styles.toolbar} min-w-0`} aria-label="Library toolbar" data-server-filtered={serverFiltered}>
-        {!serverFiltered && compact ? <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
+        {!serverFiltered && compact ? <Popover open={filtersOpen} onOpenChange={(open) => { if (open) filterEscapeRef.current = false; setFiltersOpen(open); }}>
           <PopoverTrigger asChild><Button ref={filterTriggerRef} type="button" variant="outline" className={styles.filterDisclosure} aria-label={`Filters & views${activeFilters ? `, ${activeFilters} active` : ''}`}>
             <span>Filters &amp; views</span>{activeFilters ? <span aria-hidden="true" className={styles.activeFilterCount}>{activeFilters}</span> : null}
           </Button></PopoverTrigger>
-          <PopoverContent align="start" collisionPadding={8} className={styles.compactFilterPopover} aria-label="Library filters and views"
+          <PopoverContent ref={filterContentRef} align="start" collisionPadding={8} className={styles.compactFilterPopover} aria-label="Library filters and views"
             onEscapeKeyDown={() => { filterEscapeRef.current = true; }}
             onCloseAutoFocus={(event) => {
               if (!filterEscapeRef.current) return;
               filterEscapeRef.current = false;
               event.preventDefault();
-              filterTriggerRef.current?.focus({ preventScroll: true });
+              const active = document.activeElement;
+              if (!active || active === document.body || filterContentRef.current?.contains(active)) {
+                filterTriggerRef.current?.focus({ preventScroll: true });
+              }
             }}>
             <fieldset disabled={interactionDisabled} className={styles.compactFilterOptions}>{filterControls}</fieldset>
           </PopoverContent>

@@ -75,6 +75,11 @@ test('@golden keeps compact Library filters readable and saved views usable', as
   expect(await collection.evaluate((node) => node.scrollTop)).toBe(collectionScroll);
   await page.keyboard.press('Escape');
   await expect(toggle).toBeFocused();
+  await toggle.tap();
+  await page.keyboard.press('Escape');
+  await sort.focus();
+  await expect(page.locator('[role="dialog"][aria-label="Library filters and views"]')).toHaveCount(0);
+  await expect(sort).toBeFocused();
   await page.setViewportSize({ width: 320, height: 844 });
   await sort.click();
   await page.getByRole('option', { name: 'Updates first', exact: true }).click();
