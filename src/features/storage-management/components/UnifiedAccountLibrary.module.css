@@ -114,8 +114,8 @@
   .collectionHeading > div { display: grid; gap: .1rem; }
   .collectionHeading p { overflow: visible; white-space: normal; }
   .collectionHeading p { max-width: 16rem; }
-  .toolbar { position: static; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "toggle sort" "options options" "density density"; padding: .4rem; }
-  .toolbar[data-server-filtered="true"] { grid-template-areas: "sort density"; }
+  .toolbar { position: static; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); grid-template-areas: "toggle sort" "options options" "density density"; padding: .4rem; }
+  .toolbar[data-server-filtered="true"] { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "sort density"; }
   .mobileSortLabel { display: inline; }
   .filterDisclosure { grid-area: toggle; display: flex; min-width: 0; min-height: 2.75rem; justify-content: center; gap: .3rem; padding-inline: .35rem; white-space: nowrap; }
   .activeFilterCount { flex: none; padding-inline: .3rem; border-radius: 999px; background: var(--cf-surface-raised); font-size: .7rem; }

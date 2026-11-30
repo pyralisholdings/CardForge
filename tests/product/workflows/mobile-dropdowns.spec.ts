@@ -24,6 +24,7 @@ test('@golden keeps compact Library filters readable and saved views usable', as
     await page.setViewportSize({ width, height: 844 });
     await toggle.scrollIntoViewIfNeeded();
     await expectTouchTarget(toggle);
+    expect(await toggle.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expectTouchTarget(sort);
     expect(await sort.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await test.info().attach(`compact-library-closed-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
@@ -64,6 +65,7 @@ test('@golden keeps compact Library filters readable and saved views usable', as
   await page.getByRole('menuitemcheckbox', { name: /Browser storage/ }).click();
   await page.keyboard.press('Escape');
   await expect(toggle).toHaveAccessibleName('Filters & views, 1 active');
+  expect(await toggle.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await toolbar.getByRole('button', { name: 'Save view', exact: true }).click();
   await toolbar.getByRole('textbox', { name: 'Name this Library view' }).fill('Compact sources');
   await toolbar.getByRole('button', { name: 'Save', exact: true }).click();
