@@ -495,6 +495,16 @@ test.describe('mobile Desk controls', () => {
     await setButton.tap();
     await setButton.press('Enter');
     await page.getByRole('button', { name: 'Design', exact: true }).tap();
+    const canvas = page.getByRole('region', { name: 'Template canvas' });
+    const stage = page.locator('[data-cardforge-stage]');
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(async () => (await canvas.boundingBox())!.width / width).toBeGreaterThan(0.72);
+      const [card, bounds] = await Promise.all([canvas.boundingBox(), stage.boundingBox()]);
+      expect(card!.x).toBeGreaterThanOrEqual(bounds!.x);
+      expect(card!.x + card!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+      expect(card!.y + card!.height).toBeLessThanOrEqual(bounds!.y + bounds!.height);
+    }
     await expect(page.locator('[data-desk-plane] [data-set-view-controls]')).toBeHidden();
     await expect(page.locator('[data-desk-plane]').getByRole('button', { name: /^Organize/ })).toHaveCount(0);
 
@@ -512,8 +522,13 @@ test.describe('mobile Desk controls', () => {
     await close.tap({ position: { x: 3, y: 3 } });
     await expect(toolsSheet).toBeHidden();
     await expect(editorTools).toBeFocused();
+    await editorTools.tap();
+    await toolsSheet.getByRole('button', { name: 'Zoom in', exact: true }).tap();
+    await expect(stage).toHaveAttribute('data-auto-fit', 'false');
+    await editorTools.tap();
+    await toolsSheet.getByRole('button', { name: 'Fit', exact: true }).tap();
+    await expect(stage).toHaveAttribute('data-auto-fit', 'true');
 
-    const canvas = page.getByRole('region', { name: 'Template canvas' });
     const editableElement = page.locator('[data-cardforge-editor-overlay]').first();
     await expect(editableElement).toBeVisible();
     await editableElement.tap();

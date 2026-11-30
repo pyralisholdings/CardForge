@@ -9,7 +9,6 @@ import type { CardData } from '@/domain/cards';
 import type { CardMeasurementUnit } from '@/domain/card-formats';
 import type { FreeformCanvas, FreeformCardElement, TCGCardTemplate } from '@/domain/templates';
 import {
-  CANVAS_GUTTER,
   CANVAS_RULER_WIDTH,
 } from '@/features/template-editor/lib/canvasViewportConfig';
 
@@ -28,25 +27,27 @@ const buildRulerLabels = ({
   gridSize,
   zoom,
   pixelsPerUnit,
+  gutter,
 }: {
   axis: 'x' | 'y';
   canvasLength: number;
   gridSize: number;
   zoom: number;
   pixelsPerUnit: number;
+  gutter: number;
 }) => {
   const labelStep = gridSize * 5;
   const rawStep = labelStep * zoom;
   let screenStep = rawStep;
   while (screenStep < 24) screenStep *= 2;
 
-  const totalLength = CANVAS_GUTTER + canvasLength * zoom + CANVAS_GUTTER;
-  const minN = Math.floor(-CANVAS_GUTTER / screenStep);
-  const maxN = Math.ceil((canvasLength * zoom + CANVAS_GUTTER) / screenStep);
+  const totalLength = gutter + canvasLength * zoom + gutter;
+  const minN = Math.floor(-gutter / screenStep);
+  const maxN = Math.ceil((canvasLength * zoom + gutter) / screenStep);
   const labels: ReactNode[] = [];
 
   for (let n = minN; n <= maxN; n++) {
-    const position = CANVAS_GUTTER + n * screenStep;
+    const position = gutter + n * screenStep;
     if (position < 0 || position > totalLength) continue;
 
     const rawValue = n * screenStep / zoom / Math.max(Number.EPSILON, pixelsPerUnit);
@@ -81,6 +82,7 @@ interface TemplateCanvasStageProps {
   canvasRef: { current: HTMLDivElement | null };
   currentTemplate: TCGCardTemplate;
   gridSize: number;
+  gutter: number;
   rulerUnit: CardMeasurementUnit;
   rulerPixelsPerUnit: { x: number; y: number };
   livePreviewData: CardData;
@@ -111,6 +113,7 @@ export function TemplateCanvasStage({
   canvasRef,
   currentTemplate,
   gridSize,
+  gutter,
   rulerUnit,
   rulerPixelsPerUnit,
   livePreviewData,
@@ -164,10 +167,10 @@ export function TemplateCanvasStage({
         <div
           className="relative m-auto shrink-0"
           style={{
-            paddingLeft: CANVAS_RULER_WIDTH + CANVAS_GUTTER,
-            paddingTop: CANVAS_RULER_WIDTH + CANVAS_GUTTER,
-            width: CANVAS_RULER_WIDTH + CANVAS_GUTTER + canvas.width * zoom + CANVAS_GUTTER,
-            height: CANVAS_RULER_WIDTH + CANVAS_GUTTER + canvas.height * zoom + CANVAS_GUTTER,
+            paddingLeft: CANVAS_RULER_WIDTH + gutter,
+            paddingTop: CANVAS_RULER_WIDTH + gutter,
+            width: CANVAS_RULER_WIDTH + gutter + canvas.width * zoom + gutter,
+            height: CANVAS_RULER_WIDTH + gutter + canvas.height * zoom + gutter,
           }}
         >
           <div aria-hidden="true" className="absolute left-0 top-0 border-b border-r border-[#3b3324] bg-[#090d13]" style={{ width: CANVAS_RULER_WIDTH, height: CANVAS_RULER_WIDTH }} />
@@ -178,15 +181,15 @@ export function TemplateCanvasStage({
             style={{
               left: CANVAS_RULER_WIDTH,
               height: CANVAS_RULER_WIDTH,
-              width: CANVAS_GUTTER + canvas.width * zoom + CANVAS_GUTTER,
+              width: gutter + canvas.width * zoom + gutter,
               overflow: 'visible',
               ...rulerTickBackground('x', gridSize, zoom),
             }}
           >
-            {buildRulerLabels({ axis: 'x', canvasLength: canvas.width, gridSize, zoom, pixelsPerUnit: rulerPixelsPerUnit.x })}
+            {buildRulerLabels({ axis: 'x', canvasLength: canvas.width, gridSize, zoom, pixelsPerUnit: rulerPixelsPerUnit.x, gutter })}
           </div>
-          <div aria-hidden="true" style={{ position: 'absolute', left: CANVAS_RULER_WIDTH + CANVAS_GUTTER, top: 0, width: 1, height: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.9)' }} />
-          <div aria-hidden="true" style={{ position: 'absolute', left: CANVAS_RULER_WIDTH + CANVAS_GUTTER + canvas.width * zoom, top: 0, width: 1, height: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.5)' }} />
+          <div aria-hidden="true" style={{ position: 'absolute', left: CANVAS_RULER_WIDTH + gutter, top: 0, width: 1, height: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.9)' }} />
+          <div aria-hidden="true" style={{ position: 'absolute', left: CANVAS_RULER_WIDTH + gutter + canvas.width * zoom, top: 0, width: 1, height: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.5)' }} />
 
           <div
             aria-hidden="true"
@@ -194,15 +197,15 @@ export function TemplateCanvasStage({
             style={{
               top: CANVAS_RULER_WIDTH,
               width: CANVAS_RULER_WIDTH,
-              height: CANVAS_GUTTER + canvas.height * zoom + CANVAS_GUTTER,
+              height: gutter + canvas.height * zoom + gutter,
               overflow: 'visible',
               ...rulerTickBackground('y', gridSize, zoom),
             }}
           >
-            {buildRulerLabels({ axis: 'y', canvasLength: canvas.height, gridSize, zoom, pixelsPerUnit: rulerPixelsPerUnit.y })}
+            {buildRulerLabels({ axis: 'y', canvasLength: canvas.height, gridSize, zoom, pixelsPerUnit: rulerPixelsPerUnit.y, gutter })}
           </div>
-          <div aria-hidden="true" style={{ position: 'absolute', top: CANVAS_RULER_WIDTH + CANVAS_GUTTER, left: 0, height: 1, width: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.9)' }} />
-          <div aria-hidden="true" style={{ position: 'absolute', top: CANVAS_RULER_WIDTH + CANVAS_GUTTER + canvas.height * zoom, left: 0, height: 1, width: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.5)' }} />
+          <div aria-hidden="true" style={{ position: 'absolute', top: CANVAS_RULER_WIDTH + gutter, left: 0, height: 1, width: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.9)' }} />
+          <div aria-hidden="true" style={{ position: 'absolute', top: CANVAS_RULER_WIDTH + gutter + canvas.height * zoom, left: 0, height: 1, width: CANVAS_RULER_WIDTH, background: 'rgba(213,173,84,0.5)' }} />
 
           <div
             aria-hidden="true"
@@ -210,8 +213,8 @@ export function TemplateCanvasStage({
               position: 'absolute',
               left: CANVAS_RULER_WIDTH,
               top: CANVAS_RULER_WIDTH,
-              width: CANVAS_GUTTER + canvas.width * zoom + CANVAS_GUTTER,
-              height: CANVAS_GUTTER + canvas.height * zoom + CANVAS_GUTTER,
+              width: gutter + canvas.width * zoom + gutter,
+              height: gutter + canvas.height * zoom + gutter,
               backgroundImage: showGrid
                 ? [
                     'linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px)',
@@ -226,7 +229,7 @@ export function TemplateCanvasStage({
                 `${gridSize * 5 * zoom}px ${gridSize * 5 * zoom}px`,
                 `${gridSize * 5 * zoom}px ${gridSize * 5 * zoom}px`,
               ].join(', '),
-              backgroundPosition: `${CANVAS_GUTTER}px ${CANVAS_GUTTER}px`,
+              backgroundPosition: `${gutter}px ${gutter}px`,
               pointerEvents: 'none',
             }}
           />

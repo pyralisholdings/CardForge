@@ -1144,6 +1144,17 @@
     max-height: 86%;
   }
 
+  /* Design already supplies its own canvas over the Desk scene. Give that
+     canvas the available height while the context rail retains its controls. */
+  .toolLayer[data-scene-visible="true"][data-rail-owned="true"]:not([data-presentation="sheet"]) {
+    align-items: stretch;
+    padding-top: 0;
+  }
+
+  .toolLayer[data-scene-visible="true"][data-rail-owned="true"]:not([data-presentation="sheet"]) .toolPanel {
+    max-height: 100%;
+  }
+
   .toolContent {
     padding-bottom: calc(env(safe-area-inset-bottom) + 1rem);
   }
