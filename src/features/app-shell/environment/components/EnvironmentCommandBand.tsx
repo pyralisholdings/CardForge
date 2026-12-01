@@ -2,7 +2,8 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { UNSAFE_PortalProvider } from '@clerk/shared/react';
+import { useCallback, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { CircleUserRound } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -22,6 +23,8 @@ interface EnvironmentCommandBandProps {
 }
 
 export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisabledReason, search, accountControl, context, onAction }: EnvironmentCommandBandProps) {
+  const compactAccountPanelRef = useRef<HTMLDivElement>(null);
+  const getCompactAccountContainer = useCallback(() => compactAccountPanelRef.current, []);
   const compact = useSyncExternalStore(
     (callback) => { const media = window.matchMedia('(max-width: 767px)'); media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); },
     () => window.matchMedia('(max-width: 767px)').matches,
@@ -45,7 +48,13 @@ export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisa
       <div className="min-w-0">{search}</div>
       <div className={styles.commandActions}>
         {!compact || context ? primaryControl : null}
-        {accountControl && compact ? <Popover><PopoverTrigger asChild><button type="button" className={styles.compactAccountTrigger} aria-label="Account and notifications" title="Account and notifications"><CircleUserRound aria-hidden="true" /></button></PopoverTrigger><PopoverContent align="end" className="flex w-auto min-w-44 flex-wrap items-center gap-2">{accountControl}</PopoverContent></Popover> : accountControl}
+        {accountControl && compact ? <Popover>
+          <PopoverTrigger asChild><button type="button" className={styles.compactAccountTrigger} aria-label="Account and notifications" title="Account and notifications"><CircleUserRound aria-hidden="true" /></button></PopoverTrigger>
+          <PopoverContent ref={compactAccountPanelRef} align="end" className="flex w-auto min-w-44 flex-wrap items-center gap-2">
+            {/* Clerk's floating account panel must remain inside the owning Radix layer. */}
+            <UNSAFE_PortalProvider getContainer={getCompactAccountContainer}>{accountControl}</UNSAFE_PortalProvider>
+          </PopoverContent>
+        </Popover> : accountControl}
       </div>
     </EnvironmentRail>
   );

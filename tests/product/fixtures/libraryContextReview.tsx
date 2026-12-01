@@ -42,7 +42,8 @@ import { EnvironmentShell } from '@/features/app-shell/environment/components/En
 import { ENVIRONMENT_ZONES } from '@/features/app-shell/environment/model';
 import { createLibraryReviewAction } from '@/features/storage-management/components/LibraryObjectPresentation';
 import { createRoot } from 'react-dom/client';
-import { useRef, useState } from 'react';
+import { usePortalRoot } from '@clerk/shared/react';
+import { useEffect, useRef, useState } from 'react';
 import { OwnerContributorProgramPanel } from '@/features/pipeline/components/OwnerContributorProgramPanel';
 import { LibraryRevisionEntry } from '@/features/storage-management/components/LibraryRevisionEntry';
 import { EnvironmentToolLayer } from '@/features/app-shell/environment/components/EnvironmentToolLayer';
@@ -574,6 +575,19 @@ function QueueProof() {
     </EnvironmentToolLayer> : null}
   </main>;
 }
+function RailPortalAccountProof() {
+  const [open, setOpen] = useState(false);
+  const container = usePortalRoot();
+  useEffect(() => {
+    if (!open) return;
+    const mount = document.createElement('div');
+    (container() ?? document.body).appendChild(mount);
+    const root = createRoot(mount);
+    root.render(<div role="dialog" aria-label="Account"><button type="button" autoFocus onClick={() => { document.body.dataset.accountAction = 'manage'; }}>Manage account</button><button type="button">Sign out</button></div>);
+    return () => { queueMicrotask(() => { root.unmount(); mount.remove(); }); };
+  }, [container, open]);
+  return <button type="button" onClick={() => setOpen(true)}>Open user menu</button>;
+}
 function RailProof() {
   const [zone, setZone] = useState<'desk' | 'library' | 'profile'>(() => params.get('rail') as 'desk' | 'library' | 'profile');
   const [query, setQuery] = useState('');
@@ -587,7 +601,7 @@ function RailProof() {
     if (link instanceof HTMLAnchorElement && new URL(link.href).pathname === '/account') {
       event.preventDefault(); event.stopPropagation(); railRouter.push(link.href);
     }
-  }}><EnvironmentShell ariaLabel="Native shared rail proof" brand={{ src: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E', alt: 'Fixture' }} viewer={{ owner: false, signedIn: true, contributor: false }} zones={ENVIRONMENT_ZONES.filter(item => ['desk', 'library', 'profile'].includes(item.id))} activeZone={zone} viewportPolicy="desk" primaryScroll="contained" presentation={{ mode: 'browse', focusDepth: 'zone' }} detail={null} actions={[]} primaryAction={zone === 'profile' ? undefined : createLibraryZoneAction('library.create-set', 'New Set')} showPrimaryAction={zone !== 'profile'} accountControl={params.has('railAuth') ? <PublicAuthControlContent state={params.get('railAuth') === 'connecting' ? 'connecting' : 'signed-out'} returnTo="/account" /> : <button aria-label="Profile" style={{ width: 44, height: 44, flexShrink: 0 }}>P</button>} search={<EnvironmentSearch label={`Search ${zone}`} value={query} onChange={setQuery} inputRef={searchRef} />} onCommand={() => searchRef.current?.focus()} onAction={() => {}} onCloseDetail={() => {}} statusContent="Local storage ready" footerContent="Synthetic account control; no provider session"><p>Native shell layout proof</p></EnvironmentShell></div></AppRouterContext.Provider>;
+  }}><EnvironmentShell ariaLabel="Native shared rail proof" brand={{ src: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E', alt: 'Fixture' }} viewer={{ owner: false, signedIn: true, contributor: false }} zones={ENVIRONMENT_ZONES.filter(item => ['desk', 'library', 'profile'].includes(item.id))} activeZone={zone} viewportPolicy="desk" primaryScroll="contained" presentation={{ mode: 'browse', focusDepth: 'zone' }} detail={null} actions={[]} primaryAction={zone === 'profile' ? undefined : createLibraryZoneAction('library.create-set', 'New Set')} showPrimaryAction={zone !== 'profile'} accountControl={params.get('railAuth') === 'portal' ? <RailPortalAccountProof /> : params.has('railAuth') ? <PublicAuthControlContent state={params.get('railAuth') === 'connecting' ? 'connecting' : 'signed-out'} returnTo="/account" /> : <button aria-label="Profile" style={{ width: 44, height: 44, flexShrink: 0 }}>P</button>} search={<EnvironmentSearch label={`Search ${zone}`} value={query} onChange={setQuery} inputRef={searchRef} />} onCommand={() => searchRef.current?.focus()} onAction={() => {}} onCloseDetail={() => {}} statusContent="Local storage ready" footerContent="Synthetic account control; no provider session"><p>Native shell layout proof</p></EnvironmentShell></div></AppRouterContext.Provider>;
 }
 const campaignProof:MarketingContentPackage={...campaignPackage,id:'10000000-0000-4000-8000-000000000001',marketingCampaignId:'20000000-0000-4000-8000-000000000001',contributorId:'different-contributor',status:'draft',utmContent:'synthetic-proof',productionNote:'Synthetic source context'};
 const campaignWorkspaceProof:MarketingContentWorkspaceView = {currentUserId:'synthetic-owner',isOwner:true,scopes:['campaigns.draft'],campaigns:[campaignProof],campaignMedia:[],campaignMediaSummary:{mediaCount:0,protectedBytes:0,derivativeBytes:0,unusedMediaCount:0},campaignMediaPage:{total:0,page:1,pageSize:24},publishJobs:[],marketingStrategy,marketingCampaigns:marketingCampaigns.map(row=>({...row,id:campaignProof.marketingCampaignId,status:'active' as const,audienceKey:campaignProof.audienceKey}))};

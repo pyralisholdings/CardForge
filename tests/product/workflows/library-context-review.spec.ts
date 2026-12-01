@@ -901,6 +901,30 @@ for (const design of [false, true]) test(`@golden Library native fresh Set creat
   expect(evidence.errors).toEqual([]); expect(evidence.mutations).toEqual([]);
 });
 
+for (const width of [320, 390]) test(`@golden compact account popover keeps portaled account actions reachable at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 780 });
+  const evidence = await mount(page, '?rail=library&railAuth=portal');
+  const trigger = page.getByRole('button', { name: 'Account and notifications', exact: true });
+  await trigger.click();
+  await page.getByRole('button', { name: 'Open user menu', exact: true }).click();
+  const account = page.getByRole('dialog', { name: 'Account', exact: true });
+  await expect(account.getByRole('button', { name: 'Manage account', exact: true })).toBeFocused();
+  await page.waitForTimeout(750);
+  await expect(account.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(account.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
+  await account.getByRole('button', { name: 'Manage account', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-account-action', 'manage');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await page.locator('main').click({ position: { x: 5, y: 5 } });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(evidence.errors).toEqual([]); expect(evidence.mutations).toEqual([]);
+});
+
 for (const state of ['connecting', 'signed-out']) test(`@golden Real ${state} auth presentation leaves 320px rail search reachable`, async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 757 });
   const evidence = await mount(page, `?rail=library&railAuth=${state}`);
