@@ -155,7 +155,7 @@ export function ProjectWorkLocationDialog({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [driveConflict, setDriveConflict] = useState<string | null>(driveConflictMessage);
   const [folderConflict, setFolderConflict] = useState<LocalFolderRevisionConflict | null>(null);
-  const [retainedFolderMove, setRetainedFolderMove] = useState<{ saved: LocalProjectFolderBinding; previous?: LocalProjectFolderBinding | null; expectedState: ReturnType<typeof useProjectStore.getState>; scope: ReturnType<typeof getProjectPersistenceScope> } | null>(null);
+  const [retainedFolderMove, setRetainedFolderMove] = useState<{ saved: LocalProjectFolderBinding; previous?: LocalProjectFolderBinding | null; expectedState: ReturnType<typeof useProjectStore.getState>; scope: ReturnType<typeof getProjectPersistenceScope>; requireSelected: boolean } | null>(null);
   const [folderNeedsReconnect, setFolderNeedsReconnect] = useState(false);
   const [presentedFolder, setPresentedFolder] = useState<{ setId: string; scope: string; binding: LocalProjectFolderBinding | null } | null>(null);
   const [knownFolders, setKnownFolders] = useState<Array<KnownLocalProjectFolder & { current: boolean }>>([]);
@@ -282,7 +282,7 @@ export function ProjectWorkLocationDialog({
       if (error instanceof LocalFolderRevisionConflict) { setFolderConflict(error); return; }
       if (error instanceof LocalFolderSavedSourceRetainedError) {
         destinationCreated = true;
-        if (move && destination === 'local-folder') setRetainedFolderMove({ saved: error.saved, previous: error.previous, expectedState, scope });
+        if (move && destination === 'local-folder') setRetainedFolderMove({ saved: error.saved, previous: error.previous, expectedState, scope, requireSelected: strictMoveDestination });
       }
       if (error instanceof LocalFolderPermissionRequired) setFolderNeedsReconnect(true);
       if (error instanceof GoogleDriveSaveLinkageError) {
@@ -312,19 +312,24 @@ export function ProjectWorkLocationDialog({
     setBusyAction(`folder:${move ? 'move' : 'copy'}`);
     try {
       if (scope !== getProjectPersistenceScope()) throw new Error('The account changed. Reopen the Set location in the intended account.');
-      if (presentedFolder.binding || independentCopy) {
-        const result = await transferCardSetToKnownFolder(setId, folder, move, presentedFolder.binding);
-        toast({ title: move ? 'Set moved' : 'Independent folder copy saved', description: move ? `${result.destination.folderName} has the verified Set. The browser work remains available.` : `${result.destination.folderName} has a separate file. The original and browser work remain unchanged.` });
+      if (strictMoveDestination && move && presentedFolder.binding && await presentedFolder.binding.handle.isSameEntry(folder.handle)) {
+        if (scope !== getProjectPersistenceScope()) throw new Error('The account changed. Reopen the Set location in the intended account.');
+        const saved = await saveCardSetToAttachedFolder(setId, presentedFolder.binding, { requireSelected: false, afterVerified: () => removeDeviceWorkAfterVerifiedCopy({ setId, expectedState, scope }) });
+        try { onMoved?.(setId); } catch { toast({ title: 'Set moved', description: 'The move completed, but the view could not refresh. Reload before another action.' }); }
+        toast({ title: 'Set moved', description: `${saved.folderName} has the verified Set; its browser copy was removed.` });
+      } else if (presentedFolder.binding || independentCopy) {
+        const result = await transferCardSetToKnownFolder(setId, folder, move, presentedFolder.binding, move && strictMoveDestination ? () => removeDeviceWorkAfterVerifiedCopy({ setId, expectedState, scope }) : undefined);
+        if (move && strictMoveDestination) { try { onMoved?.(setId); } catch { toast({ title: 'Set moved', description: 'The move completed, but the view could not refresh. Reload before another action.' }); } }
+        toast({ title: move ? 'Set moved' : 'Independent folder copy saved', description: move ? strictMoveDestination ? `${result.destination.folderName} has the verified Set. The browser copy was removed and the other folder file was kept.` : `${result.destination.folderName} has the verified Set. The browser work remains available.` : `${result.destination.folderName} has a separate file. The original and browser work remain unchanged.` });
       } else {
         const saved = await saveCardSetToNewFolder({ setId }, { selectedFolder: folder, requireUnlinked: true, ...(move ? { afterVerified: () => removeDeviceWorkAfterVerifiedCopy({ setId, expectedState, scope }) } : {}) });
         if (move) { try { onMoved?.(setId); } catch { toast({ title: 'Set moved', description: 'The move completed, but the view could not refresh. Reload before another action.' }); } }
         toast({ title: move ? 'Set moved' : 'Folder copy saved', description: `${saved.folderName} has the verified Set${move ? '; its browser copy was removed' : '; browser work remains available'}.` });
       }
-      try { onChanged?.(); } catch { toast({ title: 'Folder transfer completed', description: 'The view could not refresh. Reload before another action.' }); }
-      onOpenChange(false);
+      try { onChanged?.(); onOpenChange(false); } catch { toast({ title: 'Folder transfer completed', description: 'The view could not refresh. Reload before another action.' }); }
     } catch (error) {
       if (error instanceof LocalFolderToFolderMovePending) setFolderEpoch((value) => value + 1);
-      if (error instanceof LocalFolderSavedSourceRetainedError && move && !presentedFolder?.binding) setRetainedFolderMove({ saved: error.saved, previous: error.previous, expectedState, scope });
+      if (error instanceof LocalFolderSavedSourceRetainedError && move && (!presentedFolder?.binding || strictMoveDestination)) setRetainedFolderMove({ saved: error.saved, previous: error.previous, expectedState, scope, requireSelected: false });
       toast({ title: 'Folder transfer needs attention', description: error instanceof Error ? error.message : 'Review both locations before retrying.', variant: 'destructive' });
       onChanged?.();
     } finally { setBusyAction(null); }
@@ -385,7 +390,7 @@ export function ProjectWorkLocationDialog({
             void (async () => {
               try {
                 if (getProjectPersistenceScope() !== pending.scope) throw new Error('The account changed. Return to the original account to review both copies.');
-                await finishVerifiedFolderMove(pending.saved, () => removeDeviceWorkAfterVerifiedCopy({ setId: pending.saved.workId!, expectedState: pending.expectedState, scope: pending.scope }), pending.previous, strictMoveDestination);
+                await finishVerifiedFolderMove(pending.saved, () => removeDeviceWorkAfterVerifiedCopy({ setId: pending.saved.workId!, expectedState: pending.expectedState, scope: pending.scope }), pending.previous, pending.requireSelected);
                 setRetainedFolderMove(null);
                 try { onMoved?.(pending.saved.workId!); onChanged?.(); } catch { /* The move is already complete. */ }
                 toast({ title: 'Set moved', description: 'The folder copy was rechecked and the unchanged browser copy was removed.' });
@@ -409,7 +414,7 @@ export function ProjectWorkLocationDialog({
           {orderedCapabilities.map((capability) => {
             const Icon = locationIcon[capability.id];
             const isCurrent = target?.locations.includes(capability.id) ?? false;
-            if (capability.id === 'local-folder' && target?.localSetId && knownFolders.length && (!strictMoveDestination || (presentedFolder?.setId === target.localSetId && !presentedFolder.binding))) return knownFolders.map((folder, index) => <div key={folder.binding.localFolderId ?? `${folder.binding.folderName}-${index}`} className={styles.locationRow} data-default={folder.primary}>
+            if (capability.id === 'local-folder' && target?.localSetId && knownFolders.length && (!strictMoveDestination || presentedFolder?.setId === target.localSetId)) return knownFolders.map((folder, index) => <div key={folder.binding.localFolderId ?? `${folder.binding.folderName}-${index}`} className={styles.locationRow} data-default={folder.primary}>
               <span className={styles.locationIcon}><FolderOpen aria-hidden="true" /></span>
               <div className={styles.locationCopy}><strong>{folder.binding.folderName}</strong><span>{folder.current ? 'Linked folder' : folder.primary ? 'Default for new saves' : folder.connected ? 'Connected folder' : 'Disconnected'}</span></div>
               <div className={styles.locationActions}>

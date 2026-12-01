@@ -586,7 +586,7 @@ export const keepBothFolderCopies = async (workId: string, presented: LocalProje
 };
 
 /** Copy creates a distinct package. Move keeps the linked Set and verifies both files. */
-export const transferCardSetToKnownFolder = async (workId: string, presented: LocalProjectFolderBinding, move: boolean, presentedSource: LocalProjectFolderBinding | null) => {
+export const transferCardSetToKnownFolder = async (workId: string, presented: LocalProjectFolderBinding, move: boolean, presentedSource: LocalProjectFolderBinding | null, afterVerifiedBrowserMove?: () => Promise<void>) => {
   requireFolderCoordination();
   const namespace = getScopedProjectStorageNamespace('project-assets');
   const expectedState = useProjectStore.getState();
@@ -633,6 +633,33 @@ export const transferCardSetToKnownFolder = async (workId: string, presented: Lo
       return { destination: independent, moved: false, sourceWasMissing: false };
     }
     if (!source) throw new ProjectPackageError('The linked source is unavailable. Review both files before continuing.');
+    if (afterVerifiedBrowserMove) {
+      let recorded = false;
+      try {
+        await assertCurrent();
+        const independent = independentFolderBinding(source, true);
+        const index = await readWorkBindingIndex(namespace);
+        const attached = await readStructuredBrowserValue<LocalProjectFolderBinding | { workId: string }>(getBindingStorageKey(namespace));
+        await writeStructuredBrowserChanges([
+          { key: getWorkBindingStorageKey(workId, namespace), value: destination },
+          { key: getWorkBindingStorageKey(independent.workId!, namespace), value: independent },
+          { key: getWorkBindingIndexStorageKey(namespace), value: [...index, independent.workId!] },
+          ...(attached && 'workId' in attached && attached.workId === workId ? [{ key: getBindingStorageKey(namespace), value: { handle: source.handle, folderName: source.folderName, sourceRevision: null, lastSavedAt: null, folderOnly: true, localFolderId: source.localFolderId } }] : []),
+        ], () => assertFolderScope(namespace));
+        recorded = true;
+        await assertLocalProjectFolderRevisionCurrent(destination.handle, destination);
+        assertFolderScope(namespace);
+        await afterVerifiedBrowserMove();
+        try { notifyLocalProjectFolderChange(); } catch { /* The browser move already committed. */ }
+        return { destination, moved: true, sourceWasMissing: false };
+      } catch (error) {
+        if (!recorded) {
+          assertFolderScope(namespace);
+          throw new ProjectPackageError(`The file “${folderFileName(destination)}” was verified in “${destination.folderName}”, but the move could not be recorded. The browser Set and original folder file were kept. Review the destination before retrying.`);
+        }
+        throw new LocalFolderSavedSourceRetainedError(destination, error, source);
+      }
+    }
     let pendingRecorded = false;
     try {
       await assertCurrent();
