@@ -104,7 +104,7 @@ test.describe('mobile Library location tools', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTitle('Open Locations & connections').click();
     await page.getByRole('button', { name: /Local folders/ }).click();
-    await expect(page.getByText('Primary: primary-folder', { exact: true })).toBeVisible();
+    await expect(page.getByText('Default for new saves: primary-folder', { exact: true })).toBeVisible();
   });
   test('finishes an interrupted folder move and reopens the same Set', async ({ page }) => {
     test.setTimeout(120_000);
@@ -207,9 +207,9 @@ test.describe('mobile Library location tools', () => {
     const locations = page.getByRole('region', { name: 'Locations & connections', exact: true });
     await locations.getByRole('button', { name: /Local folders/ }).click();
     await locations.getByRole('button', { name: 'Reconnect partial-copy-folder', exact: true }).click();
-    await expect(locations.getByText('Primary: partial-copy-folder', { exact: true })).toBeVisible();
+    await expect(locations.getByText('Default for new saves: partial-copy-folder', { exact: true })).toBeVisible();
     await expect(locations.getByRole('region', { name: 'Local project folder contents' })).toContainText('100 Card Scale Set');
-    await locations.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await locations.getByRole('button', { name: 'Disconnect partial-copy-folder', exact: true }).click();
     await page.getByRole('button', { name: 'Close locations and connections' }).click();
     await page.getByRole('button', { name: 'Actions for 100 Card Scale Set', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Trash', exact: true }).click();
