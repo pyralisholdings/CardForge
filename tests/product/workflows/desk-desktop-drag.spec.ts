@@ -475,8 +475,17 @@ for (const width of [390, 1280]) test(`returns to the same Desk after a Library 
   page.setDefaultTimeout(15_000);
   await page.setViewportSize({ width, height: 800 });
   await seedGuestScaleWorkspace(page, 100, { cardLimit: 2, additionalSets: 1 });
+  await page.addInitScript(() => {
+    const replaceState = window.history.replaceState.bind(window.history);
+    window.history.replaceState = (state, unused, url) => {
+      const target = window as typeof window & { deskHistoryUrls?: string[] };
+      (target.deskHistoryUrls ??= []).push(url == null ? '' : String(url));
+      replaceState(state, unused, url);
+    };
+  });
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() => { (window as typeof window & { deskHistoryUrls?: string[] }).deskHistoryUrls = []; });
   const set = page.getByRole('button', { name: /^(Select|Selected) 100 Card Scale Set/ });
   await set.click();
   await expect(set).toHaveAttribute('aria-pressed', 'true');
@@ -487,6 +496,7 @@ for (const width of [390, 1280]) test(`returns to the same Desk after a Library 
     await expect(page.getByRole('dialog', { name: 'Quick actions menu', includeHidden: true })).toHaveCount(0);
     await page.waitForTimeout(350); // Let the existing camera motion finish before recording its settled view.
   } else await page.getByRole('button', { name: 'Zoom Desk in', exact: true }).click();
+  expect(await page.evaluate(() => (window as typeof window & { deskHistoryUrls?: string[] }).deskHistoryUrls?.filter(Boolean) ?? [])).toEqual([]);
   const viewport = page.locator('[data-desk-viewport]');
   const camera = () => viewport.evaluate((element) => ({
     x: element.getAttribute('data-camera-x'), y: element.getAttribute('data-camera-y'),

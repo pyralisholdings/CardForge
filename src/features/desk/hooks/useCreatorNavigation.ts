@@ -151,10 +151,12 @@ export function useCreatorNavigation({ initialFocusedWorkId, initialFocusedArtif
 
   const replaceSnapshot = useCallback((snapshot: CreatorHistorySnapshot) => {
     if (typeof window === 'undefined') return;
+    const href = preserveCreatorLaunchIntent(createCreatorHref(snapshot), window.location.href);
+    const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     window.history.replaceState(
       createCreatorHistoryState(window.history.state, snapshot),
       '',
-      preserveCreatorLaunchIntent(createCreatorHref(snapshot), window.location.href),
+      href === currentHref ? undefined : href,
     );
   }, []);
 
