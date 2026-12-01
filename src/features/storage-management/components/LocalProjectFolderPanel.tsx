@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FolderInput, FolderOpen, HardDriveDownload, Link2Off, Loader2, RefreshCw, Save } from 'lucide-react';
+import { FolderInput, FolderOpen, HardDriveDownload, Loader2, RefreshCw, Save } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { createDeskReturnHref } from '@/features/app-shell/client/navigation';
 
@@ -130,7 +130,7 @@ export function LocalProjectFolderPanel({
     <Button type="button" variant="outline" onClick={() => void refresh()}>Try again</Button>
     <Button type="button" variant="outline" disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run('open', async () => {
       const opened = await openProjectFromFolder();
-      router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
+      if (opened.folderOnly) viewedFolderRef.current = opened; else router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
     })}>Open project folder</Button>
   </div>;
 
@@ -171,15 +171,16 @@ export function LocalProjectFolderPanel({
 
       <div className="mt-3 space-y-2" aria-label="Connected local folders">
         {folders.map((folder, index) => <div key={folder.binding.localFolderId ?? `${folder.binding.folderName}-${index}`} className="flex flex-wrap items-center gap-2 border border-[var(--cf-border-subtle)] p-2">
-          <Button type="button" variant="ghost" aria-pressed={viewedFolder === folder} onClick={() => { viewedFolderRef.current = folder.binding; void refresh(); }}>{folder.binding.folderName}{folder.primary ? ' · Primary' : folder.connected ? '' : ' · Disconnected'}</Button>
-          {!folder.connected || folder.readPermission !== 'granted' ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('reconnect-known', async () => { await reconnectKnownLocalProjectFolder(folder.binding, 'read'); viewedFolderRef.current = folder.binding; })}>Reconnect {folder.binding.folderName}</Button> : !folder.primary ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('primary', async () => { await selectPrimaryLocalProjectFolder(folder.binding); viewedFolderRef.current = folder.binding; })}>Make primary</Button> : null}
+          <Button type="button" variant="ghost" aria-pressed={viewedFolder === folder} onClick={() => { viewedFolderRef.current = folder.binding; void refresh(); }}>{folder.binding.folderName}{folder.primary ? ' · Default' : folder.connected ? '' : ' · Disconnected'}</Button>
+          {!folder.connected || folder.readPermission !== 'granted' ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('reconnect-known', async () => { await reconnectKnownLocalProjectFolder(folder.binding, 'read'); viewedFolderRef.current = folder.binding; })}>Reconnect {folder.binding.folderName}</Button> : !folder.primary ? <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => void run('primary', async () => { await selectPrimaryLocalProjectFolder(folder.binding); viewedFolderRef.current = folder.binding; })}>Make default</Button> : null}
+          {folder.connected ? <Button type="button" size="sm" variant="ghost" disabled={Boolean(busyAction)} onClick={() => void run('disconnect-known', async () => { await disconnectLocalProjectFolder(folder.binding); toast({ title: 'Folder disconnected', description: 'Its files and browser work remain unchanged.' }); })}>Disconnect {folder.binding.folderName}</Button> : null}
         </div>)}
         <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run('add-folder', async () => { const chosen = await chooseAdditionalLocalProjectFolder(); viewedFolderRef.current = chosen; })}>Add folder</Button>
       </div>
 
       {binding ? (
         <div className="mt-3 rounded border border-[var(--cf-border)] bg-[var(--cf-surface-inset)] p-3 text-xs text-[var(--cf-text-muted)]">
-          <p><span className="font-semibold text-[var(--cf-text-strong)]">Primary: {binding.folderName}</span> · {permission === 'granted' ? 'read/write permission active' : readPermission === 'granted' ? 'read access active · allow saving to write' : 'permission required to reopen or save'}</p>
+          <p><span className="font-semibold text-[var(--cf-text-strong)]">Default for new saves: {binding.folderName}</span> · {permission === 'granted' ? 'read/write permission active' : readPermission === 'granted' ? 'read access active · allow saving to write' : 'permission required to reopen or save'}</p>
           {!binding.folderOnly ? <p className="mt-1">Last project revision: {binding.sourceRevision ? binding.sourceRevision.slice(0, 12) : 'unknown'}{binding.lastSavedAt ? ` · saved ${new Date(binding.lastSavedAt).toLocaleString()}` : ''}</p> : null}
         </div>
       ) : null}
@@ -250,7 +251,7 @@ export function LocalProjectFolderPanel({
               onClick={() => void run('open', async () => {
                 const next = await openProjectFromFolder();
                 toast({ title: next.folderOnly ? 'Folder connected' : 'Project folder opened', description: next.folderOnly ? 'Choose a CardForge file in this folder to open.' : `Loaded “${next.folderName}” into the local CardForge workspace.` });
-                if (!next.folderOnly) router.push(next.workId ? createDeskReturnHref(`set:${next.workId}`) : '/account');
+                if (next.folderOnly) viewedFolderRef.current = next; else router.push(next.workId ? createDeskReturnHref(`set:${next.workId}`) : '/account');
               })}
             >
               {busyAction === 'open' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FolderInput className="mr-2 h-4 w-4" />}
@@ -263,7 +264,7 @@ export function LocalProjectFolderPanel({
               <p>Reopen this folder to verify its saved Set or workspace scope before updating it.</p>
               <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction) || !canUseProjectFiles} onClick={() => void run('open', async () => {
                 const opened = await openProjectFromFolder();
-                router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
+                if (opened.folderOnly) viewedFolderRef.current = opened; else router.push(opened.workId ? createDeskReturnHref(`set:${opened.workId}`) : '/account');
               })}>Reopen project folder</Button>
             </div> : null}
             {binding.folderOnly ? <p className="text-sm">Choose a CardForge file above to open it.</p> : !binding.workId ? <details className="w-full space-y-2"><summary className="cursor-pointer text-sm font-medium">Workspace backup and recovery</summary><Button
@@ -292,18 +293,6 @@ export function LocalProjectFolderPanel({
                 <FolderOpen className="mr-2 h-4 w-4" /> {readPermission === 'granted' ? 'Allow folder saving' : 'Reconnect folder'}
               </Button>
             ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={Boolean(busyAction)}
-              onClick={() => void run('disconnect', async () => {
-                await disconnectLocalProjectFolder(binding);
-                toast({ title: 'Folder disconnected', description: 'Its Set links are paused until you reconnect this folder. The files and browser work remain unchanged.' });
-              })}
-            >
-              <Link2Off className="mr-2 h-4 w-4" /> Disconnect
-            </Button>
           </>
         )}
       </div>

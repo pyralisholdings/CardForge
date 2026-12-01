@@ -31,10 +31,10 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   }, backupBytes);
   await page.goto('/account', { waitUntil: 'domcontentloaded' });
   await openScaleSet(page, 100);
-  const saveFocusedSet = async () => {
+  const saveFocusedSet = async (knownFolder = false) => {
     await page.getByRole('button', { name: 'Save & move', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: /^Save & move / });
-    const folder = dialog.getByText('Local project folder', { exact: true }).locator('../..');
+    const folder = dialog.getByText(knownFolder ? 'two-set-folder' : 'Local project folder', { exact: true }).locator('../..');
     await folder.getByRole('button', { name: 'Move here', exact: true }).click();
     await expect(dialog).toHaveCount(0);
   };
@@ -43,7 +43,7 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   const other = page.getByRole('button', { name: /^(Select|Selected) Touch Companion Set 1/ });
   await other.click(); await other.press('Enter');
   await expect(page.getByRole('region', { name: 'Touch Companion Set 1', exact: true })).toBeVisible();
-  await saveFocusedSet();
+  await saveFocusedSet(true);
   const listFiles = () => page.evaluate(async () => {
     const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('two-set-folder');
     const files: Record<string, number[]> = {};
@@ -88,7 +88,7 @@ test('@golden two Sets share a folder and reopen by the selected file', async ({
   const locations = page.getByRole('region', { name: 'Locations & connections', exact: true });
   await locations.getByRole('button', { name: /Local folders/ }).click();
   await expect(locations.getByText('Reconnect this folder to see its contents.')).toBeVisible();
-  await locations.getByRole('button', { name: 'Reconnect folder', exact: true }).click();
+  await locations.getByRole('button', { name: 'Reconnect two-set-folder', exact: true }).click();
   await expect(locations.getByRole('button', { name: `Open ${firstName}` })).toBeVisible();
   await locations.getByRole('button', { name: `Open ${firstName}` }).click();
   await expect(page.locator('[data-desk-artifact-stage]')).toBeVisible();
@@ -384,3 +384,56 @@ for (const surface of ['desk', 'library', 'library-edit'] as const) {
     }
   });
 }
+
+// Uses the existing OPFS picker stub; this is not native folder-picker proof.
+test('@golden two folders retain a reviewed Set across move and recovery', async ({ page }) => {
+  test.setTimeout(120_000); page.setDefaultTimeout(12_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle(sessionStorage.getItem('choose-folder') ?? 'A', { create: true }) });
+    Object.defineProperty(FileSystemDirectoryHandle.prototype, 'queryPermission', { configurable: true, value: async () => 'granted' });
+    Object.defineProperty(FileSystemDirectoryHandle.prototype, 'requestPermission', { configurable: true, value: async () => 'granted' });
+  });
+  await seedGuestScaleWorkspace(page, 100, { cardLimit: 2 });
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open('cardforge-browser-storage'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) });
+    await new Promise<void>((resolve, reject) => { const tx = db.transaction('key-value', 'readwrite'), store = tx.objectStore('key-value'); for (const scope of ['guest', 'local']) { const key = `project-workspace:${scope}:workspace`, get = store.get(key); get.onsuccess = () => { const outer = JSON.parse(get.result as string), doc = JSON.parse(outer.value), t = doc.state.userTemplates[0]; t.templateLineageId = 'fixture-lineage'; t.templateRevisionId = 'fixture-r1'; t.templateRevision = 1; t.templateLibrarySource = 'personal'; doc.state.userTemplates.push({ ...structuredClone(t), id: 'fixture-related', name: 'Related design update', templateRevisionId: 'fixture-r2', templateRevision: 2, templateParentRevisionId: 'fixture-r1' }); outer.value = JSON.stringify(doc); store.put(JSON.stringify(outer), key) }; } tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }); db.close();
+  });
+  await page.goto('/account', { waitUntil: 'domcontentloaded' }); await openScaleSet(page, 100); await page.getByRole('button', { name: 'Updates for 100 Card Scale Set' }).click();
+  const updates = page.getByRole('dialog', { name: 'Updates · 100 Card Scale Set' }); await expect(updates.getByRole('button', { name: 'Review Update' })).toBeVisible({ timeout: 30000 }); await updates.getByRole('button', { name: 'Review Update' }).click();
+  await page.getByRole('button', { name: 'Record choices' }).click(); await expect(page.getByText('Review decisions recorded', { exact: true })).toBeVisible();
+  await expect(updates).toBeVisible(); await page.keyboard.press('Escape'); await expect(updates).toHaveCount(0); await page.getByTitle('Open Locations & connections').click(); const locations = page.getByRole('region', { name: 'Locations & connections' }); await locations.getByRole('button', { name: /Local folders/ }).click();
+  await page.evaluate(() => sessionStorage.setItem('choose-folder', 'A')); await locations.getByRole('button', { name: 'Add folder' }).click(); await expect(locations.getByRole('button', { name: 'A · Default' })).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('choose-folder', 'B')); await locations.getByRole('button', { name: 'Add folder' }).click(); await expect(locations.getByRole('button', { name: 'B', exact: true })).toBeVisible(); await locations.getByRole('button', { name: 'Disconnect B' }).click(); await expect(locations.getByRole('button', { name: 'B · Disconnected' })).toBeVisible(); await expect(locations.getByRole('button', { name: 'A · Default' })).toBeVisible(); await locations.getByRole('button', { name: 'Reconnect B' }).click(); await expect(locations.getByRole('button', { name: 'B', exact: true })).toBeVisible(); await expect(locations.getByRole('button', { name: 'A · Default' })).toBeVisible();
+  await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Done', exact: true }).click(); await expect(locations).toHaveCount(0); if (await page.locator('[data-desk="overview"]').isVisible()) await openScaleSet(page, 100); await page.getByRole('button', { name: 'Save & move', exact: true }).click(); const dialog = page.getByRole('dialog', { name: /Save & move/ });
+  const b = dialog.getByText('B', { exact: true }).locator('../..'); await b.getByRole('button', { name: 'Save here' }).click(); await expect(dialog).toHaveCount(0);
+  const files = async (name: string) => page.evaluate(async (name) => { const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(name); const out: Record<string, number[]> = {}; for await (const e of (dir as FileSystemDirectoryHandle & { values: () => AsyncIterable<FileSystemHandle> }).values()) if (e.kind === 'file') out[e.name] = Array.from(new Uint8Array(await (await (e as FileSystemFileHandle).getFile()).arrayBuffer())); return out }, name);
+  expect(Object.keys(await files('A'))).toHaveLength(0); let before = await files('B'); expect(Object.keys(before)).toHaveLength(1); const initialB = before;
+  await page.getByRole('button', { name: 'More Set actions' }).click(); await page.getByRole('menuitem', { name: 'Trash', exact: true }).click(); const trash = page.getByRole('alertdialog'); await trash.getByRole('checkbox', { name: /Browser storage:/ }).check(); await trash.getByRole('button', { name: 'Delete selected copies' }).click(); await expect(trash).toHaveCount(0); await page.getByRole('link', { name: 'Library', exact: true }).click(); const tile = page.locator('[id^="library-object-"]').filter({ hasText: '100 Card Scale Set' }).first(); await expect(tile).toBeVisible(); await tile.click(); await page.getByRole('button', { name: 'Open 100 Card Scale Set', exact: true }).click(); await page.getByRole('button', { name: 'Open on Desk', exact: true }).click(); await expect(page.locator('[data-desk-artifact-stage]')).toBeVisible();
+  await page.getByRole('button', { name: 'More Set actions' }).click(); await page.getByRole('menuitem', { name: 'Rename', exact: true }).click(); await page.getByRole('textbox', { name: 'Set name' }).fill('Folder continuity Set'); await page.getByRole('textbox', { name: 'Set name' }).press('Enter');
+  await page.getByRole('button', { name: 'Save to folder B' }).click(); await expect.poll(async () => JSON.stringify(await files('B'))).not.toEqual(JSON.stringify(before)); before = await files('B');
+  const readWork = () => page.evaluate(async () => { const db = await new Promise<IDBDatabase>((resolve) => { const r = indexedDB.open('cardforge-browser-storage'); r.onsuccess = () => resolve(r.result) }); const values = await Promise.all(['guest', 'local'].map(scope => new Promise<string>((resolve) => { const r = db.transaction('key-value').objectStore('key-value').get(`project-workspace:${scope}:workspace`); r.onsuccess = () => resolve(r.result as string) }))); db.close(); const latest = values.map(value => JSON.parse(value)).sort((a, b) => b.revision - a.revision)[0]; const state = JSON.parse(latest.value).state; return state.cardSets.find((entry: { name: string }) => entry.name === 'Folder continuity Set') });
+  await expect.poll(async () => Boolean((await readWork())?.updateReviews?.length)).toBe(true); const beforeMove = await readWork();
+  await page.getByRole('button', { name: 'Save & move', exact: true }).click(); const movedialog = page.getByRole('dialog', { name: /Save & move/ }); const a = movedialog.getByText('A', { exact: true }).locator('../..'); await a.getByRole('button', { name: 'Move here' }).click(); await expect(movedialog).toHaveCount(0, { timeout: 30000 });
+  expect(Object.keys(await files('B'))).toHaveLength(0); const af = await files('A'); expect(Object.keys(af)).toHaveLength(1); const snap = await decodeCardForgeProjectPackage(new Uint8Array(Object.values(af)[0]!)); const set = hydrateCardForgeProjectSnapshot(snap).cardSets[0]!; expect(set.name).toBe('Folder continuity Set'); expect(set.updateReviews?.[0]?.decisions.some(d => d.decision === 'defer')).toBe(true);
+  await page.getByTitle('Open Locations & connections').click(); await locations.getByRole('button', { name: /Local folders/ }).click(); await expect(locations.getByRole('button', { name: 'A · Default' })).toBeVisible(); await page.locator('[data-desk-context-rail]').getByRole('button', { name: 'Done', exact: true }).click(); await expect(locations).toHaveCount(0);
+  if (await page.locator('[data-desk="overview"]').isVisible()) { const target = page.getByRole('button', { name: /^(Select|Selected) Folder continuity Set/ }); await target.click(); await target.press('Enter'); }
+  await page.getByRole('button', { name: 'More Set actions' }).click(); await page.getByRole('menuitem', { name: 'Trash', exact: true }).click(); const trashA = page.getByRole('alertdialog'); await trashA.getByRole('checkbox', { name: /Browser storage:/ }).check(); await trashA.getByRole('button', { name: 'Delete selected copies' }).click(); await expect(trashA).toHaveCount(0);
+  await page.getByRole('link', { name: 'Library', exact: true }).click(); const savedA = page.locator('[id^="library-object-"]').filter({ hasText: 'Folder continuity Set' }).first(); await expect(savedA).toBeVisible(); await savedA.click(); await page.getByRole('button', { name: 'Open Folder continuity Set', exact: true }).click(); await expect.poll(async () => Boolean((await readWork())?.updateReviews?.length)).toBe(true); const afterReopen = await readWork(); expect(afterReopen.id).toBe(beforeMove.id); expect(afterReopen.templateIds).toEqual(beforeMove.templateIds); expect(afterReopen.updateReviews).toEqual(beforeMove.updateReviews); await page.getByRole('button', { name: 'Open on Desk', exact: true }).click(); await expect(page.locator('[data-desk-artifact-stage]')).toBeVisible(); await page.getByRole('button', { name: 'Updates for Folder continuity Set' }).click(); const afterUpdates = page.getByRole('dialog', { name: 'Updates · Folder continuity Set' }); await afterUpdates.getByRole('button', { name: 'Review decisions' }).click(); await expect(afterUpdates.getByText(/Deferred ·/)).toBeVisible(); await expect(afterUpdates.getByRole('button', { name: 'Review again' })).toBeEnabled(); await page.keyboard.press('Escape'); await expect(afterUpdates).toHaveCount(0);
+  const sourceName = Object.keys(af)[0]!; const replacement = Object.values(initialB)[0]!;
+  await page.evaluate(({ sourceName, replacement }) => { const original = FileSystemFileHandle.prototype.createWritable; let armed = true; FileSystemFileHandle.prototype.createWritable = async function (...args) { const stream = await original.apply(this, args); if (armed && this.name !== sourceName) { armed = false; const close = stream.close.bind(stream); Object.defineProperty(stream, 'close', { value: async () => { await close(); const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('A'); const file = await dir.getFileHandle(sourceName); const writer = await original.call(file); await writer.write(new Uint8Array(replacement)); await writer.close() } }) } return stream }; }, { sourceName, replacement });
+  await page.getByRole('button', { name: 'Save & move', exact: true }).click(); const failureDialog = page.getByRole('dialog', { name: /Save & move/ }); const bAgain = failureDialog.getByText('B', { exact: true }).locator('../..'); await bAgain.getByRole('button', { name: 'Move here' }).click(); await expect(failureDialog.getByText('Folder move needs review')).toBeVisible({ timeout: 30000 }); await expect(failureDialog).toContainText('B'); await expect(failureDialog).toContainText('A'); expect(Object.keys(await files('A'))).toHaveLength(1); expect(Object.keys(await files('B'))).toHaveLength(1);
+  const readBinding = () => page.evaluate(async () => { const db = await new Promise<IDBDatabase>((resolve) => { const r = indexedDB.open('cardforge-browser-storage'); r.onsuccess = () => resolve(r.result) }); const vals = await Promise.all(['guest', 'local'].map(scope => new Promise<{ folderName: string; pendingMove?: { folderName: string } } | undefined>((resolve) => { const r = db.transaction('key-value').objectStore('key-value').get(`project-assets:${scope}:local-work-folder-binding:scale-set-100`); r.onsuccess = () => resolve(r.result as { folderName: string; pendingMove?: { folderName: string } } | undefined) }))); db.close(); return vals.find(v => v?.pendingMove) ?? vals.find(v => v?.folderName) ?? null }); const pending = await readBinding(); expect(pending?.folderName).toBe('B'); expect(pending?.pendingMove?.folderName).toBe('A');
+  await failureDialog.getByRole('button', { name: 'Keep both' }).click(); await expect(failureDialog.getByText('Folder move needs review')).toHaveCount(0); const afterKeep = await readBinding(); expect(afterKeep?.folderName).toBe('B'); expect(afterKeep?.pendingMove).toBeUndefined(); expect(Object.keys(await files('A'))).toHaveLength(1); expect(Object.keys(await files('B'))).toHaveLength(1); const keptA = await files('A'); const keptB = await files('B'); const copyRow = failureDialog.getByText('A', { exact: true }).locator('../..'); await copyRow.getByRole('button', { name: 'Copy here' }).click(); await expect(failureDialog).toHaveCount(0); const copiedA = await files('A'); expect(Object.keys(copiedA)).toHaveLength(2); expect(copiedA[Object.keys(keptA)[0]!]).toEqual(Object.values(keptA)[0]); expect(await files('B')).toEqual(keptB); const newName = Object.keys(copiedA).find(name => !Object.hasOwn(keptA, name))!; const copy = hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(new Uint8Array(copiedA[newName]!))).cardSets[0]!; const linked = hydrateCardForgeProjectSnapshot(await decodeCardForgeProjectPackage(new Uint8Array(Object.values(keptB)[0]!))).cardSets[0]!; expect(copy.id).not.toBe(linked.id); const afterCopy = await readBinding(); expect(afterCopy?.folderName).toBe('B');
+  await page.getByTitle('Open Locations & connections').click();
+  await locations.getByRole('button', { name: /Local folders/ }).click();
+  await locations.getByRole('button', { name: 'A · Default' }).click();
+  const copiedRow = locations.locator('div').filter({ hasText: newName }).filter({ has: page.getByRole('button', { name: /^Delete / }) }).last();
+  await copiedRow.getByRole('button', { name: /^Delete / }).click();
+  const deleteCopy = page.getByRole('alertdialog');
+  await expect(deleteCopy).toContainText(newName);
+  await deleteCopy.getByRole('button', { name: 'Delete selected copies' }).click();
+  await expect(deleteCopy).toHaveCount(0);
+  expect(await files('A')).toEqual(keptA);
+  expect(await files('B')).toEqual(keptB);
+});
