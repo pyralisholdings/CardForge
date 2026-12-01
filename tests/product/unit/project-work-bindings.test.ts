@@ -191,6 +191,51 @@ describe('one authoritative Set location across save entry points', () => {
     expect(mock.values.get('test:local-work-folder-binding:set-c')).toBeUndefined();
   });
 
+  it('keeps the linked folder and browser work when recording a verified browser move fails', async () => {
+    const oldHandle = folder('Original');
+    const destination = folder('Destination');
+    destination.getFileHandle.mockImplementation(async (name, options) => {
+      if (!options?.create) throw new DOMException('Missing', 'NotFoundError');
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const source = { handle: oldHandle, folderName: 'Original', workId: 'set-c', portableWorkId: 'set-c', fileName: 'old.cardforge', sourceRevision: 'b'.repeat(64), lastSavedAt: null, verifiedSetScope: true, packageScope: 'set' as const };
+    const selected = { handle: destination, folderName: 'Destination', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    mock.values.set('test:local-project-folder-binding', source);
+    mock.values.set('test:local-project-folder-list', [source, selected]);
+    mock.values.set('test:local-work-folder-binding:set-c', source);
+    mock.values.set('test:local-work-folder-binding-index', ['set-c']);
+    mock.failWriteKey = 'test:local-work-folder-binding-index';
+    const removeBrowser = vi.fn();
+    await expect(localFolder.transferCardSetToKnownFolder('set-c', selected as never, true, source as never, removeBrowser)).rejects.toThrow(/verified in “Destination”.*could not be recorded/);
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toEqual(source);
+    expect(removeBrowser).not.toHaveBeenCalled();
+  });
+
+  it('keeps both folder references when browser removal fails after a verified move', async () => {
+    const oldHandle = folder('Original');
+    const destination = folder('Destination');
+    const created = new Set<string>();
+    destination.getFileHandle.mockImplementation(async (name, options) => {
+      if (!options?.create && !created.has(name)) throw new DOMException('Missing', 'NotFoundError');
+      if (options?.create) created.add(name);
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const source = { handle: oldHandle, folderName: 'Original', workId: 'set-c', portableWorkId: 'set-c', fileName: 'old.cardforge', sourceRevision: 'b'.repeat(64), lastSavedAt: null, verifiedSetScope: true, packageScope: 'set' as const };
+    const selected = { handle: destination, folderName: 'Destination', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    mock.values.set('test:local-project-folder-binding', source);
+    mock.values.set('test:local-project-folder-list', [source, selected]);
+    mock.values.set('test:local-work-folder-binding:set-c', source);
+    mock.values.set('test:local-work-folder-binding-index', ['set-c']);
+    const removeBrowser = vi.fn(async () => { throw new Error('Browser storage could not commit'); });
+    await expect(localFolder.transferCardSetToKnownFolder('set-c', selected as never, true, source as never, removeBrowser)).rejects.toBeInstanceOf(localFolder.LocalFolderSavedSourceRetainedError);
+    expect(removeBrowser).toHaveBeenCalledOnce();
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toMatchObject({ folderName: 'Destination' });
+    const ids = mock.values.get('test:local-work-folder-binding-index') as string[];
+    const otherId = ids.find((id) => id !== 'set-c');
+    expect(otherId).toBeTruthy();
+    expect(mock.values.get(`test:local-work-folder-binding:${otherId}`)).toMatchObject({ folderName: 'Original', fileName: 'old.cardforge' });
+  });
+
   it('deletes only the verified selected Set file and retains its neighbor and browser work', async () => {
     const handle = { ...folder('Art'), removeEntry: vi.fn(async () => {}) };
     const saved = { handle, folderName: 'Art', workId: 'set-c', portableWorkId: 'set-c', fileName: 'art.cardforge', sourceRevision: 'b'.repeat(64), lastSavedAt: null, verifiedSetScope: true, packageScope: 'set' as const };
