@@ -37,6 +37,7 @@ vi.mock('@/features/project/persistence/structuredBrowserStorage', () => ({
   },
   writeStructuredBrowserChanges: async (changes: Array<{ key: string; value?: unknown; remove?: boolean }>, assertCurrent: () => void) => {
     assertCurrent();
+    if (changes.some((change) => change.key === mock.failWriteKey)) throw new Error('Browser storage rejected the binding');
     for (const change of changes) {
       if (change.remove) mock.values.delete(change.key);
       else mock.values.set(change.key, change.value);
@@ -154,6 +155,85 @@ describe('one authoritative Set location across save entry points', () => {
     mock.values.set('test:local-work-folder-binding:set-c', { ...previous, workName: 'Renamed elsewhere' });
     await expect(localFolder.finishVerifiedFolderMove(saved as never, finish, previous as never)).rejects.toThrow('link changed');
     expect(finish).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stale folder move receipt or source before changing any file', async () => {
+    const original = { ...folder('Original'), removeEntry: vi.fn() };
+    const newer = { ...folder('Newer'), removeEntry: vi.fn() };
+    const destination = folder('Destination');
+    const source = { handle: original, folderName: 'Original', portableWorkId: 'set-c', fileName: 'old.cardforge', sourceRevision: 'a'.repeat(64), lastSavedAt: null };
+    const shown = { handle: destination, folderName: 'Destination', portableWorkId: 'set-c', fileName: 'new.cardforge', sourceRevision: 'b'.repeat(64), lastSavedAt: null, pendingMove: source };
+    const different = { ...shown, pendingMove: { ...source, handle: newer, folderName: 'Newer' } };
+    mock.values.set('test:local-work-folder-binding:set-c', different);
+    await expect(localFolder.finishLocalFolderToFolderMove('set-c', shown as never)).rejects.toThrow('pending move changed');
+    await expect(localFolder.keepBothFolderCopies('set-c', shown as never)).rejects.toThrow('pending move changed');
+    expect(original.removeEntry).not.toHaveBeenCalled();
+    expect(newer.removeEntry).not.toHaveBeenCalled();
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toEqual(different);
+    await expect(localFolder.deleteLocalProjectFolderCopy({ ...different, workId: 'set-c', permission: 'granted' } as never)).rejects.toThrow('pending folder move');
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toEqual(different);
+    mock.values.delete('test:local-work-folder-binding:set-c');
+    await expect(localFolder.transferCardSetToKnownFolder('set-c', shown as never, true, source as never)).rejects.toThrow('linked folder copy changed');
+    expect(original.removeEntry).not.toHaveBeenCalled();
+  });
+
+  it('identifies a verified independent file if its browser listing cannot be recorded', async () => {
+    const handle = folder('Destination');
+    handle.getFileHandle.mockImplementation(async (name, options) => {
+      if (!options?.create) throw new DOMException('Missing', 'NotFoundError');
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const selected = { handle, folderName: 'Destination', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    mock.values.set('test:local-project-folder-binding', selected);
+    mock.failWriteKey = 'test:local-work-folder-binding-index';
+    await expect(localFolder.transferCardSetToKnownFolder('set-c', selected as never, false, null)).rejects.toThrow(/was verified in “Destination”.*could not confirm its listing/);
+    expect(handle.getFileHandle).toHaveBeenCalledWith(expect.stringMatching(/\.cardforge$/), { create: true });
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toBeUndefined();
+  });
+
+  it('keeps the linked folder and browser work when recording a verified browser move fails', async () => {
+    const oldHandle = folder('Original');
+    const destination = folder('Destination');
+    destination.getFileHandle.mockImplementation(async (name, options) => {
+      if (!options?.create) throw new DOMException('Missing', 'NotFoundError');
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const source = { handle: oldHandle, folderName: 'Original', workId: 'set-c', portableWorkId: 'set-c', fileName: 'old.cardforge', sourceRevision: 'b'.repeat(64), lastSavedAt: null, verifiedSetScope: true, packageScope: 'set' as const };
+    const selected = { handle: destination, folderName: 'Destination', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    mock.values.set('test:local-project-folder-binding', source);
+    mock.values.set('test:local-project-folder-list', [source, selected]);
+    mock.values.set('test:local-work-folder-binding:set-c', source);
+    mock.values.set('test:local-work-folder-binding-index', ['set-c']);
+    mock.failWriteKey = 'test:local-work-folder-binding-index';
+    const removeBrowser = vi.fn();
+    await expect(localFolder.transferCardSetToKnownFolder('set-c', selected as never, true, source as never, removeBrowser)).rejects.toThrow(/verified in “Destination”.*could not be recorded/);
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toEqual(source);
+    expect(removeBrowser).not.toHaveBeenCalled();
+  });
+
+  it('keeps both folder references when browser removal fails after a verified move', async () => {
+    const oldHandle = folder('Original');
+    const destination = folder('Destination');
+    const created = new Set<string>();
+    destination.getFileHandle.mockImplementation(async (name, options) => {
+      if (!options?.create && !created.has(name)) throw new DOMException('Missing', 'NotFoundError');
+      if (options?.create) created.add(name);
+      return { getFile: async () => new File(['package'], name), createWritable: async () => ({ abort: async () => {} }) };
+    });
+    const source = { handle: oldHandle, folderName: 'Original', workId: 'set-c', portableWorkId: 'set-c', fileName: 'old.cardforge', sourceRevision: 'b'.repeat(64), lastSavedAt: null, verifiedSetScope: true, packageScope: 'set' as const };
+    const selected = { handle: destination, folderName: 'Destination', sourceRevision: null, lastSavedAt: null, folderOnly: true };
+    mock.values.set('test:local-project-folder-binding', source);
+    mock.values.set('test:local-project-folder-list', [source, selected]);
+    mock.values.set('test:local-work-folder-binding:set-c', source);
+    mock.values.set('test:local-work-folder-binding-index', ['set-c']);
+    const removeBrowser = vi.fn(async () => { throw new Error('Browser storage could not commit'); });
+    await expect(localFolder.transferCardSetToKnownFolder('set-c', selected as never, true, source as never, removeBrowser)).rejects.toBeInstanceOf(localFolder.LocalFolderSavedSourceRetainedError);
+    expect(removeBrowser).toHaveBeenCalledOnce();
+    expect(mock.values.get('test:local-work-folder-binding:set-c')).toMatchObject({ folderName: 'Destination' });
+    const ids = mock.values.get('test:local-work-folder-binding-index') as string[];
+    const otherId = ids.find((id) => id !== 'set-c');
+    expect(otherId).toBeTruthy();
+    expect(mock.values.get(`test:local-work-folder-binding:${otherId}`)).toMatchObject({ folderName: 'Original', fileName: 'old.cardforge' });
   });
 
   it('deletes only the verified selected Set file and retains its neighbor and browser work', async () => {
@@ -828,7 +908,7 @@ describe('one authoritative Set location across save entry points', () => {
     await saveCardSetToAttachedFolder('set-c');
     expect(mock.captureWorkspace).not.toHaveBeenCalled();
     expect(mock.captureSet).toHaveBeenCalledTimes(2);
-    expect(mock.values.get('test:local-project-folder-binding')).toEqual({ workId: 'set-c' });
+    expect(mock.values.get('test:local-project-folder-binding')).toEqual({ workId: 'set-c', sourceRevision: 'stale' });
   });
 
   it('saves and reopens using the same owner filename', async () => {
@@ -909,7 +989,7 @@ describe('one authoritative Set location across save entry points', () => {
     expect(handle.isSameEntry).toHaveBeenCalledWith(handle);
     expect(mock.apply).not.toHaveBeenCalled();
     expect(await getLocalProjectFolderStatus()).toMatchObject({
-      binding: expect.objectContaining({ workId: 'set-c', folderName: 'C' }),
+      binding: expect.objectContaining({ folderOnly: true, folderName: 'C' }),
     });
   });
 
@@ -1130,7 +1210,7 @@ describe('location failure and detach safety', () => {
     expect(mock.values.get('test:local-work-folder-binding:set-d')).toMatchObject({ disconnected: true });
     expect(mock.values.get('test:local-work-folder-binding-index')).toEqual(['set-c', 'set-d', 'set-other']);
     expect(mock.values.has('test:local-work-folder-binding:set-other')).toBe(true);
-    expect(mock.values.get('test:local-project-folder-list')).toEqual([{ handle: other, folderName: 'other' }]);
+    expect(mock.values.get('test:local-project-folder-list')).toEqual([{ handle, folderName: 'selected', disconnected: true }, { handle: other, folderName: 'other' }]);
     await expect(saveCardSetToAttachedFolder('set-c')).rejects.toThrow('Reconnect this folder');
     await localFolder.reconnectKnownLocalProjectFolder({ handle, folderName: 'selected', sourceRevision: null, lastSavedAt: null } as never);
     expect(mock.values.get('test:local-work-folder-binding:set-c')).toMatchObject({ sourceRevision: 'a'.repeat(64), identities: { set: { 'portable-set-c': 'set-c' } } });
@@ -1146,7 +1226,7 @@ describe('location failure and detach safety', () => {
     mock.values.set('test:local-work-folder-binding-index', ['set-c']);
     const binding = { workId: 'set-c', handle: current, folderName: 'current' };
     mock.values.set('test:local-work-folder-binding:set-c', binding);
-    await expect(disconnectLocalProjectFolder({ handle: shown, folderName: 'shown', sourceRevision: null, lastSavedAt: null } as never)).rejects.toThrow('primary folder changed');
+    await expect(disconnectLocalProjectFolder({ handle: shown, folderName: 'shown', sourceRevision: null, lastSavedAt: null } as never)).rejects.toThrow('selected folder is no longer connected');
     expect(mock.values.get('test:local-work-folder-binding:set-c')).toEqual(binding);
     expect(mock.values.get('test:local-work-folder-binding-index')).toEqual(['set-c']);
   });
