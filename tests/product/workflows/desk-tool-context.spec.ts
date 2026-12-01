@@ -534,7 +534,15 @@ for (const mobile of [false, true]) {
       test.setTimeout(120_000);
       await seedGuestScaleWorkspace(page, 100);
       await page.goto('/account', { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('[data-desk-arrival-phase="ready"]')).toBeVisible();
+      const search = page.locator('[data-environment-search]');
+      const overviewSearch = await search.boundingBox();
       await openScaleSet(page, 100);
+      const setSearch = await search.boundingBox();
+      expect(overviewSearch).not.toBeNull();
+      expect(setSearch).not.toBeNull();
+      expect(Math.abs(overviewSearch!.x - setSearch!.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(overviewSearch!.width - setSearch!.width)).toBeLessThanOrEqual(1);
       const firstCard = page.getByRole('button', { name: 'Scale Card 0001. Scale Fixture Template', exact: true });
       await firstCard.click();
       await expect(firstCard).toHaveAttribute('aria-pressed', 'true');

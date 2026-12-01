@@ -1481,3 +1481,11 @@
   .commandBand:has([data-environment-search][data-open="true"]) > :first-child,
   .commandBand:has([data-environment-search][data-open="true"]) > :last-child { display: none; }
 }
+
+/* Keep the search and account slots anchored as Desk context changes. */
+@media (min-width: 768px) {
+  .commandBand[data-has-search="true"], .commandBand[data-has-search="true"][data-context="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 17.5rem) auto;
+    gap: 0.25rem;
+  }
+}

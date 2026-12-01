@@ -44,11 +44,11 @@ export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisa
       {context ? <div className={styles.contextBand}>{context}</div> : <div className={styles.commandIdentity}>
         {brand ? <Link href="/" prefetch={false} className={styles.mobileBrand} aria-label="Open the CardForge public site" title="CardForge public site"><Image src={brand.src} alt="" width={26} height={26} priority /></Link> : null}
         <strong>{zone.label}</strong>
-        {compact ? primaryControl : null}
+        {primaryControl}
       </div>}
       <div className="min-w-0">{search}</div>
       <div className={styles.commandActions}>
-        {!compact || context ? primaryControl : null}
+        {context ? primaryControl : null}
         {accountControl && compact ? <Popover>
           <PopoverTrigger asChild><button type="button" className={styles.compactAccountTrigger} aria-label={accountControlLabel} title={accountControlLabel}><CircleUserRound aria-hidden="true" /></button></PopoverTrigger>
           <PopoverContent ref={compactAccountPanelRef} align="end" className="flex w-auto min-w-44 flex-wrap items-center gap-2">
