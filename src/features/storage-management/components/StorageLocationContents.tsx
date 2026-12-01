@@ -73,7 +73,8 @@ export function StorageLocationContents({ source }: { source: 'device' | 'google
       const isSet = item.kind === 'set';
       const folder = projection.selectedLocalFolder;
       const folderReady = folder?.permission === 'granted' && Boolean(folder.binding);
-      const canMove = source === 'device' && isSet && Boolean(item.references.localSetId) && canUseProjectFiles && (driveConnected || folderReady);
+      const linkedFolderReady = item.references.localFolderCopy?.writePermission === 'granted' && !item.references.localFolderCopy.disconnected;
+      const canMove = source === 'device' && isSet && Boolean(item.references.localSetId) && canUseProjectFiles && (driveConnected || folderReady || linkedFolderReady);
       const canDelete = isSet && (source === 'device' ? Boolean(item.references.localSetId) : Boolean(item.references.driveFileId));
       const canSave = Boolean(item.references.localSetId && canUseProjectFiles && (item.references.driveFileId || item.references.localFolderCopy));
       return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border border-[var(--cf-border-subtle)] p-3">
@@ -82,7 +83,7 @@ export function StorageLocationContents({ source }: { source: 'device' | 'google
         {!canMove && !canDelete ? <p className="w-full text-xs text-[var(--cf-text-muted)]">Move and Delete are not available here for this item.</p> : source === 'google-drive' ? <p className="w-full text-xs text-[var(--cf-text-muted)]">Moving a Drive original is not available; Delete uses Google Drive Trash.</p> : !canMove ? <p className="w-full text-xs text-[var(--cf-text-muted)]">Connect Drive or select a writable folder to move this Set from browser storage.</p> : null}
       </div>;
     })}
-    {moveSelection ? <WorkLocationDialog item={moveSelection.item} open pinPresentedLocations={moveSelection.mode === 'save'} onOpenChange={(open) => { if (!open) setMoveSelection(null); }} isSignedIn={isSignedIn} canUseProjectFiles={canUseProjectFiles} driveConnected={driveConnected} localFolderSupported={projection.localFolderSupported} strictMoveDestination={moveSelection.mode === 'move'} expectedDriveDestination={moveSelection.accountId && moveSelection.folderId ? { accountId: moveSelection.accountId, folderId: moveSelection.folderId } : undefined} expectedFolderBinding={moveSelection.mode === 'save' ? moveSelection.item.references.localFolderCopy ?? null : moveSelection.folder?.binding} onMoved={onDeviceRemoved} onChanged={projection.refresh} /> : null}
+    {moveSelection ? <WorkLocationDialog item={moveSelection.item} open pinPresentedLocations={moveSelection.mode === 'save'} onOpenChange={(open) => { if (!open) setMoveSelection(null); }} isSignedIn={isSignedIn} canUseProjectFiles={canUseProjectFiles} driveConnected={driveConnected} localFolderSupported={projection.localFolderSupported} strictMoveDestination={moveSelection.mode === 'move'} expectedDriveDestination={moveSelection.accountId && moveSelection.folderId ? { accountId: moveSelection.accountId, folderId: moveSelection.folderId } : undefined} expectedFolderBinding={moveSelection.mode === 'save' ? moveSelection.item.references.localFolderCopy ?? null : moveSelection.folder?.binding ?? moveSelection.item.references.localFolderCopy ?? null} onMoved={onDeviceRemoved} onChanged={projection.refresh} /> : null}
     {trashItem ? <SetTrashDialog item={trashItem} canUseDrive={isSignedIn && canUseProjectFiles} canUseFolder={canUseProjectFiles} onClose={() => setTrashItem(null)} onCompleted={(target) => { if (target === 'device' && trashItem.references.localSetId) onDeviceRemoved?.(trashItem.references.localSetId); projection.refresh(); }} /> : null}
   </section>;
 }

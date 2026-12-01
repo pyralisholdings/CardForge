@@ -297,6 +297,7 @@ const writeSnapshotToDirectory = async (
       await indexWorkBinding(workId, namespace);
     }
     if (!workId) await persistBinding(binding, namespace);
+    else if (!options.deferBinding) notifyLocalProjectFolderChange();
   } catch (error) {
     throw new LocalFolderSavedSourceRetainedError(binding, error, existingBinding ?? null);
   }

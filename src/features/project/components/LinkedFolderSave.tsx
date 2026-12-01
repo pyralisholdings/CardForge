@@ -54,6 +54,7 @@ export function LinkedFolderSave({ setId, compact = false, onChanged }: {
     try {
       const saved = await saveCardSetToAttachedFolder(setId, expected, options);
       if (scope !== getProjectPersistenceScope()) return;
+      setLoaded({ setId, scope, binding: saved, ready: true });
       const newer = hasProjectDocumentStateChanged(before, useProjectStore.getState());
       setConflict(null);
       toast({ title: options.asNew ? 'New folder copy saved' : 'Set saved', description: options.asNew

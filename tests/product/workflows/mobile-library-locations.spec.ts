@@ -463,7 +463,7 @@ test.describe('mobile Library location tools', () => {
     }
     const tool = page.getByRole('region', { name: 'Locations & connections', exact: true });
     if (width < 768) {
-      const account = page.getByRole('button', { name: 'Account and notifications' });
+      const account = page.getByRole('button', { name: surface === 'Profile' ? 'Account' : 'Account and notifications', exact: true });
       await expect(account).toBeInViewport();
       const rail = page.locator('[data-environment-rail="top"]');
       await expect.poll(async () => {
