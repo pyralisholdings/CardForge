@@ -30,19 +30,21 @@ export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisa
   const disabledReason = primaryAction?.availability.kind === 'disabled'
     ? primaryAction.availability.reason
     : primaryDisabledReason;
+  const primaryControl = primaryAction ? (
+    <button type="button" className={styles.primaryButton} data-environment-action={primaryAction.id} disabled={!isActionAvailable(primaryAction) || Boolean(disabledReason)} title={disabledReason ?? primaryAction.label} onClick={() => { if (isActionAvailable(primaryAction) && !disabledReason) onAction(primaryAction); }}>
+      <span>{primaryAction.label}</span>
+    </button>
+  ) : null;
   return (
     <EnvironmentRail slot="top" aria-label="Top controls" className={styles.commandBand} data-context={Boolean(context)} data-has-search={Boolean(search)} data-has-account-control={Boolean(accountControl)}>
       {context ? <div className={styles.contextBand}>{context}</div> : <div className={styles.commandIdentity}>
         {brand ? <Link href="/" prefetch={false} className={styles.mobileBrand} aria-label="Open the CardForge public site" title="CardForge public site"><Image src={brand.src} alt="" width={26} height={26} priority /></Link> : null}
         <strong>{zone.label}</strong>
+        {compact ? primaryControl : null}
       </div>}
       <div className="min-w-0">{search}</div>
       <div className={styles.commandActions}>
-        {primaryAction ? (
-          <button type="button" className={styles.primaryButton} data-environment-action={primaryAction.id} disabled={!isActionAvailable(primaryAction) || Boolean(disabledReason)} title={disabledReason ?? primaryAction.label} onClick={() => { if (isActionAvailable(primaryAction) && !disabledReason) onAction(primaryAction); }}>
-            <span>{primaryAction.label}</span>
-          </button>
-        ) : null}
+        {!compact || context ? primaryControl : null}
         {accountControl && compact ? <Popover><PopoverTrigger asChild><button type="button" className={styles.compactAccountTrigger} aria-label="Account and notifications" title="Account and notifications"><CircleUserRound aria-hidden="true" /></button></PopoverTrigger><PopoverContent align="end" className="flex w-auto min-w-44 flex-wrap items-center gap-2">{accountControl}</PopoverContent></Popover> : accountControl}
       </div>
     </EnvironmentRail>

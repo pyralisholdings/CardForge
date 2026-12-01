@@ -1300,14 +1300,16 @@
     display: none;
   }
 
-  .commandActions .primaryButton {
+  .commandActions .primaryButton,
+  .commandIdentity .primaryButton {
     max-width: 10rem;
     min-width: 2.75rem;
     padding: 0.45rem 0.65rem;
     font-size: 0.7rem;
   }
 
-  .commandActions .primaryButton span {
+  .commandActions .primaryButton span,
+  .commandIdentity .primaryButton span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1470,6 +1472,7 @@
 
 /* Compact search temporarily uses the command band, without adding a row. */
 @media (max-width: 639px) {
+  .commandBand { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.25rem; }
   .commandBand:has([data-environment-search][data-open="true"]) > :nth-child(2) {
     grid-column: 1 / -1 !important;
     grid-row: 1 !important;
