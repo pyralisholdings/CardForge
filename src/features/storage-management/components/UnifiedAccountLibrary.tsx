@@ -899,6 +899,7 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
       </> : null}
     </div> : undefined}
     actions={actions}
+    accountControlLabel="Account and notifications"
     accountControl={<><WorkspaceUpdateNotices pipelineReview={isSignedIn && experience.contributor.canReview ? {
       ...pipelineNotices,
       dismiss: id => pipelineNotices.acknowledge(id, 'dismissed'),

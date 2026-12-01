@@ -543,6 +543,7 @@ function DeskContent({
         detailContent={<>{actionError ? <p role="alert" className="text-sm text-destructive">{actionError}</p> : null}{inspectorItem?.references.driveFileId ? <SelectedDriveFileActions key={inspectorItem.id} fileId={inspectorItem.references.driveFileId} accountId={inspectorItem.references.driveAccountId} name={inspectorItem.name} localSetId={inspectorItem.references.localSetId} disabled={!experience.signedIn || !experience.capabilities.canUseProjectFiles} onChanged={projection.refresh} onOpenCopy={(id) => projection.router.push(id ? createDeskReturnHref(`set:${id}`) : "/account")} /> : null}</>}
         actionContext={focusedItem ? workDetailRecord(focusedItem) : null}
         actions={actions}
+        accountControlLabel="Account and notifications"
         accountControl={<><WorkspaceUpdateNotices pipelineReview={experience.signedIn && experience.contributor.canReview ? {
           ...pipelineNotices,
           dismiss: id => pipelineNotices.acknowledge(id, 'dismissed'),

@@ -31,6 +31,7 @@ interface EnvironmentShellProps {
   showPrimaryAction?: boolean;
   search?: ReactNode;
   accountControl?: ReactNode;
+  accountControlLabel?: string;
   contextBand?: ReactNode;
   presentation: EnvironmentPresentation;
   statusContent: ReactNode;
@@ -46,7 +47,7 @@ interface EnvironmentShellProps {
   onNavigateAway?: (href: string) => void;
 }
 
-export function EnvironmentShell({ ariaLabel, brand, viewer, zones, activeZone, viewportPolicy, detail, actionContext = null, detailVisual, detailContent, actions, focusReturnId, primaryDisabledReason, primaryAction: requestedPrimaryAction, showPrimaryAction = true, search, accountControl, contextBand, presentation, statusContent, quickActionsContent, footerContent, surfaceRef, primaryScroll = 'page', children, onCommand, onAction, onCloseDetail, onActiveZoneNavigate, onNavigateAway }: EnvironmentShellProps) {
+export function EnvironmentShell({ ariaLabel, brand, viewer, zones, activeZone, viewportPolicy, detail, actionContext = null, detailVisual, detailContent, actions, focusReturnId, primaryDisabledReason, primaryAction: requestedPrimaryAction, showPrimaryAction = true, search, accountControl, accountControlLabel, contextBand, presentation, statusContent, quickActionsContent, footerContent, surfaceRef, primaryScroll = 'page', children, onCommand, onAction, onCloseDetail, onActiveZoneNavigate, onNavigateAway }: EnvironmentShellProps) {
   const [mobileDetail, setMobileDetail] = useState(false);
   const [contribution, setContribution] = useState<{ ref: MutableRefObject<QuickActionsContribution> } | null>(null);
   const registerQuickActions = useCallback((ref: MutableRefObject<QuickActionsContribution>) => {
@@ -105,7 +106,7 @@ export function EnvironmentShell({ ariaLabel, brand, viewer, zones, activeZone, 
       >
         <EnvironmentNavigation zones={zones} activeZone={activeZone} brand={brand} onActiveZoneNavigate={onActiveZoneNavigate} onNavigateAway={onNavigateAway} mobilePersistent />
         <div className={styles.commandStack}>
-          <EnvironmentCommandBand zone={activeDefinition} brand={brand} primaryAction={primaryAction} primaryDisabledReason={primaryDisabledReason} search={search} accountControl={accountControl} context={contextBand} onAction={onAction} />
+          <EnvironmentCommandBand zone={activeDefinition} brand={brand} primaryAction={primaryAction} primaryDisabledReason={primaryDisabledReason} search={search} accountControl={accountControl} accountControlLabel={accountControlLabel} context={contextBand} onAction={onAction} />
         </div>
         <main ref={resolvedSurfaceRef} className={styles.primarySurface} data-scene-viewport data-scroll={primaryScroll}>{children}</main>
         {detail && !mobileDetail ? <EnvironmentDesktopInspector record={detail} visual={detailVisual} content={detailContent} actions={visibleActions} onClose={onCloseDetail} onAction={onAction} /> : null}

@@ -810,7 +810,7 @@ for (const width of [320, 390, 800, 1440]) test(`@golden Single shared rails and
   const rail = page.locator('header[data-has-search="true"]');
   if (width < 640) {
     const trigger = rail.getByRole('button', { name: `Search ${space}`, exact: true });
-    const accountMenu = rail.getByRole('button', { name: 'Account and notifications', exact: true });
+    const accountMenu = rail.getByRole('button', { name: space === 'profile' ? 'Account' : 'Account and notifications', exact: true });
     const controls = [trigger, accountMenu];
     if (space !== 'profile') controls.push(rail.getByRole('button', { name: 'New Set', exact: true }));
     for (const control of controls) await expect(control).toBeInViewport();

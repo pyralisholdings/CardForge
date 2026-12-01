@@ -18,11 +18,12 @@ interface EnvironmentCommandBandProps {
   primaryDisabledReason?: string;
   search?: ReactNode;
   accountControl?: ReactNode;
+  accountControlLabel?: string;
   context?: ReactNode;
   onAction: (action: ActionDescriptor) => void;
 }
 
-export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisabledReason, search, accountControl, context, onAction }: EnvironmentCommandBandProps) {
+export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisabledReason, search, accountControl, accountControlLabel = 'Account', context, onAction }: EnvironmentCommandBandProps) {
   const compactAccountPanelRef = useRef<HTMLDivElement>(null);
   const getCompactAccountContainer = useCallback(() => compactAccountPanelRef.current, []);
   const compact = useSyncExternalStore(
@@ -49,7 +50,7 @@ export function EnvironmentCommandBand({ zone, brand, primaryAction, primaryDisa
       <div className={styles.commandActions}>
         {!compact || context ? primaryControl : null}
         {accountControl && compact ? <Popover>
-          <PopoverTrigger asChild><button type="button" className={styles.compactAccountTrigger} aria-label="Account and notifications" title="Account and notifications"><CircleUserRound aria-hidden="true" /></button></PopoverTrigger>
+          <PopoverTrigger asChild><button type="button" className={styles.compactAccountTrigger} aria-label={accountControlLabel} title={accountControlLabel}><CircleUserRound aria-hidden="true" /></button></PopoverTrigger>
           <PopoverContent ref={compactAccountPanelRef} align="end" className="flex w-auto min-w-44 flex-wrap items-center gap-2">
             {/* Clerk's floating account panel must remain inside the owning Radix layer. */}
             <UNSAFE_PortalProvider getContainer={getCompactAccountContainer}>{accountControl}</UNSAFE_PortalProvider>
