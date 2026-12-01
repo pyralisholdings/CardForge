@@ -583,6 +583,7 @@ test.describe('mobile Library location tools', () => {
     await expect(appHeader).toBeVisible();
     await expect(appHeader.getByRole('link', { name: 'Open the CardForge public site', exact: true })).toBeVisible();
     await expect(searchTrigger).toBeVisible();
+    const deskSearchX = (await searchTrigger.boundingBox())!.x;
 
     const deskViewport = page.locator('[data-desk-viewport]');
     await expect(deskViewport).toBeVisible();
@@ -632,7 +633,8 @@ test.describe('mobile Library location tools', () => {
     await expect(status).toBeVisible();
     await expect(statusItems.getByRole('button', { name: 'Quick actions', exact: true })).toBeVisible();
     expect(await statusItems.evaluate((node) => ['auto', 'scroll'].includes(getComputedStyle(node).overflowX))).toBe(true);
-    await expect(status.getByText('Local working copy saved', { exact: true })).toBeVisible();
+    await expect(status.getByRole('button', { name: 'Local working copy saved', exact: true })).toBeVisible();
+    await expect(status.getByText('Saved locally', { exact: true })).toBeVisible();
     await expect(status.getByText('Private creator desk', { exact: true })).toBeHidden();
     expect(await status.locator(':scope > div:first-child > *').evaluateAll((items) => items.every((item) => item.scrollWidth <= item.clientWidth + 1))).toBe(true);
 
@@ -654,6 +656,14 @@ test.describe('mobile Library location tools', () => {
     await expect(statusItems.getByTitle('Open Locations & connections')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Creative context', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Back to Desk', exact: true })).toBeVisible();
+    const setSearch = page.getByRole('button', { name: 'Search cards in this Set', exact: true });
+    expect(Math.abs((await setSearch.boundingBox())!.x - deskSearchX)).toBeLessThanOrEqual(1);
+    for (const control of [statusItems.getByRole('button', { name: 'Local working copy saved', exact: true }), statusItems.getByTitle('Open Locations & connections')]) {
+      await expect.poll(() => control.evaluate((node) => {
+        const bounds = node.getBoundingClientRect(); const rail = node.closest('[data-environment-rail]')!.getBoundingClientRect();
+        return bounds.left >= rail.left && bounds.right <= rail.right;
+      })).toBe(true);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
 
     const artifactStage = page.locator('[data-desk-artifact-stage]');
@@ -771,7 +781,12 @@ test.describe('mobile Library location tools', () => {
     await expect(titleInput).toHaveValue('Draft Mobile Artifact');
     await page.goBack();
     await expect(workspace).toHaveCount(0);
-    await page.getByRole('button', { name: 'Resume draft · Scale Card 0001', exact: true }).click();
+    const resumeDraft = page.getByRole('button', { name: 'Resume draft · Scale Card 0001', exact: true });
+    await expect.poll(() => resumeDraft.evaluate((node) => {
+      const bounds = node.getBoundingClientRect(); const rail = node.closest('[data-environment-rail]')!.getBoundingClientRect();
+      return bounds.left >= rail.left && bounds.right <= rail.right;
+    })).toBe(true);
+    await resumeDraft.click();
     await expect(workspace).toHaveAttribute('data-editing', 'true');
     await page.locator('[data-field-element-id="scale-template-title"]').tap();
     await expect(titleInput).toHaveValue('Draft Mobile Artifact');

@@ -110,7 +110,7 @@ export function EnvironmentShell({ ariaLabel, brand, viewer, zones, activeZone, 
         <main ref={resolvedSurfaceRef} className={styles.primarySurface} data-scene-viewport data-scroll={primaryScroll}>{children}</main>
         {detail && !mobileDetail ? <EnvironmentDesktopInspector record={detail} visual={detailVisual} content={detailContent} actions={visibleActions} onClose={onCloseDetail} onAction={onAction} /> : null}
         <footer className={`${styles.statusBar} max-md:!flex max-md:!min-h-10 max-md:!gap-2 max-md:!overflow-hidden max-md:!px-2 max-md:!py-1`} aria-label="Environment status">
-          <EnvironmentRail slot="bottom" aria-label="Bottom controls" data-environment-status-items className={`${styles.statusItems} max-md:!gap-3 max-md:flex-1 max-md:whitespace-nowrap`}>
+          <EnvironmentRail slot="bottom" aria-label="Bottom controls" data-environment-status-items className={`${styles.statusItems} max-md:!gap-2 max-md:flex-1 max-md:whitespace-nowrap`}>
             <EnvironmentQuickActions contribution={presentation.focusDepth === 'tool' ? contribution?.ref.current ?? null : quickActionsContent ? null : {
               title: `${activeDefinition.label} actions`,
               actions: [...(search ? [{ id: 'search', label: 'Search', description: 'Search this surface (Ctrl/Cmd+K)', onSelect: onCommand }] : []), ...visibleActions.filter((action) => action.availability.kind === 'available').map((action) => ({ id: action.id, label: action.label, onSelect: () => onAction(action) }))],
