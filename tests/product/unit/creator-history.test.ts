@@ -21,6 +21,14 @@ import {
 } from '@/features/desk/model/creatorHistory';
 
 describe('Desk creator history', () => {
+  it('leaves Next history markers to the router while retaining creator and application state', () => {
+    const snapshot: CreatorHistorySnapshot = { version: 1, focusedWorkId: null, inspectorWorkId: null, session: createCreatorInteractionSession() };
+    const state = createCreatorHistoryState({ __NA: true, _N: true, applicationState: 'kept' }, snapshot);
+    expect(state).not.toHaveProperty('__NA');
+    expect(state).not.toHaveProperty('_N');
+    expect(state.applicationState).toBe('kept');
+    expect(readCreatorHistorySnapshot(state)).toEqual(snapshot);
+  });
   it('retains the non-authorizing Output reference across Desk context history', () => {
     const href = preserveCreatorLaunchIntent('/account?focus=set%3Aincoming&tool=output', 'https://cardforge.test/account?document=exact-doc&revision=3&outputRef=exact-ref');
     const params = new URL(href, 'https://cardforge.test').searchParams;

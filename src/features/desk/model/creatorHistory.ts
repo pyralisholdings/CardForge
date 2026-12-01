@@ -114,10 +114,14 @@ export const readCreatorHistorySnapshot = (state: unknown): CreatorHistorySnapsh
 export const createCreatorHistoryState = (
   state: unknown,
   snapshot: CreatorHistorySnapshot,
-): Record<string, unknown> => ({
-  ...(state && typeof state === 'object' ? state : {}),
-  [DESK_CREATOR_HISTORY_KEY]: snapshot,
-});
+): Record<string, unknown> => {
+  const previous = state && typeof state === 'object' ? { ...state } as Record<string, unknown> : {};
+  // Next owns these markers. Passing them back makes it treat a creator write as
+  // its own and skip synchronizing usePathname/useSearchParams with the URL.
+  delete previous.__NA;
+  delete previous._N;
+  return { ...previous, [DESK_CREATOR_HISTORY_KEY]: snapshot };
+};
 
 export const createCreatorHref = (snapshot: CreatorHistorySnapshot): string => {
   const params = new URLSearchParams();
