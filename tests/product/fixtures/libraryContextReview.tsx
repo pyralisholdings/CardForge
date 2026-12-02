@@ -124,6 +124,11 @@ if (params.has('noticeCatalogTrash')) Object.assign(queueRows[1], {catalogTrashe
 if (params.has('historyTemplate')) {
   const current = { ...identityTemplate('synthetic-material', '#0000ff'), name: 'Current blue Template', templateRevision: 2 };
   const historical = { ...identityTemplate('synthetic-material', '#00ff00'), name: 'Historical green Template', templateRevision: 1 };
+  if (params.has('reviewDefaults')) {
+    historical.fieldContracts = [{ key: 'name', type: 'text', elementId: 'name', defaultValue: 'Corrected review default' }];
+    historical.freeformCanvas!.elements = [{ id: 'name', type: 'text', name: 'Name', content: '{{name:"Original review fallback"}}', x: 10, y: 10, width: 500, height: 100, zIndex: 1 }];
+    if (params.has('reviewExample')) historical.templatePreviewData = { name: 'Authored review example' };
+  }
   Object.assign(queueRows[0], { assetType: 'templates', name: 'Current blue Template', revisionNumber: 2,
     previewUrl: '/api/templates#synthetic-material', sourcePayload: current });
   Object.assign(queueRows[14], { assetType: 'templates', name: 'Historical green Template', revisionNumber: 1,

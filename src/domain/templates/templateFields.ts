@@ -380,3 +380,12 @@ const inferTextContentModelFromElement = (element: FreeformCardElement): Templat
   if (element.generatorFieldKind === 'structuredRows') return 'structuredRows';
   return 'text';
 };
+
+/** Resolve an authored Template example without changing the Template or real card data. */
+export const resolveTemplatePreviewData = (template: TCGCardTemplate) => {
+  const data = { ...template.templatePreviewData };
+  for (const field of extractTemplateFieldDefinitions(template)) {
+    if (data[field.key] === undefined && field.defaultValue !== undefined) data[field.key] = field.defaultValue;
+  }
+  return data;
+};

@@ -443,6 +443,18 @@ for (const width of [390, 1440]) for (const missing of [false, true]) test(`@gol
   expect(evidence.mutations).toEqual([]); expect(evidence.errors).toEqual([]);
 });
 
+for (const example of [false, true]) test(`@golden exact review uses the Template ${example ? 'authored example' : 'field default'}`, async ({ page }) => {
+  const evidence = await mount(page, `?queueActual=1&scope=pipeline&historyTemplate=1&reviewDefaults=1${example ? '&reviewExample=1' : ''}`);
+  await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
+  await page.getByRole('button', { name: 'Next revisions' }).click();
+  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]').dblclick();
+  await page.getByRole('button', { name: 'Review & manage Revision 1', exact: true }).click();
+  const review = page.getByLabel('Exact revision governance');
+  await expect(review).toContainText('10000000-0000-4000-8000-000000000015');
+  await expect(review.getByText(example ? 'Authored review example' : 'Corrected review default', { exact: true })).toBeVisible();
+  expect(evidence.mutations).toEqual([]); expect(evidence.errors).toEqual([]);
+});
+
 test('Library opens a saved historical Template test copy in normal Output', async ({ page }) => {
   const evidence = await mount(page, '?queueActual=1&scope=pipeline&historyTemplate=1&templateOutput=1');
   await page.evaluate(async () => { await (window as unknown as { templateOutputReady: Promise<void> }).templateOutputReady; });

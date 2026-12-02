@@ -53,7 +53,7 @@ import {
 } from '@/features/pipeline/lib/contentTaxonomy';
 import type { PipelineProgramView } from '@/features/pipeline/lib/pipelineProgram';
 import { isRepositoryStyle } from '@/features/pipeline/lib/registryContentValidation';
-import type { AppearanceStylePreset, TCGCardTemplate } from '@/domain/templates';
+import { resolveTemplatePreviewData, type AppearanceStylePreset, type TCGCardTemplate } from '@/domain/templates';
 
 const getFontPreviewFormat = (url: string): string => {
   const extension = url.split('?')[0]?.split('.').pop()?.toLowerCase();
@@ -435,7 +435,7 @@ function AssetPreview({
     return (
       <div className="max-h-[26rem] w-full overflow-auto p-4">
         <CardPreview
-          card={{ template: primaryTemplate, data: primaryTemplate.templatePreviewData ?? {}, uniqueId: `pipeline-preview-${submission.id}` }}
+          card={{ template: primaryTemplate, data: resolveTemplatePreviewData(primaryTemplate), uniqueId: `pipeline-preview-${submission.id}` }}
           targetWidthPx={260}
           isEditorPreview
         />
@@ -605,7 +605,7 @@ function TemplateComparisonPreview({
     <div className="mx-auto grid min-w-0 shrink-0 content-start justify-items-center gap-2">
       <p className="text-xs uppercase tracking-[0.12em] text-[var(--cf-text-subtle)]">{label}</p>
       <CardPreview
-        card={specimen?.card ?? { template: renderedTemplate, data: renderedTemplate.templatePreviewData ?? {}, uniqueId: `pipeline-preview-${id}` }}
+        card={specimen?.card ?? { template: renderedTemplate, data: resolveTemplatePreviewData(renderedTemplate), uniqueId: `pipeline-preview-${id}` }}
         face={specimen?.face}
         targetWidthPx={240}
         isEditorPreview
