@@ -455,6 +455,21 @@ for (const example of [false, true]) test(`@golden exact review uses the Templat
   expect(evidence.mutations).toEqual([]); expect(evidence.errors).toEqual([]);
 });
 
+for (const mode of ['shared', 'blank', 'override'] as const) test(`@golden exact review preserves ${mode} scoped examples`, async ({ page }) => {
+  const evidence = await mount(page, `?queueActual=1&scope=pipeline&historyTemplate=1&reviewDefaults=1&reviewScoped=1${mode === 'blank' ? '&reviewBlank=1' : mode === 'override' ? '&reviewScopedOverride=1' : ''}`);
+  await page.getByLabel('Pipeline discovery mode').selectOption('revisions');
+  await page.getByRole('button', { name: 'Next revisions' }).click();
+  await page.locator('[id="library-object-pipeline:submission:10000000-0000-4000-8000-000000000015"]').dblclick();
+  await page.getByRole('button', { name: 'Review & manage Revision 1', exact: true }).click();
+  const review = page.getByLabel('Exact revision governance');
+  await expect(review).toContainText('10000000-0000-4000-8000-000000000015');
+  await expect(review.getByText('Corrected review default', { exact: true })).toHaveCount(0);
+  await expect(review.getByText('Second review default', { exact: true })).toHaveCount(0);
+  await expect(review.getByText('Shared review example', { exact: true })).toHaveCount(mode === 'shared' ? 2 : mode === 'override' ? 1 : 0);
+  await expect(review.getByText('Scoped review example', { exact: true })).toHaveCount(mode === 'override' ? 1 : 0);
+  expect(evidence.mutations).toEqual([]); expect(evidence.errors).toEqual([]);
+});
+
 test('Library opens a saved historical Template test copy in normal Output', async ({ page }) => {
   const evidence = await mount(page, '?queueActual=1&scope=pipeline&historyTemplate=1&templateOutput=1');
   await page.evaluate(async () => { await (window as unknown as { templateOutputReady: Promise<void> }).templateOutputReady; });

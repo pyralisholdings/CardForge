@@ -28,6 +28,7 @@ import { GoogleDriveProjectStoragePanel } from '@/features/storage-management/co
 import { WorkspaceUpdatesBoundary } from '@/features/creator-workbench/components/WorkspaceUpdatesBoundary';
 import type { AccountExperienceProjection } from '@/features/account/client/experience';
 import { identityCatalog, identityTemplate } from './libraryTemplateIdentityData';
+import { buildScopedFieldDataKey } from '@/domain/rendering';
 import { LibraryCollection } from '@/features/storage-management/components/LibraryCollection';
 import { LibraryRevisionQueueControls } from '@/features/storage-management/components/LibraryRevisionQueueControls';
 import { useLibraryRevisionQueue } from '@/features/storage-management/hooks/useLibraryRevisionQueue';
@@ -128,6 +129,12 @@ if (params.has('historyTemplate')) {
     historical.fieldContracts = [{ key: 'name', type: 'text', elementId: 'name', defaultValue: 'Corrected review default' }];
     historical.freeformCanvas!.elements = [{ id: 'name', type: 'text', name: 'Name', content: '{{name:"Original review fallback"}}', x: 10, y: 10, width: 500, height: 100, zIndex: 1 }];
     if (params.has('reviewExample')) historical.templatePreviewData = { name: 'Authored review example' };
+    if (params.has('reviewScoped')) {
+      historical.fieldContracts.push({ key: 'name', type: 'text', elementId: 'name2', defaultValue: 'Second review default' });
+      historical.freeformCanvas!.elements.push({ id: 'name2', type: 'text', name: 'Name 2', content: '{{name:"Original second"}}', x: 10, y: 130, width: 500, height: 100, zIndex: 2 });
+      historical.templatePreviewData = { name: params.has('reviewBlank') ? '' : 'Shared review example',
+        ...(params.has('reviewScopedOverride') ? { [buildScopedFieldDataKey('name', 'name')]: 'Scoped review example' } : {}) };
+    }
   }
   Object.assign(queueRows[0], { assetType: 'templates', name: 'Current blue Template', revisionNumber: 2,
     previewUrl: '/api/templates#synthetic-material', sourcePayload: current });

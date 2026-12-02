@@ -74,6 +74,17 @@ for (const width of [390, 1440]) {
       await expect(detail.getByText(text, { exact: true })).toBeVisible();
       await close();
     }
+    for (const selection of ['scoped', 'scopedBlank', 'scopedOverride', 'scopedBlankOverride', 'scopedDefaults'] as const) {
+      await page.getByRole('button', { name: `Select ${selection}`, exact: true }).click();
+      await page.getByRole('button', { name: 'Open Details', exact: true }).click();
+      for (const region of [page.getByTestId('template-tile'), detail]) {
+        await expect(region.getByText('First default', { exact: true })).toHaveCount(selection === 'scopedDefaults' ? 1 : 0);
+        await expect(region.getByText('Second default', { exact: true })).toHaveCount(selection === 'scopedDefaults' ? 1 : 0);
+        await expect(region.getByText('Shared example', { exact: true })).toHaveCount(selection === 'scoped' ? 2 : selection === 'scopedOverride' ? 1 : 0);
+        await expect(region.getByText('Scoped example', { exact: true })).toHaveCount(['scopedOverride', 'scopedBlankOverride'].includes(selection) ? 1 : 0);
+      }
+      await close();
+    }
     await page.getByRole('button', { name: 'Select mixed', exact: true }).click();
     for (const viewer of ['A', 'B', 'C']) {
       await page.getByRole('button', { name: `Viewer ${viewer}`, exact: true }).click();
