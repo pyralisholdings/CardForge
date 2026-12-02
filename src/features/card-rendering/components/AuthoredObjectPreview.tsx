@@ -3,7 +3,7 @@
 import type { CSSProperties } from 'react';
 import { getCardFaceCanvas, getCardFaceTemplate, getCardPhysicalSizeMm, getCardPreviewLayout, type DisplayCard } from '@/domain/rendering';
 import type { CardFace } from '@/domain/cards';
-import type { TCGCardTemplate } from '@/domain/templates';
+import { extractTemplateFieldDefinitions, type TCGCardTemplate } from '@/domain/templates';
 import { cn } from '@/shared/classNames';
 import { Boxes } from 'lucide-react';
 
@@ -29,11 +29,13 @@ const widthBySize = {
   large: 138,
 } as const;
 
-const previewCardFromTemplate = (template: TCGCardTemplate, label: string): DisplayCard => ({
-  template,
-  data: template.templatePreviewData ?? {},
-  uniqueId: `authored-object-preview-${template.id ?? template.name}-${label}`,
-});
+const previewCardFromTemplate = (template: TCGCardTemplate, label: string): DisplayCard => {
+  const data = { ...template.templatePreviewData };
+  for (const field of extractTemplateFieldDefinitions(template)) {
+    if (data[field.key] === undefined && field.defaultValue !== undefined) data[field.key] = field.defaultValue;
+  }
+  return { template, data, uniqueId: `authored-object-preview-${template.id ?? template.name}-${label}` };
+};
 
 /**
  * Canonical visual identity for authored CardForge work.

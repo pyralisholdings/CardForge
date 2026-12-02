@@ -67,6 +67,13 @@ for (const width of [390, 1440]) {
       await expect(detail.getByText('Template preview unavailable')).toBeVisible();
       await close();
     }
+    for (const [selection, text] of [['candidate', 'Corrected revision'], ['example', 'Authored example']] as const) {
+      await page.getByRole('button', { name: `Select ${selection}`, exact: true }).click();
+      await expect(page.getByTestId('template-tile').getByText(text, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Open Details', exact: true }).click();
+      await expect(detail.getByText(text, { exact: true })).toBeVisible();
+      await close();
+    }
     await page.getByRole('button', { name: 'Select mixed', exact: true }).click();
     for (const viewer of ['A', 'B', 'C']) {
       await page.getByRole('button', { name: `Viewer ${viewer}`, exact: true }).click();
