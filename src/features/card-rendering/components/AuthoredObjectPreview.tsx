@@ -3,7 +3,7 @@
 import type { CSSProperties } from 'react';
 import { getCardFaceCanvas, getCardFaceTemplate, getCardPhysicalSizeMm, getCardPreviewLayout, type DisplayCard } from '@/domain/rendering';
 import type { CardFace } from '@/domain/cards';
-import type { TCGCardTemplate } from '@/domain/templates';
+import { resolveTemplatePreviewData, type TCGCardTemplate } from '@/domain/templates';
 import { cn } from '@/shared/classNames';
 import { Boxes } from 'lucide-react';
 
@@ -30,8 +30,7 @@ const widthBySize = {
 } as const;
 
 const previewCardFromTemplate = (template: TCGCardTemplate, label: string): DisplayCard => ({
-  template,
-  data: template.templatePreviewData ?? {},
+  template, data: resolveTemplatePreviewData(template),
   uniqueId: `authored-object-preview-${template.id ?? template.name}-${label}`,
 });
 

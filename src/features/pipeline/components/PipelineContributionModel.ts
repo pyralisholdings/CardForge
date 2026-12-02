@@ -4,7 +4,7 @@ import type { CardAssetOption } from '@/features/pipeline/lib/cardAssets';
 import { getPipelineImagePreviewUrl } from '@/features/pipeline/lib/pipelineLibrary';
 import type { CardFace } from '@/domain/cards';
 import { getCardExportDimensionsPx, type DisplayCard } from '@/domain/rendering';
-import type { StudioAssetDestination, TCGCardTemplate } from '@/domain/templates';
+import { resolveTemplatePreviewData, type StudioAssetDestination, type TCGCardTemplate } from '@/domain/templates';
 
 export type PipelineSubmission = PipelineProgramView['submissions'][number];
 export type PersonalLibraryFilter = ContributorUploadAssetType | 'all';
@@ -258,7 +258,7 @@ export const buildPipelineTemplateSpecimen = (
   const face: CardFace = template.templateUsage === 'back-preset' || submission.semanticRole === 'template-back' ? 'back' : 'front';
   const card: DisplayCard = {
     template,
-    data: template.templatePreviewData ?? {},
+    data: resolveTemplatePreviewData(template),
     uniqueId: `pipeline-review-${submission.id}-${source}`,
   };
   const revisionNumber = source === 'live' ? template.templateRevision ?? null : submission.revisionNumber;
