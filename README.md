@@ -150,10 +150,12 @@ Extended contributor lanes and native Meta publishing remain separate release ga
 
 Follow one chain: **Drive wiki intent → this revision's product/source context → tests and exact-deployment/provider evidence**. Update the existing owner when its facts change; link across that chain rather than maintaining matching plans or status lists in each place. A milestone target, indexed wiki page, or branch name is not a release receipt.
 
+**How a lifecycle is settled.** One at a time, in a fixed order, against four questions: what the user expects, what the software currently does, what the browser or provider physically allows, and what the other surfaces already assume. When one lifecycle is settled, its change is implemented before the next one is opened, so this documentation and the source do not drift apart between passes. Anything not yet settled stays named as unsettled rather than described as working.
+
 ### Canonical living truth
 
 - [Google Drive product wiki](https://drive.google.com/file/d/1SagFp1f95MLEp7paLl3RP18apMbXDfzK/view) and [version roadmap](https://drive.google.com/file/d/149L5wVHbkQDKDF5Ysb8X3AfrKXHiWCFe/view): cross-branch product direction, founder decisions, unresolved questions, and milestone targets; not implementation or deployment status.
-- `docs/architecture.md`: current shipped ownership, invariants, and source-of-truth behavior.
+- `docs/architecture.md`: current shipped ownership, invariants, source-of-truth behavior, the [data flow](docs/architecture.md#data-flow-at-this-revision) between storage lanes, and the [constraints](docs/architecture.md#constraints-we-design-against) a proposal is checked against before it is built.
 - **Development Intelligence (external):** rebuildable repository topology plus durable accepted semantic/review authority. Its graph evidence is derived from current source and remains distinct from CardForge product intent.
 - `docs/product-direction.md`: branch-local product and interaction context and boundaries; not a second future roadmap.
 - `docs/integrations.md`: provider-native ownership and human journey traces.
