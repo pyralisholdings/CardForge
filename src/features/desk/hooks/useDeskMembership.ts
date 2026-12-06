@@ -3,12 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readProjectPreferenceSafely, updateProjectPreference } from '@/features/project/client/persistence-preferences';
 import type { ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
+import { normalizeDeskMembershipEntry, normalizeDeskMembershipIds } from '../model/deskMembership';
 
 const keyForScope = (scope: ProjectPersistenceScope) => `desk-membership:v1:${scope}`;
 type Membership = { key: string; status: 'loading' | 'ready' | 'unavailable'; ids: string[] };
 const validIds = (value: unknown): value is string[] => Array.isArray(value) && value.every((id) => typeof id === 'string');
 
-/** Device placement only. Project data and provider bindings remain Project's responsibility. */
+/**
+ * Desk placement only. Each entry names the source its Set lives in, so an entry
+ * survives the browser copy disappearing. Project data and provider bindings
+ * remain Project's responsibility.
+ */
 export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady: boolean, localSetIds: string[]) {
   const key = keyForScope(scope);
   const [state, setState] = useState<Membership>({ key, status: 'loading', ids: [] });
@@ -33,7 +38,7 @@ export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady
         setState(unavailable);
         return;
       }
-      let ids = Array.from(new Set(result.kind === 'missing' ? initialIds.current : result.value as string[]));
+      let ids = normalizeDeskMembershipIds(result.kind === 'missing' ? initialIds.current : result.value as string[]);
       if (result.kind === 'missing') {
         try {
           ids = await updateProjectPreference(key, (current) => {
@@ -67,7 +72,7 @@ export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady
       const refresh = pending.current.catch(() => undefined).then(async () => {
         const result = await readProjectPreferenceSafely<unknown>(key);
         if (current.current.key !== key || current.current.status !== 'ready' || result.kind !== 'available' || !validIds(result.value)) return;
-        const next: Membership = { key, status: 'ready', ids: result.value };
+        const next: Membership = { key, status: 'ready', ids: normalizeDeskMembershipIds(result.value) };
         current.current = next;
         setState(next);
       });
@@ -84,7 +89,8 @@ export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady
       try {
         ids = await updateProjectPreference(key, (current) => {
           if (!validIds(current)) throw new Error('Desk placement is unreadable.');
-          return include ? Array.from(new Set([...current, id])) : current.filter((entry) => entry !== id);
+          const entry = normalizeDeskMembershipEntry(id);
+          return include ? Array.from(new Set([...current, entry])) : current.filter((existing) => existing !== entry);
         });
       } catch (error) {
         if (current.current.key === key) {

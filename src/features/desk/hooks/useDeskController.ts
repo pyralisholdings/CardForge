@@ -53,6 +53,7 @@ import { useDeskViewPreferences, type DeskViewId } from './useDeskViewPreference
 import { usePublishedSetStarters } from '@/features/project/client/new-set';
 import { useDeskProjectWorkspace } from './useDeskProjectWorkspace';
 import { useDeskMembership } from './useDeskMembership';
+import { deskMembershipKey, deviceDeskMembershipKey } from '../model/deskMembership';
 
 const driveWorkingNeedsAttention = (phase: GoogleDriveWorkingSessionPhase) => (
   phase === 'offline'
@@ -278,15 +279,15 @@ export function useDeskController({
     });
   }, [deviceWorkspaceReady, handoffReference, initialFocusedWorkId, initialReturnContextKey, initialTool, navigationReady, persistenceScope, projection.sourceStatuses]);
   const addDeskMembership = deskMembership.add;
-  const placeOnDesk = useCallback(async (setId: string) => {
-    await addDeskMembership(setId);
+  const placeOnDesk = useCallback(async (membershipKey: string) => {
+    await addDeskMembership(membershipKey);
   }, [addDeskMembership]);
   const placeCreatedSet = useCallback((setId: string) => {
-    void placeOnDesk(setId).catch(() => toast({ title: 'Desk placement could not be saved', description: 'Your Set is still on this device. Check browser storage and try again.', variant: 'destructive' }));
+    void placeOnDesk(deviceDeskMembershipKey(setId)).catch(() => toast({ title: 'Desk placement could not be saved', description: 'Your Set is still on this device. Check browser storage and try again.', variant: 'destructive' }));
   }, [placeOnDesk, toast]);
   const placePreparedSet = useCallback(async (setId: string) => {
     try {
-      await placeOnDesk(setId);
+      await placeOnDesk(deviceDeskMembershipKey(setId));
     } catch {
       projection.refresh();
       throw new Error('The Set was opened on this device, but its Desk placement could not be saved. Your work is still available in Library; check browser storage before trying again.');
@@ -294,9 +295,11 @@ export function useDeskController({
   }, [placeOnDesk, projection]);
   const workItems = useMemo(() => allWorkItems.filter((item) => {
     if (item.kind !== 'set') return true;
-    const id = item.references.localSetId;
-    if (!id) return false;
-    return item.id === focusedWorkId || deskMembership.status !== 'ready' || deskMembership.ids.includes(id);
+    // Device work is the only source a placement can resolve to on this step.
+    if (!item.references.localSetId) return false;
+    const membershipKey = deskMembershipKey(item.references);
+    if (!membershipKey) return false;
+    return item.id === focusedWorkId || deskMembership.status !== 'ready' || deskMembership.ids.includes(membershipKey);
   }), [allWorkItems, deskMembership.ids, deskMembership.status, focusedWorkId]);
   // Deep links and handoffs may focus local work before placement is updated.
   const itemById = useMemo(() => new Map(allWorkItems.map((item) => [item.id, item])), [allWorkItems]);
@@ -306,17 +309,17 @@ export function useDeskController({
   const focusedPlacementKey = focusedItem?.references.localSetId ? `${persistenceScope}:${focusedItem.references.localSetId}` : null;
   const focusedPlacementIdentity = useMemo(() => focusedPlacementKey ? {} : null, [focusedPlacementKey]);
   useEffect(() => {
-    const setId = focusedItem?.references.localSetId;
-    if (!setId || !focusedPlacementIdentity) { focusedPlacementAttempt.current = null; return; }
+    const membershipKey = focusedItem ? deskMembershipKey(focusedItem.references) : null;
+    if (!membershipKey || !focusedPlacementIdentity) { focusedPlacementAttempt.current = null; return; }
     if (deskMembership.status !== 'ready') return;
     const attempt = focusedPlacementIdentity;
     if (focusedPlacementAttempt.current === attempt) return;
     focusedPlacementAttempt.current = attempt;
-    if (deskMembership.ids.includes(setId)) {
+    if (deskMembership.ids.includes(membershipKey)) {
       setFocusedPlacementSettled(attempt);
       return;
     }
-    void placeOnDesk(setId).catch(() => toast({ title: 'Desk placement could not be saved', description: 'Your Set is still on this device. Check browser storage and try again.', variant: 'destructive' }))
+    void placeOnDesk(membershipKey).catch(() => toast({ title: 'Desk placement could not be saved', description: 'Your Set is still on this device. Check browser storage and try again.', variant: 'destructive' }))
       .finally(() => { if (focusedPlacementAttempt.current === attempt) setFocusedPlacementSettled(attempt); });
   }, [deskMembership.ids, deskMembership.status, focusedItem, focusedPlacementIdentity, placeOnDesk, toast]);
   const remoteWorkspaceItem = remoteWorkspaceId ? itemById.get(remoteWorkspaceId) ?? null : null;
@@ -827,7 +830,7 @@ export function useDeskController({
       if (!selectedDeskIds.includes(item.id)) {
         setInteractionSession((current) => selectCreatorDeskSets(current, [item.id], item.id));
       }
-      if (!deskMembership.ids.includes(prepared.setId)) placeCreatedSet(prepared.setId);
+      if (!deskMembership.ids.includes(deviceDeskMembershipKey(prepared.setId))) placeCreatedSet(prepared.setId);
       setActiveCardSetId(prepared.setId);
       focusWorkContext(item.id, prepared.setId);
       return { kind: 'navigation', href: createDeskReturnHref(item.id) };
