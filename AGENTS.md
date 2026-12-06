@@ -7,7 +7,7 @@ CardForge is a live service app with local development. A fresh agent must be ab
 Use the exact checked-out revision for repository behavior; `main` is the production branch, while `vercel-preview` accumulates development. Live provider and deployed behavior require separate verification. Orient in this order:
 
 1. `README.md` for the live product/source map.
-2. `docs/agent-map.md` for the affected owner, focused tests, and relevant document sections.
+2. `docs/architecture.md#where-work-lives` for the affected owner, focused tests, and relevant document sections.
 3. Only the source and linked sections routed for the objective.
 
 `ORCHESTRATION.md` owns the stable branch, CI, exact-SHA Preview, provider-migration, and human acceptance boundaries. It does not replace the authorities above or record current work state.
@@ -20,7 +20,7 @@ The durable truth sources are:
 - `docs/operations.md` for current release/recovery/provider procedure;
 - `docs/risk-register.md` for unresolved or explicitly accepted risk.
 
-Supporting documents such as `docs/testing.md` and provider setup runbooks may explain verification or configuration, but they do not override the canonical owners above. Do not preload every document when the routed slice answers the question.
+Supporting documents such as `docs/revision-guide.md#verification-lanes-and-testing-rules` and provider setup runbooks may explain verification or configuration, but they do not override the canonical owners above. Do not preload every document when the routed slice answers the question.
 
 The [CardForge Google Drive product wiki](https://drive.google.com/file/d/1SagFp1f95MLEp7paLl3RP18apMbXDfzK/view) owns the greater cross-branch future direction, founder decisions, and unresolved product questions; the [version roadmap](https://drive.google.com/file/d/149L5wVHbkQDKDF5Ysb8X3AfrKXHiWCFe/view) records milestone goals and target months. Direct access is also available through the [Drive product wiki index](https://drive.google.com/file/d/1NSS0PQHyjsM18-kHEyTbWdaM6_QH1OXG/view), [Product direction](https://drive.google.com/file/d/13cEScZjOKqvdjmasvwe3y8z_BWP-RnrF/view), and [UX protocol](https://drive.google.com/file/d/1dfufpYGOjjkv0ioCXgv0mztwmi3aenCh/view). Before substantial product changes, consult relevant decisions when access is available and compare them with this revision's source and documents. Drive wiki intent does not establish current implementation, provider state, or approval to implement. If unavailable, use the self-contained branch-local context, flag that newer cross-branch direction was not checked, and do not invent a decision. Record an actual conflict or missing decision for resolution; never silently replace branch implementation facts with a future goal. Earlier Confluence references are historical provenance, not active authority; see `docs/product-direction.md` for those sources.
 
