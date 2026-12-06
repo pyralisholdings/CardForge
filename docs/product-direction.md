@@ -374,7 +374,7 @@ Use **Contributor** for the creative/product role across public and private UI a
 
 The existing Forge Pipeline remains the shared reviewed-content owner.
 
-For revision-specific source behavior, defaults, authorization and recovery limits, see the [Pipeline lifecycle evidence](pipeline-lifecycle.md). The product direction below is not evidence of current hosted configuration or execution.
+For revision-specific source behavior, defaults, authorization and recovery limits, see the [Pipeline lifecycle evidence](architecture.md#pipeline-lifecycle). The product direction below is not evidence of current hosted configuration or execution.
 
 Studio should project each published resource where it is useful, not repeat every resource in every picker. Explicit Pipeline destinations override kind defaults. Counterpart suggestions must remain contextual: Template-derived treatments match the current face and physical format, a front may reveal compatible published backs, and foundation or border artwork with declared orientation compatibility should not be offered to an opposing canvas orientation. Unclassified artwork remains broadly available rather than disappearing through inference. Published Library details should name contextual Studio placement instead of advertising a generic action that cannot be completed. Future family or specialty relationships should refine this same projection without creating duplicate assets or a second Studio catalog.
 

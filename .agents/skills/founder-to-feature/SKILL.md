@@ -100,7 +100,7 @@ Implementation agents may choose local engineering details inside the contract, 
 
 ### 1. Orient to current truth once
 
-Follow `AGENTS.md` and `docs/agent-map.md`. Read only the affected slices of the canonical authorities:
+Follow `AGENTS.md` and `docs/architecture.md#where-work-lives`. Read only the affected slices of the canonical authorities:
 
 - [Confluence blueprint](https://pyralisholdings.atlassian.net/wiki/spaces/PYPH/pages/590018) — cross-branch future direction, founder decisions, and unresolved product questions; its [version roadmap](https://pyralisholdings.atlassian.net/wiki/spaces/PYPH/pages/1966082) sets milestone targets, not shipped status;
 - `docs/product-direction.md` — branch-local product model, interaction context, and boundaries, not a second future roadmap;

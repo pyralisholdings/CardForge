@@ -21,7 +21,7 @@ A fresh maintainer or agent should be able to understand this revision without p
 
 1. `AGENTS.md` for working rules and repo-local workflow authority.
 2. [Revision guide](docs/revision-guide.md) for journeys, surface navigation, evidence limits, and how documentation travels to Main.
-3. `docs/agent-map.md` to identify the affected owner, tests, and exact documentation sections.
+3. `docs/architecture.md#where-work-lives` to identify the affected owner, tests, and exact documentation sections.
 4. Only the routed source and documentation needed for the objective.
 
 For branch roles, CI cadence, accumulated Preview integration, exact-SHA production promotion, provider-migration boundaries, and the final human merge gate, read `ORCHESTRATION.md`.
@@ -155,19 +155,17 @@ Follow one chain: **Drive wiki intent → this revision's product/source context
 ### Canonical living truth
 
 - [Google Drive product wiki](https://drive.google.com/file/d/1SagFp1f95MLEp7paLl3RP18apMbXDfzK/view) and [version roadmap](https://drive.google.com/file/d/149L5wVHbkQDKDF5Ysb8X3AfrKXHiWCFe/view): cross-branch product direction, founder decisions, unresolved questions, and milestone targets; not implementation or deployment status.
-- `docs/architecture.md`: current shipped ownership, invariants, source-of-truth behavior, the [data flow](docs/architecture.md#data-flow-at-this-revision) between storage lanes, and the [constraints](docs/architecture.md#constraints-we-design-against) a proposal is checked against before it is built.
+- `docs/architecture.md`: current shipped ownership, invariants, source-of-truth behavior, the [data flow](docs/architecture.md#data-flow-at-this-revision) between storage lanes, the [constraints](docs/architecture.md#constraints-we-design-against) a proposal is checked against before it is built, and [where work lives](docs/architecture.md#where-work-lives) to route an objective to its owner and tests.
 - **Development Intelligence (external):** rebuildable repository topology plus durable accepted semantic/review authority. Its graph evidence is derived from current source and remains distinct from CardForge product intent.
 - `docs/product-direction.md`: branch-local product and interaction context and boundaries; not a second future roadmap.
 - `docs/integrations.md`: provider-native ownership and human journey traces.
-- `docs/operations.md`: current release, provider, roadmap, and recovery procedures.
+- `docs/operations.md`: current release, provider, roadmap, and recovery procedures, including Google Drive and Picker setup and reconnect.
 - `docs/risk-register.md`: unresolved or explicitly accepted risks only.
 
 ### Routing and supporting references
 
 - [Revision guide](docs/revision-guide.md): human journey/source entry points and explicit limits of the inspected evidence. Read it at the Git revision under review, not automatically on Main.
-- `docs/agent-map.md`: objective-to-owner/test/documentation router; it does not redefine behavior.
-- `docs/testing.md`: durable testing philosophy and verification-lane ownership.
-- `docs/google-drive-project-storage-setup.md`: environment-specific Google Drive/Picker setup runbook subordinate to `integrations.md`, `operations.md`, and current provider state.
+- `docs/revision-guide.md#verification-lanes-and-testing-rules`: durable testing philosophy and verification-lane ownership.
 - **Generated CardForge wiki (DeepWiki):** optional derived navigation. Establish its indexed revision before using it for a current claim; when that revision is unknown or differs from Preview, verify against exact source. Index freshness is not deployment evidence.
 
 Keep these documents current and focused. Completed audits, rollout instructions, migration cutovers, and feature-specific reasoning belong in Git/provider history, not in live docs.

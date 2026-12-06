@@ -136,9 +136,9 @@ export const classifyChangedPath = (inputPath) => {
     [/^src\/components\/ui\//u, 'ui-primitives', 'product', ['docs/architecture.md#dependency-rules'], true],
     [/^src\/shared\//u, 'shared', 'product', ['docs/architecture.md#dependency-rules'], true],
     [/^supabase\/migrations\//u, 'supabase-migrations', 'high', ['docs/operations.md#supabase-migration-and-security-procedure'], false],
-    [/^(?:scripts\/|tests\/infrastructure\/|package(?:-lock)?\.json$|\.github\/workflows\/)/u, 'repository-tooling', 'product', ['docs/testing.md'], filePath === 'scripts/check-architecture.mjs'],
-    [/^tests\/product\//u, 'product-tests', 'product', ['docs/testing.md'], false],
-    [/^(?:docs\/|README\.md$|AGENTS\.md$|\.agents\/)/u, 'documentation', 'routine', ['docs/agent-map.md'], false],
+    [/^(?:scripts\/|tests\/infrastructure\/|package(?:-lock)?\.json$|\.github\/workflows\/)/u, 'repository-tooling', 'product', ['docs/revision-guide.md#verification-lanes-and-testing-rules'], filePath === 'scripts/check-architecture.mjs'],
+    [/^tests\/product\//u, 'product-tests', 'product', ['docs/revision-guide.md#verification-lanes-and-testing-rules'], false],
+    [/^(?:docs\/|README\.md$|AGENTS\.md$|\.agents\/)/u, 'documentation', 'routine', ['docs/architecture.md'], false],
   ];
   const route = routes.find(([pattern]) => pattern.test(filePath));
   if (route) {
