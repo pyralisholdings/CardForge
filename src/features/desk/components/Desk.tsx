@@ -52,7 +52,6 @@ import {
 } from '@/features/project/client/ui';
 import {
   getAccountLibraryWorkPreview,
-  DefaultWorkLocationControl,
   SetTrashDialog,
   StorageLocationProvider,
   WorkLocationDialog,
@@ -823,7 +822,6 @@ function DeskContent({
           manageHistory={false}
           railOwned
         >
-          <DefaultWorkLocationControl isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} driveConnected={Boolean(projection.driveConnection?.connected && projection.driveConnection.rootFolderId)} localFolderSupported={projection.localFolderSupported} />
           <StorageLocationProvider key={persistenceScope} projection={projection} isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} onDeviceRemoved={(id) => { if (id === focusedLocalSetId) resetToDesk(); }}>
             {storageConnections ?? <EnvironmentBoundaryNotice title="Location tools are unavailable" message="CardForge could not compose the location controls. Existing work remains unchanged." />}
           </StorageLocationProvider>

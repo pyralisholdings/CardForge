@@ -69,7 +69,7 @@ import {
   pipelineLineageFor,
   type LibraryViewItem,
 } from './LibraryObjectPresentation';
-import { DefaultWorkLocationControl, WorkLocationDialog } from './WorkLocationDialog';
+import { WorkLocationDialog } from './WorkLocationDialog';
 import styles from './UnifiedAccountLibrary.module.css';
 import { createPipelineReviewTarget, type PipelineReviewTarget } from '@/features/pipeline/client';
 import { libraryReviewSelection } from '../lib/libraryReviewSelection';
@@ -1076,7 +1076,6 @@ export function UnifiedAccountLibrary({ persistenceScope, experience, businessId
           presentation={activeToolSession?.presentation}
         >
           {storageCallback ? <EnvironmentBoundaryNotice title={storageCallback.title} message={storageCallback.message} /> : null}
-          <DefaultWorkLocationControl isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} driveConnected={Boolean(projection.driveConnection?.connected && projection.driveConnection.rootFolderId)} localFolderSupported={projection.localFolderSupported} />
           <StorageLocationProvider key={persistenceScope} projection={projection} isSignedIn={isSignedIn} canUseProjectFiles={experience.capabilities.canUseProjectFiles} onDeviceRemoved={() => closeDetail()}>
             {storageConnections ?? <EnvironmentBoundaryNotice title="Location tools are unavailable" message="CardForge could not compose the location controls. Existing work remains unchanged." />}
           </StorageLocationProvider>

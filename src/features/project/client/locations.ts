@@ -1,5 +1,4 @@
 export {
-  DefaultWorkLocationControl,
   ProjectWorkLocationDialog,
 } from '../components/ProjectWorkLocationDialog';
 export type {

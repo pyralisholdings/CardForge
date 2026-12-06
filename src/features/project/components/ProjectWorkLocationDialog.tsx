@@ -113,18 +113,6 @@ const useDefaultWorkLocation = (capabilities: ReturnType<typeof getWorkLocationC
   return { defaultLocation, changeDefault };
 };
 
-export function DefaultWorkLocationControl({ isSignedIn, canUseProjectFiles, driveConnected, localFolderSupported }: ProjectWorkLocationContextProps) {
-  const capabilities = useMemo(() => getWorkLocationCapabilities({ signedIn: isSignedIn, canUseProjectFiles, driveConnected, localFolderSupported }), [canUseProjectFiles, driveConnected, isSignedIn, localFolderSupported]);
-  const { defaultLocation, changeDefault } = useDefaultWorkLocation(capabilities);
-  return <div className={styles.locationPreference}>
-    <div><strong>Preferred save destination</strong><span>Shown first when choosing where to save a Set. Existing attachments keep their destination.</span></div>
-    <Select value={defaultLocation} onValueChange={(value) => { void changeDefault(value as WorkLocationId); }}>
-      <SelectTrigger aria-label="Preferred save destination" className={styles.defaultSelect}><span>{capabilities.find((capability) => capability.id === defaultLocation)?.label ?? 'Browser storage'}</span></SelectTrigger>
-      <SelectContent>{capabilities.map((capability) => <SelectItem key={capability.id} value={capability.id} disabled={!capability.available || !capability.create}>{capability.label}</SelectItem>)}</SelectContent>
-    </Select>
-  </div>;
-}
-
 export function ProjectWorkLocationDialog({
   target,
   driveConflictMessage = null,
