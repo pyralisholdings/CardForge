@@ -295,8 +295,9 @@ export function useDeskController({
   }, [placeOnDesk, projection]);
   const workItems = useMemo(() => allWorkItems.filter((item) => {
     if (item.kind !== 'set') return true;
-    // Device work is the only source a placement can resolve to on this step.
-    if (!item.references.localSetId) return false;
+    // A Set is Desk work once its place is recorded. Its content does not have to
+    // be here: a folder or Drive Set draws from the Library index and loads when it
+    // is opened, instead of being dropped from the Desk until it has been imported.
     const membershipKey = deskMembershipKey(item.references);
     if (!membershipKey) return false;
     return item.id === focusedWorkId || deskMembership.status !== 'ready' || deskMembership.ids.includes(membershipKey);
