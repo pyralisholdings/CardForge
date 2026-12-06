@@ -12,7 +12,7 @@ Active product authority is the [CardForge product wiki](https://drive.google.co
 - Creator environment: Desk at `/account` owns working context. `CreatorInteractionSession` owns creator focus, selection, camera, lens, and tool-stack state, while the shared Environment presentation contract derives Browse/Focus/Edit/Task depth from that state. Design, Generate, Output, Pipeline, and storage/location controls are lazy contextual tools layered over Desk or Library. `/studio` is compatibility ingress for an exact temporary Studio document and otherwise redirects to Desk Design. Prepared Output references retain their exact document/revision through sign-in and Desk history; the existing Workbench validates and installs the incoming Set before selecting its contextual Output tool. The account Desk key is bound to that prepared document/revision/reference, so selecting the installed Set does not remount and discard the in-memory preparation; a new intent still starts a distinct entry.
 
   Desk keeps a tab-local status for an in-flight Set export after Output closes, including render progress, download-request or failure; the existing export action still owns the work and downloaded bytes. One Set export at a time can run within that Desk. This status is not persisted and does not claim the browser saved a requested download.
-- Desk discovery independently projects scoped browser work, authorized Google Drive projects, remembered local-folder work, and private Studio documents. It follows native provider cursors, retains same-account results only for transient source failures, clears protected projections on scope/access changes, and distinguishes loading, empty, unavailable, permission-required, and temporary states. Proven work IDs/provider bindings—not display names—pool related copies; folder-only remembered work remains unloaded until the user explicitly opens it. Permission reconnect remains explicit.
+- Desk discovery independently projects scoped browser work, authorized Google Drive projects, remembered local-folder work, and private Studio documents. It follows native provider cursors, retains same-account results only for transient source failures, clears protected projections on scope/access changes, and distinguishes loading, empty, unavailable, permission-required, and temporary states. Proven work IDs/provider bindings—not display names—pool related copies. Desk entry hydrates every Set a source can name, so a folder or Drive Set is fully loaded rather than a placeholder: one read per Set per device, after which it lives in the browser workspace like a created Set. A source that needs permission or is offline keeps its index tile and is retried on the next entry; permission reconnect remains explicit.
 - Desk tool launches preserve focused Set/Artifact identity. Artifact-scoped Design and Generate resolve the Artifact's current front/back Template relationship; Set-level Generate uses an unambiguous referenced Template or requires an explicit Template choice when several are available. It never chooses an arbitrary first card as design authority. A launch waits for required Templates through the existing Library bootstrap, without replacing missing Templates or clearing a card back; changing focus cancels the pending launch. The context rail owns closing non-modal Desk tools, so their visually hidden headings contain no duplicate keyboard control.
 - Account/access: Clerk identifies users; CardForge applies free, Creator Pass, Designer Pass, contributor, and owner policy.
 - Billing: Stripe owns Checkout, subscriptions, customers, webhooks, and Billing Portal state; CardForge maps eligible product subscriptions into application access.
@@ -21,6 +21,37 @@ Active product authority is the [CardForge product wiki](https://drive.google.co
 - Email: Resend owns delivery; CardForge owns support/contributor request validation/routing/history.
 - Analytics: GA4, PostHog, and Search Console own provider records; CardForge owns consent, event vocabulary, and owner report composition.
 - Social publication: Meta owns external authorization/posts; CardForge owns approval, destination policy, scheduling, retries, and delivery history.
+
+## Data flow at this revision
+
+One owner per question: this section owns how work moves between storage lanes. Lane detail follows under [Storage lanes](#storage-lanes); provider-native ownership belongs to [integrations.md](integrations.md); journey evidence belongs to the [revision guide](revision-guide.md). Proposed cross-version authority lives in the Drive [Technical Contracts](https://drive.google.com/file/d/1Ks0cCvd8Bg4P1MpUKPMPckkJY2g2O2Kn/view) page; this table describes what ships at the revision under review.
+
+| Step | What moves | Owner | Failure boundary |
+| --- | --- | --- | --- |
+| Create a Set | New Set enters the browser workspace and is placed on the Desk | `features/project` (`createCardSet`), `features/desk` | Browser storage unavailable: no Set is created and nothing else changes |
+| Desk entry | Every Set a source can name is hydrated into the browser workspace. Device Sets are already present; folder Sets read through the folder binding; Drive Sets read once per device and reuse the binding thereafter | `useDeskController` hydration pass, `prepareSelectedSet`, `localProjectFolder`, `googleDriveProjectTransfer` | Folder permission missing or provider offline keeps the index tile and retries next entry; one unreadable source does not block the rest |
+| Save | The working copy is written to its durable home: a folder file or a Drive document | `features/project/persistence`, provider adapters | A local-save indicator is not a provider receipt; a possible external write is reconciled before retry |
+| Save As / Duplicate | A new independent identity and destination | `features/project` | Copy independence is proven by reopening the copy, not by the action succeeding |
+| Move | Copy, verify, then remove the exact source revision | `storage-management` | A path that cannot be composed safely requires an explicit device handoff |
+| Trash / Restore | The selected copy only; a folder copy is trashed in the file manager | `storage-management` (`setTrashLifecycle`) | Trash is not permanent deletion, and removing a copy is not deleting the Set |
+| Export / Output | Bounded materialization into downloaded bytes | `card-generator` | Output is not a storage lane and does not prove a provider write |
+| Submit to Pipeline | Shared records in Supabase plus the Pipeline-owned Studio catalog | `features/pipeline` | A changed or missing exact submission blocks rather than substituting latest |
+| Agent / MCP work | `checkout_project` creates a temporary Studio working document; `commit_project` writes back | `features/mcp`, Studio documents | A stale commit is refused; the working document expires on its own schedule |
+| Temporary Studio document | Bounded CardForge-owned collaboration storage | `studio-documents` | It is not a project backup and never appears as a creator storage location |
+
+## Constraints we design against
+
+These are walls, not preferences and not risks still under discussion. [risk-register.md](risk-register.md) owns accepted risk decisions; this table owns the limits themselves, so a proposal can be checked against them before it is built.
+
+| Constraint | What it actually does | Where it is owned |
+| --- | --- | --- |
+| Browser quota | Large artwork sessions can exceed browser quota or degrade recovery. Browser capacity is not a CardForge allowance and persistence is not a backup | `risk-register.md` P1, accepted |
+| Browser memory | A Set and its output are materialized in the tab. The shipped Output set is PDF, PNG, JPEG and ZIP; press-grade production is deferred. The practical ceiling is unmeasured, so treat any large-artifact claim as unproven | `card-generator`, `risk-register.md` |
+| Folder permission | Directory access ends when the last tab of the origin closes. The handle and the Set binding survive in IndexedDB, so one click regrants access for that session; installing the app removes the prompt | `localProjectFolder`, Chrome File System Access |
+| Drive round trip | One CardForge account connects one Google identity. Google owns folder membership, sharing, permissions and revisions. Each Set is read once per device, then served locally | `googleDriveProjectTransfer`, `integrations.md` |
+| Hydration cost | First entry on a device reads each provider Set once and keeps a local copy, so the Desk is fully loaded rather than previewed | `useDeskController` |
+| Server unreadability | Browser workspace and local-folder work are not server-readable. Only Google Drive can be worked on by an agent, which is the sole reason temporary Studio documents exist | `features/mcp` |
+| Temporary document retention | Working documents carry `expires_at`, `retention_hours` and `purge_after` with tier-based retention | `studio-documents`, `operations.md` |
 
 ## Storage lanes
 
