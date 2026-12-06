@@ -32,8 +32,6 @@ import type { AccountExperienceProjection } from '@/features/account/client/expe
 import { DEFAULT_EXPERIENCE_SETTINGS, type StudioAutosaveDelaySeconds } from '@/features/experience-settings/client';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader } from '@/components/ui/alert-dialog';
 import { CardEditDiscardContent } from '@/features/artifact-edit/client';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { hasCardBacking, type DisplayCard } from '@/domain/rendering';
 import { OutputActivityProvider, OutputActivityStatus } from '@/features/card-generator/client/output-activity';
@@ -187,7 +185,6 @@ function DeskContent({
   const [generationRevisionScopeIds, setGenerationRevisionScopeIds] = useState<string[]>([]);
   const [designIntent, setDesignIntent] = useState<DesignToolIntent | null>(null);
   const [storageOpen, setStorageOpen] = useState(false);
-  const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
   const cardEdit = useCardEditLifecycle<AccountLibraryItem>(persistenceScope, true);
   const artifactEditSession = cardEdit.session;
   const artifactEditItem = cardEdit.presentation;
@@ -202,9 +199,7 @@ function DeskContent({
   const {
     rememberDeskBeforeLeaving,
     actions,
-    addLibrarySetToDesk,
-    deskMembership,
-    librarySetItems,
+    deskHidden,
     removeSetFromDesk,
     activeWorkId,
     addGeneratedCards,
@@ -280,7 +275,6 @@ function DeskContent({
     otherSets,
     pendingDeleteCards,
     pendingDeleteWork,
-    preparingWorkId,
     preparationStatus,
     dismissPreparationStatus,
     reviewWork,
@@ -651,7 +645,7 @@ function DeskContent({
         onCloseDetail={() => setInspectorWorkId(null)}
       >
         <div className={styles.spatialPlane} inert={deskArrival.phase === 'composing'} data-desk-plane data-studio-context={studioTool?.tool === 'design' ? 'true' : undefined} data-focused={Boolean(presentedFocusedItem)} data-artifact-focused={Boolean(interactionSession.focusPath.artifactId)}>
-          {deskMembership.status === 'unavailable' ? <p role="alert">Desk placement is unavailable. Your device Sets remain visible; check browser storage before adding or removing Sets.</p> : null}
+          {deskHidden.status === 'unavailable' ? <p role="alert">Desk placement is unavailable. Your device Sets remain visible; check browser storage before removing Sets from the Desk.</p> : null}
           <DeskOverviewSurface
             workItemsCount={Math.max(workItems.length, presentedWork.length)}
             preparationStatus={preparationStatus}
@@ -791,26 +785,10 @@ function DeskContent({
             onInspect={inspectItem}
             onDelete={setPendingDeleteWork}
             onRemoveFromDesk={(item) => { void removeSetFromDesk(item).catch(() => toast({ title: 'Desk placement could not be saved', description: 'Your device and provider work is unchanged.', variant: 'destructive' })); }}
-            onAddFromLibrary={() => setLibraryPickerOpen(true)}
             onCreate={openCreateMenu}
             onRetry={refreshDeskSources}
             onNavigate={projection.router.push}
           />
-          <Dialog open={libraryPickerOpen} onOpenChange={setLibraryPickerOpen}>
-            <DialogContent><DialogHeader><DialogTitle>Add from Library</DialogTitle><DialogDescription>Choose a Set to prepare on this device. Once added, it is ready to open and edit. Removing it from Desk does not delete your work.</DialogDescription></DialogHeader>
-              {deskMembership.status === 'unavailable' ? <p role="alert">Desk placement is unavailable. Your device work remains available; check browser storage before adding or removing Sets.</p> : null}
-              {preparationStatus?.phase === 'error' ? <p role="alert">Could not {preparationStatus.operation === 'remove' ? 'remove' : 'prepare'} “{preparationStatus.name}”. {preparationStatus.message}</p> : null}
-              {preparationStatus?.phase === 'preparing' ? <div role="status" aria-live="polite"><p>{preparationStatus.operation === 'remove' ? 'Removing' : 'Preparing'} “{preparationStatus.name}” {preparationStatus.operation === 'remove' ? 'from' : 'for'} Desk…</p><progress aria-label={`${preparationStatus.operation === 'remove' ? 'Removing' : 'Preparing'} ${preparationStatus.name}`} className="w-full" /></div> : null}
-              <div className="max-h-[55vh] space-y-2 overflow-y-auto">
-                {librarySetItems.map((item) => {
-                  const added = Boolean(item.references.localSetId && deskMembership.ids.includes(item.references.localSetId));
-                  return <div key={item.id} className="flex items-center justify-between gap-3 rounded border p-3"><div><strong>{item.name}</strong><p className="text-sm">{item.locations.map((location) => location.label).join(' · ')}</p>{added ? <p className="text-sm">On Desk</p> : null}</div>{added ? <Button type="button" variant="outline" aria-label={`Remove ${item.name} from Desk`} disabled={Boolean(preparingWorkId) || deskMembership.status !== 'ready'} onClick={() => { void removeSetFromDesk(item).catch(() => undefined); }}>Remove from Desk</Button> : <Button type="button" variant="outline" disabled={Boolean(preparingWorkId) || deskMembership.status !== 'ready'} onClick={() => { void addLibrarySetToDesk(item).catch(() => undefined); }}>{preparingWorkId === item.id ? 'Preparing…' : 'Add to Desk'}</Button>}</div>;
-                })}
-                {!projection.isLoading && librarySetItems.length === 0 ? <p>No Sets are available from connected sources.</p> : null}
-                {projection.isLoading ? <p role="status">Checking connected sources…</p> : null}
-              </div><Button type="button" variant="outline" onClick={() => setLibraryPickerOpen(false)}>Done</Button>
-            </DialogContent>
-          </Dialog>
         </div>
         {storageOpen ? <EnvironmentToolLayer
           id="desk-storage-title"
