@@ -48,7 +48,7 @@ import type { ProjectPersistenceScope } from '@/features/project/client/persiste
 import { SavingPreferencesPanel } from '@/features/editor-preferences/client';
 import { AccountProjectWorkspaceBoundary } from '@/features/project/client';
 import { WorkspaceUpdatesBoundary } from '@/features/creator-workbench/client';
-import { DefaultWorkLocationControl, GoogleDrivePreviewWarmupBoundary, StorageLocationProvider, useAccountLibraryProjection } from '@/features/storage-management/client';
+import { GoogleDrivePreviewWarmupBoundary, StorageLocationProvider, useAccountLibraryProjection } from '@/features/storage-management/client';
 
 import { ContributorProfilePanel } from './ContributorProfilePanel';
 
@@ -75,7 +75,6 @@ function ProfileLocations({ persistenceScope, isSignedIn, canUseProjectFiles, ch
 }) {
   const projection = useAccountLibraryProjection({ persistenceScope, isSignedIn });
   return <>
-    <DefaultWorkLocationControl isSignedIn={isSignedIn} canUseProjectFiles={canUseProjectFiles} driveConnected={Boolean(projection.driveConnection?.connected && projection.driveConnection.rootFolderId)} localFolderSupported={projection.localFolderSupported} />
     <StorageLocationProvider projection={projection} isSignedIn={isSignedIn} canUseProjectFiles={canUseProjectFiles}>{children}</StorageLocationProvider>
   </>;
 }

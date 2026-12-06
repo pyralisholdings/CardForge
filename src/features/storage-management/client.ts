@@ -8,7 +8,7 @@ export { GoogleDriveProjectStoragePanel } from './components/GoogleDriveProjectS
 export { LocalProjectFolderPanel } from './components/LocalProjectFolderPanel';
 export { UnifiedAccountLibrary } from './components/UnifiedAccountLibrary';
 export { SetTrashDialog } from './components/SetTrashDialog';
-export { DefaultWorkLocationControl, WorkLocationDialog } from './components/WorkLocationDialog';
+export { WorkLocationDialog } from './components/WorkLocationDialog';
 export { useAccountLibraryProjection } from './hooks/useAccountLibraryProjection';
 export {
   applyAccountLibraryOrganizationOperation,

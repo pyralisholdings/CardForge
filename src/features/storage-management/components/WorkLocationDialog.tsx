@@ -2,7 +2,7 @@
 
 import { createGoogleDriveProjectThumbnail } from '@/features/card-generator/client';
 
-import { DefaultWorkLocationControl, ProjectWorkLocationDialog, type ProjectWorkLocationTarget } from '@/features/project/client/locations';
+import { ProjectWorkLocationDialog, type ProjectWorkLocationTarget } from '@/features/project/client/locations';
 
 import type { AccountLibraryItem } from '../model/accountLibrary';
 import type { LocalProjectFolderBinding } from '@/features/project/client/provider-local-folder';
@@ -40,7 +40,6 @@ const toProjectTarget = (item: AccountLibraryItem | null): ProjectWorkLocationTa
   };
 };
 
-export { DefaultWorkLocationControl };
 
 export function WorkLocationDialog({ item, ...props }: WorkLocationDialogProps) {
   return <ProjectWorkLocationDialog renderThumbnail={createGoogleDriveProjectThumbnail} target={toProjectTarget(item)} {...props} />;
