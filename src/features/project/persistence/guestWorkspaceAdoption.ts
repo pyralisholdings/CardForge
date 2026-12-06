@@ -10,6 +10,10 @@ import {
   compareAndSetBrowserWorkspaceValue,
   createIndexedDbStorage,
 } from './indexedDbStorage';
+import {
+  isGuestWorkspaceMergeEmpty,
+  mergeGuestWorkspaceIntoAccount,
+} from './guestWorkspaceMerge';
 import { parseBrowserWorkspaceRecord } from './workspaceRevision';
 
 const WORKSPACE_KEY = 'workspace';
@@ -52,13 +56,14 @@ const parseAssetCatalog = (value: string | null, key: string): unknown[] => {
   return parsed;
 };
 
-const parseGuestState = (workspaceValue: string): Record<string, unknown> => {
+const parseWorkspaceState = (workspaceValue: string, label = 'guest'): Record<string, unknown> => {
   const payload = JSON.parse(workspaceValue) as { state?: unknown } | null;
   if (!payload || typeof payload.state !== 'object' || payload.state === null || Array.isArray(payload.state)) {
-    throw new Error('The guest workspace is unreadable. Original browser data was left unchanged.');
+    throw new Error(`The ${label} workspace is unreadable. Original browser data was left unchanged.`);
   }
   return payload.state as Record<string, unknown>;
 };
+const parseGuestState = (workspaceValue: string) => parseWorkspaceState(workspaceValue, 'guest');
 
 const getArrayCount = (state: Record<string, unknown>, key: string) => Array.isArray(state[key]) ? state[key].length : 0;
 
@@ -166,9 +171,11 @@ export const consumeRetainedGuestWorkspaceForAccount = async (
 };
 
 /**
- * First sign-in can adopt guest work into an account with no saved workspace.
- * Returning accounts always resume their own saved work; the guest lane stays
- * separate for explicit recovery/import. Sign-in never replaces account work.
+ * Guest work follows the person into their account on sign-in, on every device and
+ * on every sign-in, not only the first. Merging is append-only and never replaces
+ * account work: an entry the account already holds keeps the account's version, and
+ * the account's own settings are untouched. The guest lane is cleared only in the
+ * same commit that adopts it, and is left alone when there is nothing to adopt.
  */
 export const adoptGuestWorkspaceForAccount = async (accountScope: string, signal?: AbortSignal): Promise<boolean> => {
   signal?.throwIfAborted();
@@ -176,11 +183,28 @@ export const adoptGuestWorkspaceForAccount = async (accountScope: string, signal
 
   const guestWorkspaceStorage = createIndexedDbStorage(getNamespace('project-workspace', GUEST_SCOPE));
   const accountWorkspaceStorage = createIndexedDbStorage(getNamespace('project-workspace', accountScope));
-  if (await accountWorkspaceStorage.getItem(WORKSPACE_KEY) !== null) return false;
+  const accountRaw = await accountWorkspaceStorage.getItem(WORKSPACE_KEY);
   const guestRaw = await guestWorkspaceStorage.getItem(WORKSPACE_KEY);
   if (!guestRaw) return false;
   const guest = parseBrowserWorkspaceRecord(guestRaw);
-  parseGuestState(guest.value);
+  const guestState = parseGuestState(guest.value);
+
+  const account = accountRaw === null ? null : parseBrowserWorkspaceRecord(accountRaw);
+  let mergedValue: string | null = null;
+  if (account) {
+    // An account workspace that cannot be read is left exactly as it is for
+    // recovery; guest work must never overwrite unreadable account work.
+    let accountState: Record<string, unknown>;
+    try {
+      accountState = parseWorkspaceState(account.value, 'account');
+    } catch {
+      return false;
+    }
+    const merge = mergeGuestWorkspaceIntoAccount(accountState, guestState);
+    // Nothing new to bring across means the guest lane stays for explicit recovery.
+    if (isGuestWorkspaceMergeEmpty(merge)) return false;
+    mergedValue = JSON.stringify(merge.state);
+  }
 
   const guestAssets = createIndexedDbStorage(getNamespace('project-assets', GUEST_SCOPE));
   const accountAssets = createIndexedDbStorage(getNamespace('project-assets', accountScope));
@@ -209,9 +233,9 @@ export const adoptGuestWorkspaceForAccount = async (accountScope: string, signal
   await compareAndSetBrowserWorkspaceValue({
     namespace: getNamespace('project-workspace', accountScope),
     key: WORKSPACE_KEY,
-    value: guest.value,
-    expectedRevision: 0,
-    requireAbsent: true,
+    value: mergedValue ?? guest.value,
+    expectedRevision: account?.revision ?? 0,
+    requireAbsent: account === null,
     signal,
     beforeCommit: () => signal?.throwIfAborted(),
     writerId: `guest-sign-in-${accountScope}`,

@@ -188,6 +188,32 @@ describe('Studio account-scoped persistence', () => {
     await expect(guestAssets.getItem(CUSTOM_IMAGE_ASSETS_STORAGE_KEY)).resolves.toBeNull();
   });
 
+  it('brings guest work made after an earlier sign-in into the existing account workspace', async () => {
+    const guest = createIndexedDbStorage('project-workspace:guest');
+    const account = createIndexedDbStorage('project-workspace:account:returning');
+    await account.setItem('workspace', JSON.stringify({ state: {
+      cardSets: [{ id: 'set-account', name: 'Account Set' }],
+      storedCards: [{ id: 'card-account', setId: 'set-account' }],
+      userTemplates: [],
+      activeCardSet: 'set-account',
+    }, version: 4 }));
+    await guest.setItem('workspace', JSON.stringify({ state: {
+      cardSets: [{ id: 'set-guest', name: 'Guest Set' }],
+      storedCards: [{ id: 'card-guest', setId: 'set-guest' }],
+      userTemplates: [],
+      activeCardSet: 'set-guest',
+    }, version: 4 }));
+
+    await expect(adoptGuestWorkspaceForAccount('account:returning')).resolves.toBe(true);
+
+    const record = JSON.parse(String(await account.getItem('workspace'))) as { value: string };
+    const state = JSON.parse(record.value) as { cardSets: { id: string }[]; storedCards: { id: string }[]; activeCardSet: string };
+    expect(state.cardSets.map((set) => set.id)).toEqual(['set-account', 'set-guest']);
+    expect(state.storedCards.map((card) => card.id)).toEqual(['card-account', 'card-guest']);
+    expect(state.activeCardSet).toBe('set-account');
+    await expect(guest.getItem('workspace')).resolves.toBeNull();
+  });
+
   it('leaves an unreadable existing account workspace untouched for recovery', async () => {
     const guest = createIndexedDbStorage('project-workspace:guest');
     const account = createIndexedDbStorage('project-workspace:account:unreadable');
