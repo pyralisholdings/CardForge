@@ -109,7 +109,6 @@ export interface DeskOverviewSurfaceProps {
   onInspect: (item: AccountLibraryItem) => void;
   onDelete: (item: AccountLibraryItem) => void;
   onRemoveFromDesk: (item: AccountLibraryItem) => void;
-  onAddFromLibrary: () => void;
   onCreate: () => void;
   onRetry: () => void;
   onNavigate: (href: string) => void;
@@ -287,7 +286,6 @@ export function DeskOverviewSurface(props: DeskOverviewSurfaceProps) {
           <div className={styles.mobileDeskFilterPanel} aria-label="Desk views and filters">{renderDeskFilters()}</div>
         </details>
         {!props.focusedItemId ? <Button type="button" size="sm" variant={touchMultiSelect ? 'secondary' : 'ghost'} aria-pressed={touchMultiSelect} onClick={() => setTouchMultiSelect((enabled) => !enabled)} title="Add items to selection by tapping; tap again to finish">{touchMultiSelect ? 'Done selecting' : 'Select multiple'}</Button> : null}
-        {!props.focusedItemId ? <Button type="button" size="sm" variant="outline" className={styles.deskAddFromLibrary} aria-label="Add from Library" title="Add from Library" onClick={props.onAddFromLibrary}><FolderPlus aria-hidden="true" /><span>Add from Library</span></Button> : null}
         {fullViewControls}
         <div className={`${styles.spatialControls} ${styles.compactSpatialControls}`} aria-label="Compact Desk view controls">{compactViewControls}</div>
       </div>
@@ -365,7 +363,7 @@ export function DeskOverviewSurface(props: DeskOverviewSurfaceProps) {
         <FolderPlus aria-hidden="true" />
         <strong>Your desk is ready</strong>
         <p className={styles.emptyCopy}>A Set keeps related cards together. Start a new Set to create one, open a .cardforge Set file, or customize a published starter. Library also holds saved work.</p>
-        <div className="flex flex-wrap justify-center gap-2"><Button type="button" onClick={props.onCreate}>Create your first Set</Button><Button type="button" variant="outline" onClick={props.onAddFromLibrary}>Add from Library</Button><Button type="button" variant="outline" onClick={() => props.onNavigate('/account?section=library')}>Open Library</Button></div>
+        <div className="flex flex-wrap justify-center gap-2"><Button type="button" onClick={props.onCreate}>Create your first Set</Button><Button type="button" variant="outline" onClick={() => props.onNavigate('/account?section=library')}>Open Library</Button></div>
       </div></div>}
     </section>
   </div>;

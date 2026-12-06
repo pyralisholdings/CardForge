@@ -5,27 +5,31 @@ import { readProjectPreferenceSafely, updateProjectPreference } from '@/features
 import type { ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { normalizeDeskMembershipEntry, normalizeDeskMembershipIds } from '../model/deskMembership';
 
-const keyForScope = (scope: ProjectPersistenceScope) => `desk-membership:v1:${scope}`;
-type Membership = { key: string; status: 'loading' | 'ready' | 'unavailable'; ids: string[] };
+const keyForScope = (scope: ProjectPersistenceScope) => `desk-hidden:v1:${scope}`;
+type Hidden = { key: string; status: 'loading' | 'ready' | 'unavailable'; ids: string[] };
 const validIds = (value: unknown): value is string[] => Array.isArray(value) && value.every((id) => typeof id === 'string');
 
 /**
- * Desk placement only. Each entry names the source its Set lives in, so an entry
- * survives the browser copy disappearing. Project data and provider bindings
- * remain Project's responsibility.
+ * What a creator has taken off their Desk, by source key.
+ *
+ * The Desk shows everything its sources hold, so nothing has to be added before
+ * it appears. This list is the exception: a Set someone does not want on the
+ * canvas. Absent state means an empty Desk of exclusions, which is why a new
+ * device opens with the whole workspace already on the Desk.
+ *
+ * Hiding is recorded in this browser, keyed by account. It is a light
+ * preference, not authority over the work: the Set is untouched everywhere.
  */
-export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady: boolean, localSetIds: string[]) {
+export function useDeskHiddenSets(scope: ProjectPersistenceScope, workspaceReady: boolean) {
   const key = keyForScope(scope);
-  const [state, setState] = useState<Membership>({ key, status: 'loading', ids: [] });
-  const current = useRef<Membership>({ key, status: 'loading', ids: [] });
+  const [state, setState] = useState<Hidden>({ key, status: 'loading', ids: [] });
+  const current = useRef<Hidden>({ key, status: 'loading', ids: [] });
   const pending = useRef<Promise<unknown>>(Promise.resolve());
   const channel = useRef<BroadcastChannel | null>(null);
-  const initialIds = useRef(localSetIds);
-  initialIds.current = localSetIds;
 
   useEffect(() => {
     let cancelled = false;
-    const loading: Membership = { key, status: 'loading', ids: [] };
+    const loading: Hidden = { key, status: 'loading', ids: [] };
     current.current = loading;
     setState(loading);
     if (!workspaceReady) return () => { cancelled = true; };
@@ -33,30 +37,16 @@ export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady
       const result = await readProjectPreferenceSafely<unknown>(key);
       if (cancelled) return;
       if (result.kind === 'unavailable' || (result.kind === 'available' && !validIds(result.value))) {
-        const unavailable: Membership = { key, status: 'unavailable', ids: [] };
+        const unavailable: Hidden = { key, status: 'unavailable', ids: [] };
         current.current = unavailable;
         setState(unavailable);
         return;
       }
-      let ids = normalizeDeskMembershipIds(result.kind === 'missing' ? initialIds.current : result.value as string[]);
-      if (result.kind === 'missing') {
-        try {
-          ids = await updateProjectPreference(key, (current) => {
-            if (current === null) return ids;
-            if (!validIds(current)) throw new Error('Desk placement is unreadable.');
-            return current;
-          });
-        } catch {
-          if (!cancelled) {
-            const unavailable: Membership = { key, status: 'unavailable', ids: [] };
-            current.current = unavailable;
-            setState(unavailable);
-          }
-          return;
-        }
-      }
-      if (cancelled) return;
-      const ready: Membership = { key, status: 'ready', ids };
+      const ready: Hidden = {
+        key,
+        status: 'ready',
+        ids: result.kind === 'available' ? normalizeDeskMembershipIds(result.value as string[]) : [],
+      };
       current.current = ready;
       setState(ready);
     })();
@@ -72,7 +62,7 @@ export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady
       const refresh = pending.current.catch(() => undefined).then(async () => {
         const result = await readProjectPreferenceSafely<unknown>(key);
         if (current.current.key !== key || current.current.status !== 'ready' || result.kind !== 'available' || !validIds(result.value)) return;
-        const next: Membership = { key, status: 'ready', ids: normalizeDeskMembershipIds(result.value) };
+        const next: Hidden = { key, status: 'ready', ids: normalizeDeskMembershipIds(result.value) };
         current.current = next;
         setState(next);
       });
@@ -81,30 +71,31 @@ export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady
     return () => { if (channel.current === updates) channel.current = null; updates.close(); };
   }, [key]);
 
-  const change = useCallback((id: string, include: boolean): Promise<void> => {
+  const change = useCallback((id: string, hidden: boolean): Promise<void> => {
     const operation = pending.current.catch(() => undefined).then(async () => {
       const previous = current.current;
       if (previous.key !== key || previous.status !== 'ready') throw new Error('Desk placement is unavailable. Your device work was left unchanged.');
       let ids: string[];
       try {
-        ids = await updateProjectPreference(key, (current) => {
-          if (!validIds(current)) throw new Error('Desk placement is unreadable.');
+        ids = await updateProjectPreference(key, (stored) => {
+          const entries = stored === null ? [] : stored;
+          if (!validIds(entries)) throw new Error('Desk placement is unreadable.');
           const entry = normalizeDeskMembershipEntry(id);
-          return include ? Array.from(new Set([...current, entry])) : current.filter((existing) => existing !== entry);
+          return hidden ? Array.from(new Set([...entries, entry])) : entries.filter((existing) => existing !== entry);
         });
       } catch (error) {
         if (current.current.key === key) {
-          const unavailable: Membership = { ...previous, status: 'unavailable' };
+          const unavailable: Hidden = { ...previous, status: 'unavailable' };
           current.current = unavailable;
           setState(unavailable);
         }
         throw error;
       }
       if (current.current.key !== key) throw new Error('The workspace account changed while updating Desk.');
-      const next: Membership = { key, status: 'ready', ids };
+      const next: Hidden = { key, status: 'ready', ids: normalizeDeskMembershipIds(ids) };
       current.current = next;
       setState(next);
-      try { channel.current?.postMessage('changed'); } catch { /* The committed placement remains authoritative. */ }
+      try { channel.current?.postMessage('changed'); } catch { /* The committed change remains authoritative. */ }
     });
     pending.current = operation;
     return operation;
@@ -112,8 +103,8 @@ export function useDeskMembership(scope: ProjectPersistenceScope, workspaceReady
 
   return {
     status: state.key === key ? state.status : 'loading' as const,
-    ids: state.key === key ? state.ids : [],
-    add: useCallback((id: string) => change(id, true), [change]),
-    remove: useCallback((id: string) => change(id, false), [change]),
+    hidden: state.key === key ? state.ids : [],
+    hide: useCallback((id: string) => change(id, true), [change]),
+    show: useCallback((id: string) => change(id, false), [change]),
   };
 }
