@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cardforge-contributor": {
+      "type": "http",
+      "url": "https://cardforges.com/mcp/contributor"
+    }
+  }
+}

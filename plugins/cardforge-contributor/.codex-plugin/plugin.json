@@ -1,0 +1,40 @@
+{
+  "name": "cardforge-contributor",
+  "version": "0.1.0",
+  "description": "Submit and finalise CardForge Pipeline work and draft Campaign packages as an active Contributor.",
+  "author": {
+    "name": "Cameron Locke",
+    "url": "https://cardforges.com"
+  },
+  "homepage": "https://cardforges.com",
+  "repository": "https://github.com/pyralisxc/CardForge",
+  "keywords": [
+    "contributor",
+    "pipeline",
+    "submission",
+    "campaigns",
+    "cardforge"
+  ],
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "CardForge Contributor",
+    "shortDescription": "Submit to the CardForge Pipeline",
+    "longDescription": "Read your exact Pipeline metadata, save Contributor metadata, finalise and submit a Template draft, vote and read Pipeline engagement, and draft, plan and save Campaign packages. Requires an active CardForge Contributor account; the endpoint fails closed for any other account. Making and revising Templates, cards and Sets belongs to CardForge Studio. Owner strategy, approval, scheduling, publication and delivery belong to CardForge Owner.",
+    "developerName": "Cameron Locke",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://cardforges.com",
+    "privacyPolicyURL": "https://cardforges.com/privacy",
+    "termsOfServiceURL": "https://cardforges.com/terms",
+    "defaultPrompt": [
+      "Read my current Pipeline draft and tell me what is missing before submission.",
+      "What review feedback do I have on my last submission?",
+      "Show my Campaign drafts and what stage each one is at."
+    ],
+    "brandColor": "#8A5A2B",
+    "supportURL": "https://cardforges.com/contact?kind=support"
+  }
+}
