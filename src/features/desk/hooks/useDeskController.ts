@@ -52,7 +52,6 @@ import { useDeskWorkDiscovery } from './useDeskWorkDiscovery';
 import { useDeskViewPreferences, type DeskViewId } from './useDeskViewPreferences';
 import { usePublishedSetStarters } from '@/features/project/client/new-set';
 import { useDeskProjectWorkspace } from './useDeskProjectWorkspace';
-import { useDeskHiddenSets } from './useDeskHiddenSets';
 import { deskMembershipKey } from '../model/deskMembership';
 
 const driveWorkingNeedsAttention = (phase: GoogleDriveWorkingSessionPhase) => (
@@ -261,8 +260,8 @@ export function useDeskController({
     visibleWorkKinds.has(item.kind)
   )), [discoveredWork.items, projection.items, projection.privateOrganization]);
   const deviceWorkspaceReady = projection.sourceStatuses.some((source) => source.id === 'workspace' && source.phase === 'ready');
-  // The Desk shows everything its sources hold; this only records what was taken off.
-  const deskHidden = useDeskHiddenSets(persistenceScope, deviceWorkspaceReady);
+  // Library and Desk read the same projection. Nothing has to be added or hidden:
+  // every Set a source can name is Desk work, and it is hydrated below.
   useEffect(() => {
     const workspace = projection.sourceStatuses.find((source) => source.id === 'workspace');
     if (!navigationReady || !workspace || workspace.phase === 'loading' || overviewReturnChecked.current) return;
@@ -284,15 +283,49 @@ export function useDeskController({
     // this device: a folder or Drive Set draws from the Library index and loads when
     // it is opened. Only an explicit "Remove from Desk" keeps one off the canvas, and
     // focusing it still brings it back.
-    const membershipKey = deskMembershipKey(item.references);
-    if (!membershipKey) return false;
-    return item.id === focusedWorkId || deskHidden.status !== 'ready' || !deskHidden.hidden.includes(membershipKey);
-  }), [allWorkItems, deskHidden.hidden, deskHidden.status, focusedWorkId]);
+    return Boolean(deskMembershipKey(item.references));
+  }), [allWorkItems]);
   const itemById = useMemo(() => new Map(allWorkItems.map((item) => [item.id, item])), [allWorkItems]);
+  // The Desk is meant to be fully loaded, so every Set a source names is hydrated on
+  // entry: one read per Set the first time, then it lives in this device's workspace
+  // like any created Set. A source that needs permission or is offline stays visible
+  // as its index tile and is tried again on the next entry.
+  const [deskHydration, setDeskHydration] = useState<{ scope: string; total: number; done: number; name: string | null; phase: 'idle' | 'loading' | 'done' }>({ scope: persistenceScope, total: 0, done: 0, name: null, phase: 'idle' });
+  const hydrationSignature = useRef<string | null>(null);
+  const hydrationRunning = useRef(false);
+  useEffect(() => {
+    if (!deviceWorkspaceReady || projection.isLoading) return;
+    const pending = allWorkItems.filter((item) => item.kind === 'set' && !item.references.localSetId && deskMembershipKey(item.references));
+    if (!pending.length) return;
+    const signature = `${persistenceScope}:${pending.map((item) => item.id).join('|')}`;
+    if (hydrationSignature.current === signature || hydrationRunning.current) return;
+    hydrationSignature.current = signature;
+    hydrationRunning.current = true;
+    void (async () => {
+      let done = 0;
+      setDeskHydration({ scope: persistenceScope, total: pending.length, done, name: pending[0]?.name ?? null, phase: 'loading' });
+      for (const item of pending) {
+        if (getProjectPersistenceScope() !== persistenceScope) { hydrationRunning.current = false; return; }
+        setDeskHydration({ scope: persistenceScope, total: pending.length, done, name: item.name, phase: 'loading' });
+        try {
+          const prepared = await prepareSelectedSet(item, { requireSingleSet: true, preserveCurrent: true });
+          if (prepared.driveBinding) projection.recordDriveWorkBinding(prepared.driveBinding);
+        } catch {
+          // One unreadable source must not hold up the rest of the Desk.
+        }
+        done += 1;
+        setDeskHydration({ scope: persistenceScope, total: pending.length, done, name: null, phase: 'loading' });
+      }
+      hydrationRunning.current = false;
+      setDeskHydration({ scope: persistenceScope, total: pending.length, done: pending.length, name: null, phase: 'done' });
+      projection.refresh();
+    })();
+  }, [allWorkItems, deviceWorkspaceReady, persistenceScope, projection]);
+
   const focusedItem = focusedWorkId ? itemById.get(focusedWorkId) ?? null : null;
   const remoteWorkspaceItem = remoteWorkspaceId ? itemById.get(remoteWorkspaceId) ?? null : null;
   useEffect(() => {
-    if (!overviewReturn?.overview || !isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard) || overviewApplied.current || deskHidden.status !== 'ready') return;
+    if (!overviewReturn?.overview || !isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard) || overviewApplied.current || !deviceWorkspaceReady) return;
     overviewApplied.current = true;
     const allowed = new Set(workItems.map((item) => item.id));
     if (overviewReturn.overview.selectedIds.some((id) => !allowed.has(id)) && !isDeskSourceSnapshotReady(deskProjection.isLoading, deskProjection.sourceStatuses)) {
@@ -304,7 +337,7 @@ export function useDeskController({
     setQuery(overviewReturn.query);
     setInteractionSession((current) => selectCreatorDeskSets(current, ids, anchor));
     setOverviewSelectionReady(true);
-  }, [deskHidden.status, deskProjection.isLoading, deskProjection.sourceStatuses, overviewReturn, setInteractionSession, setQuery, workItems]);
+  }, [deviceWorkspaceReady, deskProjection.isLoading, deskProjection.sourceStatuses, overviewReturn, setInteractionSession, setQuery, workItems]);
   const rememberedCamera = useMemo(() => overviewReturn?.overview ? { camera: { x: overviewReturn.overview.camera.x, y: overviewReturn.overview.camera.y, zoom: overviewReturn.overview.camera.zoom }, mode: overviewReturn.overview.camera.mode } : null, [overviewReturn]);
   const returnCamera = overviewSelectionReady && overviewReturn?.overview && isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard)
     && (rememberedCamera?.mode !== 'fit-selection' || selectedDeskIds.length > 0) ? rememberedCamera : null;
@@ -488,7 +521,7 @@ export function useDeskController({
     && isProjectWorkspaceReturnGuardValid(overviewReturn.overview.guard)
     && overviewReturn.overview.selectedIds.every((id) => workItems.some((item) => item.id === id)));
   const arrivalAcquisitionReady = (initialSourceSnapshotReady || focusedLocalSetReady || warmOverviewReady)
-    && (!deviceWorkspaceReady || deskHidden.status !== 'loading')
+    && deviceWorkspaceReady
     && (projection.privateOrganizationReady || projection.privateOrganizationUnavailable)
     && (deskViewPreferences.ready || deskViewPreferences.unavailable)
     && deskLayoutPreferencesResolved
@@ -739,26 +772,6 @@ export function useDeskController({
     } finally {
       preparingWorkRef.current = null;
       setPreparationStatus((current) => current?.id === item.id ? null : current);
-    }
-  };
-
-  const removeSetFromDesk = async (item: AccountLibraryItem) => {
-    const membershipKey = deskMembershipKey(item.references);
-    if (!membershipKey) throw new Error('This work has no source that can be taken off the Desk.');
-    if (preparingWorkRef.current) throw new Error('Another Set is still being prepared. Let it finish before changing Desk placement.');
-    const scope = persistenceScope;
-    preparingWorkRef.current = item.id;
-    setPreparationStatus({ scope, id: item.id, name: item.name, operation: 'remove', phase: 'preparing' });
-    try {
-      await deskHidden.hide(membershipKey);
-      if (getProjectPersistenceScope() !== scope) throw new Error('The active account changed. Reopen the intended account to check Desk placement.');
-      setInteractionSession((current) => selectCreatorDeskSets(current, current.deskSelection.filter((id) => id !== item.id), current.deskSelectionAnchorId));
-      if (deskMounted.current) setPreparationStatus({ scope, id: item.id, name: item.name, operation: 'remove', phase: 'ready', setId: item.references.localSetId });
-    } catch (error) {
-      if (deskMounted.current && getProjectPersistenceScope() === scope) setPreparationStatus({ scope, id: item.id, name: item.name, operation: 'remove', phase: 'error', message: error instanceof Error ? error.message : 'Desk placement could not be saved. Your work is unchanged.' });
-      throw error;
-    } finally {
-      preparingWorkRef.current = null;
     }
   };
 
@@ -1022,8 +1035,7 @@ export function useDeskController({
   return {
     rememberDeskBeforeLeaving,
     actions,
-    deskHidden,
-    removeSetFromDesk,
+    deskHydration,
     activeCardSet,
     activeWorkId,
     addGeneratedCards,

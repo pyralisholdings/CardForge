@@ -199,8 +199,7 @@ function DeskContent({
   const {
     rememberDeskBeforeLeaving,
     actions,
-    deskHidden,
-    removeSetFromDesk,
+    deskHydration,
     activeWorkId,
     addGeneratedCards,
     reviseGeneratedCards,
@@ -645,7 +644,7 @@ function DeskContent({
         onCloseDetail={() => setInspectorWorkId(null)}
       >
         <div className={styles.spatialPlane} inert={deskArrival.phase === 'composing'} data-desk-plane data-studio-context={studioTool?.tool === 'design' ? 'true' : undefined} data-focused={Boolean(presentedFocusedItem)} data-artifact-focused={Boolean(interactionSession.focusPath.artifactId)}>
-          {deskHidden.status === 'unavailable' ? <p role="alert">Desk placement is unavailable. Your device Sets remain visible; check browser storage before removing Sets from the Desk.</p> : null}
+          {deskHydration.phase === 'loading' && deskHydration.total > 0 ? <p role="status" aria-live="polite">Loading {deskHydration.done} of {deskHydration.total} Sets from your connected sources{deskHydration.name ? `, now ${deskHydration.name}` : ''}…</p> : null}
           <DeskOverviewSurface
             workItemsCount={Math.max(workItems.length, presentedWork.length)}
             preparationStatus={preparationStatus}
@@ -784,7 +783,6 @@ function DeskContent({
             onDuplicate={duplicateWork}
             onInspect={inspectItem}
             onDelete={setPendingDeleteWork}
-            onRemoveFromDesk={(item) => { void removeSetFromDesk(item).catch(() => toast({ title: 'Desk placement could not be saved', description: 'Your device and provider work is unchanged.', variant: 'destructive' })); }}
             onCreate={openCreateMenu}
             onRetry={refreshDeskSources}
             onNavigate={projection.router.push}
