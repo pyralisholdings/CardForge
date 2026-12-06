@@ -30,6 +30,7 @@ import {
 import { prepareSelectedSet, useSpatialWorkspacePreferences, type PreparedSelectedSet } from '@/features/project/client/workspace';
 import { captureProjectWorkspaceReturnGuard, getProjectPersistenceScope, isProjectWorkspaceReturnCurrent, isProjectWorkspaceReturnGuardValid, type ProjectPersistenceScope } from '@/features/project/client/persistence-workspace';
 import { createPublishedSetCopy } from '@/features/project/client/published-sets';
+import { saveNewSetToDefaultHome } from '@/features/project/client/localProjectFolder';
 import { createGoogleDriveProjectThumbnail } from '@/features/card-generator/client';
 import { useWorkspaceUpdates } from '@/features/project/client/ui';
 import { applyAccountLibraryOrganizationOperation, applyAccountLibraryPrivateOrganization, useAccountLibraryProjection, type AccountLibraryItem, type AccountLibraryOrganizationOperation, type AccountLibrarySource } from '@/features/storage-management/client';
@@ -850,6 +851,20 @@ export function useDeskController({
       setActiveCardSetId(id);
       openContextTool(id, 'design');
     } else focusWorkContext(`set:${id}`, id);
+    // The default folder is a real default: write this Set into it now, while the
+    // click that created the Set can still grant the folder permission. If it
+    // cannot be written, say so instead of leaving the default unapplied.
+    void saveNewSetToDefaultHome(id).then((result) => {
+      if (result.saved) {
+        toast({ title: 'Saved to your default folder', description: `${result.binding.folderName} now holds this Set.` });
+        return;
+      }
+      if (result.reason === 'permission' || result.reason === 'failed') {
+        toast({ title: 'This Set is browser-only for now', description: result.message ?? 'The default folder was not written.', variant: 'destructive' });
+      }
+    }).catch(() => {
+      toast({ title: 'This Set is browser-only for now', description: 'The default folder could not be written.', variant: 'destructive' });
+    });
   };
 
   const focusOpenedSetFile = (id: string) => {

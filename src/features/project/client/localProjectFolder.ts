@@ -460,6 +460,40 @@ export const saveCardSetToNewFolder = async ({ setId }: { setId: string }, optio
   });
 };
 
+/**
+ * A default is only a default if it happens. When a folder is marked as the
+ * default for new saves, a freshly created Set is written into it straight away.
+ * Creating a Set starts from a click, which is the last moment the browser can
+ * still grant folder permission, so this asks for it here. If that is not
+ * possible the Set stays browser-only and the caller is told why, rather than
+ * the default being silently ignored.
+ */
+export type SaveNewSetToDefaultHomeResult =
+  | { saved: true; binding: LocalProjectFolderBinding }
+  | { saved: false; reason: 'no-default' | 'unsupported' | 'permission' | 'failed'; message?: string };
+
+export const saveNewSetToDefaultHome = async (setId: string): Promise<SaveNewSetToDefaultHomeResult> => {
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) return { saved: false, reason: 'unsupported' };
+  const folders = await listKnownLocalProjectFolders();
+  const home = folders.find((folder) => folder.primary && folder.connected);
+  if (!home) return { saved: false, reason: 'no-default' };
+  try {
+    const permission = await getPermission(home.binding.handle, true);
+    if (permission !== 'granted') {
+      return { saved: false, reason: 'permission', message: `Reconnect ${home.binding.folderName} to allow saving.` };
+    }
+    const binding = await saveCardSetToNewFolder({ setId }, { requireUnlinked: true, selectedFolder: home.binding });
+    return { saved: true, binding };
+  } catch (error) {
+    if (error instanceof LocalFolderPermissionRequired) return { saved: false, reason: 'permission', message: error.message };
+    return {
+      saved: false,
+      reason: 'failed',
+      message: error instanceof Error ? error.message : `The Set was not written to ${home.binding.folderName}.`,
+    };
+  }
+};
+
 /** Finish a move only while its verified file and saved link still identify the same copy. */
 export const finishVerifiedFolderMove = async (saved: LocalProjectFolderBinding, afterVerified: () => Promise<void>, previous?: LocalProjectFolderBinding | null, requireSelected = true): Promise<void> => {
   if (!saved.workId || !saved.sourceRevision || !saved.portableWorkId) throw new ProjectPackageError('The saved folder copy needs review before completing this move. The browser Set remains available.');
