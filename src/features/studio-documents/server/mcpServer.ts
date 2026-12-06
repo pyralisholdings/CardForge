@@ -1,5 +1,6 @@
 import { registerOutputHandoffTools } from './mcpOutputHandoffTools';
 import { registerCampaignDraftTools } from './mcpCampaignDraftTools';
+import { registerContributorHandoffTools } from './mcpContributorHandoffTools';
 import { registerContributorDraftTools } from './mcpContributorDraftTools';
 import { registerPipelineTools } from './mcpPipelineTools';
 import { registerRevisionDeletionTools } from './mcpRevisionDeletionTools';
@@ -37,6 +38,7 @@ export const cardForgeMcpHandler = createMcpHandler(
     registerContributorDraftTools(options);
     registerCampaignDraftTools(options);
     registerEditableTemplateTools(options);
+    registerContributorHandoffTools(options);
   },
   {
     serverInfo: { name: 'cardforge-studio', version: CARDFORGE_MCP_CONTRACT_VERSION },

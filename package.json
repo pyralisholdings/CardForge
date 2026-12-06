@@ -37,7 +37,8 @@
     "pipeline:sync-defaults": "node scripts/sync-pipeline-defaults.mjs",
     "plugin:package": "node scripts/package-cardforge-plugin.mjs",
     "plugin:package:owner": "node scripts/package-cardforge-owner-plugin.mjs",
-    "plugin:package:preview": "node scripts/package-cardforge-preview-plugins.mjs"
+    "plugin:package:preview": "node scripts/package-cardforge-preview-plugins.mjs",
+    "plugin:package:contributor": "node scripts/package-cardforge-contributor-plugin.mjs"
   },
   "dependencies": {
     "@clerk/mcp-tools": "^0.9.0",

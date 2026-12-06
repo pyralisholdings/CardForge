@@ -12,6 +12,8 @@ const PRODUCTS = {
     skills: ['skills/create-editable-template/SKILL.md', 'skills/create-cards-and-sets/SKILL.md'] },
   owner: { id: 'cardforge-owner', label: 'CardForge Owner', endpoint: '/mcp/owner',
     skills: ['skills/operate-cardforge-site/SKILL.md'] },
+  contributor: { id: 'cardforge-contributor', label: 'CardForge Contributor', endpoint: '/mcp/contributor',
+    skills: ['skills/contribute-to-pipeline/SKILL.md'] },
 };
 const forbidden = /(?:x-vercel-protection-bypass|VERCEL_AUTOMATION_BYPASS_SECRET|\b(?:sk_live_|sk_test_|sb_secret_|eyJ)[A-Za-z0-9_-]{16,}|"(?:(?:headers)|(?:env)|(?:password)|(?:token)|(?:secret))"\s*:)/u;
 const safe = (bytes, file) => {

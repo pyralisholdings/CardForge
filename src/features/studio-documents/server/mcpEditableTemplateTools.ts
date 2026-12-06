@@ -22,7 +22,6 @@ import type { StudioAgentAccess } from './studioAgentAccess';
 import { StudioDocumentStoreError } from './StudioDocumentStoreError';
 import {
   documentIdInputSchema,
-  pipelineInputSchema,
   searchStudioLibraryInputSchema,
   createTemplateInputSchema,
   updateTemplateInputSchema,
@@ -31,7 +30,6 @@ import {
   editableTemplateListOutputSchema,
   editableTemplateOutputSchema,
   editableTemplateSummaryOutputSchema,
-  pipelineHandoffOutputSchema,
   studioCreationGuideOutputSchema,
   studioLibrarySearchOutputSchema,
 } from './mcpToolOutputSchemas';
@@ -45,7 +43,6 @@ import {
   createTemplateWorkingDocument,
   getTemplateWorkingDocument,
   listTemplateWorkingDocuments,
-  submitTemplateWorkingDocumentToPipeline,
   updateTemplateWorkingDocument,
 } from './templateWorkingDocuments';
 
@@ -379,48 +376,6 @@ export const registerEditableTemplateTools = ({
         return {
           content: [{ type: 'text', text: `Loaded "${document.title}" at Studio document revision ${document.revision}.` }],
           structuredContent: result,
-        };
-      },
-    }),
-  );
-
-  server.registerTool(
-    'continue_template_in_pipeline',
-    {
-      title: 'Continue a Template in Forge Review',
-      description: 'Create a Contributor Pipeline draft from a private Studio Template. For a reviewed revision, pass the exact revisionBase from get_contributor_review_feedback to continue its lineage. This does not publish.',
-      inputSchema: pipelineInputSchema,
-      outputSchema: pipelineHandoffOutputSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        openWorldHint: false,
-      },
-    },
-    async ({ documentId, templateId, managedRasterSelection, revisionBase }) => runObservedMcpTool({
-      toolName: 'continue_template_in_pipeline',
-      input: { documentId, templateId, managedRasterSelection, revisionBase },
-      execute: async (access) => {
-        const userId = access.user.id;
-        const rateLimit = await consumeRateLimit({
-          action: 'template-pipeline-draft',
-          identity: userId,
-          limit: 60,
-          windowSeconds: 3600,
-        });
-        if (!rateLimit.allowed) throw new RateLimitExceededError(
-          'Too many Pipeline handoffs.',
-          rateLimit.retryAfterSeconds,
-          { resource: 'template_pipeline_handoffs', maximum: 60, unit: 'attempts_per_hour' },
-        );
-        const result = await submitTemplateWorkingDocumentToPipeline({ access, documentId, templateId, managedRasterSelection, revisionBase });
-        const structuredContent = {
-          draftId: result.draft.id,
-          openInPipelineUrl: absoluteUrl(result.openInPipelineUrl),
-        };
-        return {
-          content: [{ type: 'text', text: 'The Template is now a Pipeline draft. Open Forge Review to complete its metadata; nothing was invented or published.' }],
-          structuredContent,
         };
       },
     }),

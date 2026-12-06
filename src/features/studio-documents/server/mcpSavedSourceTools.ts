@@ -1,7 +1,6 @@
 import { createMcpHandler } from 'mcp-handler';
 import { fromJsonSchema, type JsonSchemaType } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
-import { getPublishedRegistryRows } from '@/features/pipeline/server';
 import { observeMcpToolExecution } from '@/features/mcp-usage/server';
 import { createRenderArtifactDownload } from '@/features/render-artifacts/server';
 import type { StudioAgentAccess } from './studioAgentAccess';
@@ -22,20 +21,6 @@ export function registerSavedSourceTools({ server, publicOrigin, getAccess, tool
     try { const access = await getAccess(); return await observeMcpToolExecution({ ownerUserId: access.user.id, toolName: name, input, execute: () => execute(access) }); }
     catch (error) { return toolError(error); }
   };
-  server.registerTool('discover_pipeline_previews', {
-    title: 'Find exact published Pipeline preview identities',
-    outputSchema: output({items:{type:'array',items:arbitraryObject}},['items']),
-    description: 'Current accessible publications only, using native scoped catalog discovery. Returns immutable submission/lineage and current publication metadata, never name-based source substitution.',
-    inputSchema: fromJsonSchema<{query?:string;limit?:number}>({ type:'object', additionalProperties:false, properties:{query:{type:'string',maxLength:200},limit:{type:'integer',minimum:1,maximum:50}} }),
-    annotations: {readOnlyHint:false,destructiveHint:false,openWorldHint:false},
-  }, async input => run('discover_pipeline_previews', input, async access => {
-    const rows = await getPublishedRegistryRows(access.entitlement.accessMode);
-    const items = rows.filter(row => row.contributor_submission_id && row.lineage_id && row.name.toLowerCase().includes((input.query ?? '').toLowerCase())).slice(0,input.limit ?? 20).map(row => ({
-      name:row.name,assetType:row.asset_type,publicationUpdatedAt:row.updated_at,
-      source:{kind:'pipeline',assetId:row.asset_id,submissionId:row.contributor_submission_id,lineageId:row.lineage_id,selection:'current'},
-    }));
-    return {content:[{type:'text' as const,text:`Found ${items.length} exact accessible publications.`}],structuredContent:{items}};
-  }));
   server.registerTool('inspect_saved_source', {
     title:'Inspect exact Pipeline or saved Drive source',
     outputSchema: output({title:{type:'string'},source:sourceProperty,sourceVersion:{type:'string'},identity,sourceIntegrity:integrity,specimen:{type:'string'},availableSelections:{type:'array',items:arbitraryObject}},['title','source','sourceVersion','identity','specimen']),

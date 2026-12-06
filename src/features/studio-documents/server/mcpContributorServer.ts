@@ -2,6 +2,7 @@ import { createMcpHandler } from 'mcp-handler';
 
 import { registerCampaignDraftTools } from './mcpCampaignDraftTools';
 import { registerContributorDraftTools } from './mcpContributorDraftTools';
+import { registerContributorHandoffTools } from './mcpContributorHandoffTools';
 import { getMcpContributorAccess, getMcpContributorReadAccess } from './mcpContributorAccess';
 import { registerPipelineTools } from './mcpPipelineTools';
 import { registerRevisionRecoveryTools } from './mcpRevisionRecoveryTools';
@@ -26,6 +27,7 @@ export const cardForgeContributorMcpHandler = createMcpHandler(
     registerContributorDraftTools(options);
     registerCampaignDraftTools(options);
     registerRevisionRecoveryTools(options);
+    registerContributorHandoffTools(options);
   },
   {
     serverInfo: {

@@ -18,7 +18,7 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "CardForge Contributor",
-    "shortDescription": "Submit to the CardForge Pipeline",
+    "shortDescription": "Submit to the Pipeline",
     "longDescription": "Read your exact Pipeline metadata, save Contributor metadata, finalise and submit a Template draft, vote and read Pipeline engagement, and draft, plan and save Campaign packages. Requires an active CardForge Contributor account; the endpoint fails closed for any other account. Making and revising Templates, cards and Sets belongs to CardForge Studio. Owner strategy, approval, scheduling, publication and delivery belong to CardForge Owner.",
     "developerName": "Cameron Locke",
     "category": "Productivity",
@@ -36,5 +36,6 @@
     ],
     "brandColor": "#8A5A2B",
     "supportURL": "https://cardforges.com/contact?kind=support"
-  }
+  },
+  "skills": "./skills/"
 }
