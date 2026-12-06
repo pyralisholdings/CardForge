@@ -56,7 +56,9 @@ Individual card changes belong in direct Template or card editing. The dedicated
 Two prior decisions in this document were superseded by Drive, and are named here rather than dropped.
 
 1. **Card-first restriction.** This document previously treated a broader Artifact family as architecture-only runway and required new families to earn product status. Drive replaces that restriction with a coordinated game-product model. Adopted. Current shipping remains card-first, and no broader family is claimed available.
-2. **Template ownership.** This document previously described Templates as independently shared and reusable, separate from the Set. Drive's newer decision is Set-owned independence, and it explicitly requires an explicit migration and document reconciliation rather than a silent reinterpretation. **Unresolved.** It is a real product decision with code consequences, so it stays open until chosen.
+2. **Template ownership. Settled: a Set owns its Templates.** This document previously described Templates as independently shared and reusable, separate from the Set. That described the stage the product grew from, when the Studio came first, then Templates, then Sets that encapsulate them. Ownership follows the current growth, not the earlier shape, so the shared-Template wording is superseded history rather than a competing decision.
+
+   The code already matches the settled model, so no migration is required beyond this wording. A Set owns the working Templates it prepares or uses (`templateIds` on the Set). Reusable designs remain separate stable identities that a Set's working Templates derive from; they are source material, not shared ownership of a Set's work. Any future change to that relationship needs an explicit migration, not a reinterpretation.
 
 ## Open product questions
 
